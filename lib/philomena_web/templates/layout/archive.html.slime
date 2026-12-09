@@ -14,6 +14,7 @@ html lang="en"
         => link "Published images", to: "/images"
         => link "Tags", to: "/tags"
         => link "Galleries", to: "/galleries"
+        => link "Site Rules", to: "/rules"
         = if @conn.assigns[:workspace_authenticated?] do
           => link "Include private images", to: "/images?scope=all"
           => link "Submit", to: "/images/new"

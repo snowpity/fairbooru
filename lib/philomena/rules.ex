@@ -36,12 +36,20 @@ defmodule Philomena.Rules do
     Repo.all(from r in Rule, order_by: [asc: r.position])
   end
 
-  defp list_visible_rules do
-    Repo.all(
-      from r in Rule,
-        where: r.hidden == false and r.internal == false,
-        order_by: [asc: r.position]
-    )
+  defp public_rules_query do
+    from r in Rule, where: not r.hidden and not r.internal, order_by: [asc: r.position]
+  end
+
+  @doc "Current public rules only, regardless of website identity or legacy role."
+  @spec list_public_rules() :: [Rule.t()]
+  def list_public_rules, do: Repo.all(public_rules_query())
+
+  @doc "Looks up the current public version by stable position; never loads revision history."
+  @spec fetch_public_rule(IntegerId.integer_id()) :: {:ok, Rule.t()} | {:error, :not_found}
+  def fetch_public_rule(position) do
+    with {:ok, id} <- Loader.parse_id(position) do
+      public_rules_query() |> where([r], r.position == ^id) |> Loader.one()
+    end
   end
 
   @doc """
@@ -188,7 +196,7 @@ defmodule Philomena.Rules do
   def list_rules_for(%Actor{} = actor) do
     case authorize(actor, :edit, Rule) do
       :ok -> list_rules()
-      {:error, :unauthorized} -> list_visible_rules()
+      {:error, :unauthorized} -> list_public_rules()
     end
   end
 

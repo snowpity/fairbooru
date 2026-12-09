@@ -69,6 +69,13 @@ defmodule PhilomenaWeb.ArchiveRouter do
   end
 
   scope "/", PhilomenaWeb do
+    pipe_through [:browser, :member_state]
+    get "/themes", ThemeController, :index
+    get "/rules", ArchiveRuleController, :index
+    get "/rules/:id", ArchiveRuleController, :show
+  end
+
+  scope "/", PhilomenaWeb do
     pipe_through [:browser, :member_state, :attributed, :viewer]
     get "/account/binding", WorkspaceController, :reference
     get "/", ArchiveController, :index
