@@ -6,3 +6,7 @@
 
 # We use PostCSS for CSS files
 *.css linguist-language=PostCSS
+
+# Spec Kit verifies managed files by their byte hashes, including on Windows.
+.github/skills/speckit-*/SKILL.md text eol=lf
+.specify/** text eol=lf

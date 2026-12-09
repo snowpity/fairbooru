@@ -1,0 +1,10 @@
+# Keep upstream Spec Kit assets as distributed. Team docs, the constitution
+# and project-local template overrides still use the repository formatter.
+/.github/skills/speckit-*/SKILL.md
+/.specify/scripts/
+/.specify/templates/*-template.md
+/.specify/integrations/
+/.specify/workflows/
+/.specify/init-options.json
+/.specify/integration.json
+/.specify/memory/.constitution-template.json

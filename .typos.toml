@@ -1,3 +1,8 @@
+[files]
+# These are manifest-verified upstream scripts, including PowerShell operators
+# and Unicode regex classes that are not dictionary words.
+extend-exclude = [".specify/scripts/**"]
+
 [default]
 extend-ignore-re = [
   # Ignore development secret key. Production secret key should

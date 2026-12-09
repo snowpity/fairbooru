@@ -2,6 +2,10 @@
 
 This file provides guidance to coding assistants when working with code in this repository.
 
+For Fairbooru feature work, start with the [team workflow](docs/spec-kit.md) and
+[constitution](.specify/memory/constitution.md). The [architecture map](docs/architecture.md)
+separates inherited behavior from undecided Mare Fair policies.
+
 ## Development Environment
 
 Everything runs inside Docker Compose (services: `app`, `postgres`, `opensearch`, `valkey`, `files` (S3 proxy), `mediaproc`, `web`). The recommended setup is the devcontainer, which attaches to the `app` service. `scripts/philomena.sh` is the dev CLI (add `scripts/path` to PATH to get it as `philomena`):

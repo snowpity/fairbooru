@@ -68,3 +68,6 @@ npm-debug.log
 
 # OS junk
 .DS_Store
+
+# Local Python caches from the Spec Kit helpers
+/.specify/**/__pycache__/
