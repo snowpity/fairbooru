@@ -1,0 +1,126 @@
+defmodule PhilomenaWeb.ArchiveControllerTest do
+  use PhilomenaWeb.ConnCase, async: true
+
+  import Philomena.ImagesFixtures
+  import Philomena.UsersFixtures
+
+  alias Philomena.{Archive, Repo}
+  alias Philomena.Archive.Grants
+  alias Philomena.Attribution.Actor
+  alias Philomena.Filters.Filter
+  alias Philomena.Galleries.{Gallery, Interaction}
+  alias Philomena.ImageFeatures.ImageFeature
+  alias Philomena.Images.Image
+
+  test "public API, counts, HTML, random, featured, gallery and embeds use current SQL rows", %{
+    conn: conn
+  } do
+    pub = image_fixture(visibility: "public", tags: "shown")
+    priv = image_fixture(tags: "secret-only")
+    hidden = image_fixture(visibility: "public", hidden_from_users: true)
+    unapproved = image_fixture(visibility: "public", approved: false)
+    user = confirmed_user_fixture()
+    gallery = Repo.insert!(%Gallery{user_id: user.id, title: "Mixed", thumbnail_id: priv.id})
+
+    for {image, pos} <- [{priv, 0}, {pub, 1}] do
+      Repo.insert!(%Interaction{gallery_id: gallery.id, image_id: image.id, position: pos})
+    end
+
+    Repo.insert!(%ImageFeature{user_id: user.id, image_id: priv.id})
+
+    assert %{"total" => 1, "images" => [%{"id" => id, "tags" => labels}]} =
+             json_response(get(conn, "/api/v1/json/search/images"), 200)
+
+    assert id == pub.id and labels == ["[public]", "shown"]
+
+    assert %{"total" => 0} =
+             json_response(get(conn, "/api/v1/json/search", %{"q" => "[private]"}), 200)
+
+    assert %{"total" => 1} =
+             json_response(get(conn, "/api/v1/json/search", %{"q" => "[public], shown"}), 200)
+
+    assert %{"tags" => [%{"name" => "shown", "images" => 1}]} =
+             json_response(get(conn, "/api/v1/json/search/tags"), 200)
+
+    assert %{"galleries" => [%{"image_count" => 1}]} =
+             json_response(get(conn, "/api/v1/json/search/galleries"), 200)
+
+    assert html_response(get(conn, "/galleries/#{gallery.id}"), 200) =~ "1 matching images"
+    assert redirected_to(get(conn, "/images/random")) == "/images/#{pub.id}"
+
+    assert json_response(get(conn, "/api/v1/json/images/featured"), 404) == %{
+             "error" => "Not found"
+           }
+
+    for asset <- [priv, hidden, unapproved] do
+      assert response(get(conn, "/images/#{asset.id}"), 404) == "Not found."
+
+      assert json_response(get(conn, "/api/v1/json/images/#{asset.id}"), 404) == %{
+               "error" => "Not found"
+             }
+
+      assert json_response(
+               get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{asset.id}"}),
+               404
+             ) == %{"error" => "Not found"}
+    end
+
+    # No index job or refresh between publishing and unpublishing.
+    Repo.update!(Ecto.Changeset.change(pub, visibility: "private"))
+
+    assert %{"total" => 0, "images" => []} =
+             json_response(get(conn, "/api/v1/json/search/images"), 200)
+
+    assert %{"total" => 0} = json_response(get(conn, "/api/v1/json/search/galleries"), 200)
+  end
+
+  test "a key or legacy admin session is not a website grant", %{conn: conn} do
+    user = admin_user_fixture()
+    asset = image_fixture()
+    legacy = log_in_user(conn, user)
+
+    assert %{"error" => "Not found"} =
+             json_response(
+               get(legacy, "/api/v1/json/images/#{asset.id}", %{
+                 "key" => user.authentication_token
+               }),
+               404
+             )
+
+    assert response(
+             post(legacy, "/api/v1/json/images", %{"key" => user.authentication_token}),
+             404
+           ) == ""
+
+    assert response(
+             post(legacy, "/archive/actions", %{"id" => asset.id, "action" => "publish"}),
+             403
+           ) == "Not permitted."
+
+    assert Repo.get!(Image, asset.id).visibility == "private"
+  end
+
+  test "an active viewer grant is independent of publication, bans and forced filters" do
+    user = confirmed_user_fixture()
+    user = Repo.update!(Ecto.Changeset.change(user, google_subject: "synthetic-reader"))
+    actor = %Actor{ip: nil, user: user, workspace_subject: "synthetic-reader"}
+    private = image_fixture(tags: "restricted")
+    public = image_fixture(visibility: "public")
+    Req.Test.expect(Grants, fn conn -> Req.Test.json(conn, %{grants: ["view_private"]}) end)
+    assert {:ok, %Image{}} = Archive.fetch(actor, private.id)
+    Req.Test.expect(Grants, fn conn -> Req.Test.json(conn, %{grants: []}) end)
+    assert {:error, :not_found} = Archive.fetch(actor, private.id)
+    assert {:ok, %Image{}} = Archive.fetch(actor, public.id)
+    assert {:error, :not_found} = Archive.fetch(%{actor | ban: %{}}, private.id)
+
+    filter =
+      Repo.insert!(%Filter{
+        name: "Suppressed",
+        system: true,
+        hidden_tag_ids: Enum.map(private.tags, & &1.id)
+      })
+
+    filtered_user = Repo.update!(Ecto.Changeset.change(user, forced_filter_id: filter.id))
+    assert {:error, :not_found} = Archive.fetch(%{actor | user: filtered_user}, private.id)
+  end
+end

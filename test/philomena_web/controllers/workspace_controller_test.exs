@@ -18,6 +18,41 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     %{key: :public_key.generate_key({:rsa, 2048, 65_537})}
   end
 
+  test "mounted archive routes enforce CSRF, authenticate the actor and revoke copied sessions",
+       ctx do
+    stub_provider(ctx.key, nil, nil)
+
+    Req.Test.stub(Philomena.Archive.Grants, fn _ ->
+      flunk("sign-in and self-service binding must never contact Janny")
+    end)
+
+    assert html_response(get(ctx.conn, "/sessions/new"), 200) =~ "/auth/google"
+
+    assert_error_sent 403, fn ->
+      ctx.conn |> put_private(:plug_skip_csrf_protection, false) |> post("/auth/google")
+    end
+
+    assert response(get(ctx.conn, "/auth/google"), 404) == ""
+    assert response(post(ctx.conn, "/sessions", %{"user" => %{}}), 404) == ""
+    started = post(ctx.conn, "/auth/google")
+    session = get_session(started)
+    stub_callback(ctx.key, session, %{})
+
+    signed_in =
+      get(started, "/auth/google/callback", %{
+        "state" => session["workspace_flow"].state,
+        "code" => "synthetic-code"
+      })
+
+    assert redirected_to(signed_in) == "/"
+    reference = get(signed_in, "/account/binding", %{"subject" => "other"})
+    assert json_response(reference, 200) == %{"issuer" => @issuer, "subject" => @subject}
+    assert reference.assigns.actor.workspace_subject == @subject
+    assert reference.assigns.actor.user.id == reference.assigns.current_user.id
+    assert redirected_to(delete(reference, "/sessions")) == "/"
+    assert response(get(signed_in, "/account/binding"), 401) == ""
+  end
+
   test "an unrostered member gets the same local ID and only their own binding reference", ctx do
     {session, params} = start_flow(ctx.key)
     stub_callback(ctx.key, session, %{})

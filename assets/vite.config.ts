@@ -49,12 +49,13 @@ export default defineConfig(({ command, mode }: ConfigEnv): ViteUserConfig => {
       rollupOptions: {
         input: {
           'js/app': './js/app.ts',
+          'js/archive': './js/archive.ts',
           'css/application': './css/application.css',
           ...Object.fromEntries(targets),
         },
         output: {
           entryFileNames: '[name].js',
-          chunkFileNames: '[name].js',
+          chunkFileNames: 'js/[name].js',
           assetFileNames: '[name][extname]',
         },
       },

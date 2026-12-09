@@ -1,10 +1,6 @@
 defmodule PhilomenaWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :philomena
 
-  socket "/socket", PhilomenaWeb.UserSocket,
-    websocket: true,
-    longpoll: false
-
   # Overwrite remote_ip based on X-Forwarded-For
   plug Plug.RewriteOn, :x_forwarded_for
 
@@ -16,7 +12,7 @@ defmodule PhilomenaWeb.Endpoint do
     at: "/",
     from: :philomena,
     gzip: false,
-    only: ~w(css fonts images js favicon.ico robots.txt)
+    only: ~w(css fonts js favicon.ico robots.txt)
 
   # Code reloading can be explicitly enabled under the
   # :code_reloader configuration of your endpoint.
@@ -32,6 +28,7 @@ defmodule PhilomenaWeb.Endpoint do
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
+  plug PhilomenaWeb.ArchiveMediaMethodPlug
   plug Plug.MethodOverride
   plug Plug.Head
 
@@ -41,12 +38,13 @@ defmodule PhilomenaWeb.Endpoint do
   plug Plug.Session,
     store: :cookie,
     extra: "SameSite=Lax",
-    key: "_philomena_key",
+    key: "_fairbooru_workspace",
+    secure: Application.compile_env(:philomena, :secure_workspace_cookie, false),
     signing_salt: "signed cookie",
     encryption_salt: "authenticated encrypted cookie"
 
   plug PhilomenaWeb.RenderTimePlug
   plug PhilomenaWeb.ReferrerPlug
   plug PhilomenaWeb.LastIpPlug
-  plug PhilomenaWeb.Router
+  plug PhilomenaWeb.ArchiveRouter
 end

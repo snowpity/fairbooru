@@ -57,8 +57,21 @@
 }
 
 {$APP_URL} {
-	@json path_regexp /.+\.json$
-	@static path_regexp ^/.+\.(ico|js|css|eot|woff|svg|ttf|otf|png|jpg|swf|gif|woff2|mp3)$
+	@private_request path /auth/google/* /account/binding /api/v1/* /img/*
+	log_skip @private_request
+	@archive_media path /img /img/*
+	@archive_routes {
+		path /img /img/* /images /images/*
+		not path_regexp ^/images/(no_avatar|phoenix|tagblocked)(-[a-f0-9]+)?\.svg$
+	}
+	@json {
+		not path /img /img/* /images/*/*
+		path_regexp /.+\.json$
+	}
+	@static {
+		not path /img /img/* /images/*/*
+		path_regexp ^/.+\.(ico|js|css|eot|woff|svg|ttf|otf|png|jpg|swf|gif|woff2|mp3)$
+	}
 	@downtime expression {$DOWNTIME} == true
 
 	rate_limit {
@@ -79,6 +92,7 @@
 	}
 
 	handle_errors 500 502 504 429 {
+		header Cache-Control "private, no-store"
 		log_skip
 		rewrite * /error_50x.html
 		root /var/www
@@ -86,10 +100,31 @@
 	}
 
 	handle_errors 503 {
+		header Cache-Control "private, no-store"
 		log_skip
 		rewrite * /downtime.html
 		root /var/www
 		file_server
+	}
+
+	header @archive_media Cache-Control "private, no-store"
+	handle @archive_routes {
+		# /images/:id is an application route, not a bucket mount. Only
+		# the explicitly bundled SVGs above may reach the static server.
+		@object_tree path_regexp ^/+images/+[0-9]+/+[0-9]+(/|$)
+		@object_file {
+			path /images/*
+			not path_regexp ^/images(/[a-zA-Z0-9_-]+)*/?$
+		}
+		header @object_tree Cache-Control "private, no-store"
+		respond @object_tree 404
+		header @object_file Cache-Control "private, no-store"
+		respond @object_file 404
+		reverse_proxy http://{$APP_ADDRESS} {
+			header_up X-Real-Ip {client_ip}
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Ssl on
+		}
 	}
 
 	handle @static {
@@ -153,21 +188,26 @@
 }
 
 {$CDN_URL} {
-	# Handle images and static assets
-	@allimages path /img/* /avatars/* /spns/* /badge-img/* /tag-img/*
-	@imgdownload path_regexp ^/img/download/(.+)/([0-9]+).*\.([A-Za-z0-9]+)$
-	@imgview path_regexp ^/img/view/(.+)/([0-9]+).*\.([A-Za-z0-9]+)$
-	@img path_regexp ^/img/(.+)$
-	@spns path_regexp ^/spns/(.+)$
-	@avatars path_regexp ^/avatars/(.+)$
-	@badges path_regexp ^/badges/(.+)$
-	@tags path_regexp ^/tags/(.+)$
-	@html path_regexp ^/(.+\.html)$
-	@static path_regexp ^/(.+\.html|challenge\.css|favicon\.svg)$
+	@archive_media path /img /img/* /images /images/*
+	handle @archive_media {
+		header Cache-Control "private, no-store"
+		respond 404
+	}
 
-	import s3path @imgdownload /images/{re.imgdownload.1}/{re.imgdownload.2}/full.{re.imgdownload.3}
-	import s3path @imgview /images/{re.imgview.1}/{re.imgview.2}/full.{re.imgview.3}
-	import s3path @img /images/{re.img.1}
+	@allimages path /avatars/* /spns/* /badge-img/* /tag-img/*
+	@spns path_regexp ^/spns/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@avatars path_regexp ^/avatars/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@badges path_regexp ^/badges/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@tags path_regexp ^/tags/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@html {
+		not path /img /img/* /images /images/*
+		path_regexp ^/(.+\.html)$
+	}
+	@static {
+		not path /img /img/* /images /images/*
+		path_regexp ^/(.+\.html|challenge\.css|favicon\.svg)$
+	}
+
 	import s3path @avatars /avatars/{re.avatars.1}
 	import s3path @spns /adverts/{re.spns.1}
 	import s3path @badges /badges/{re.badges.1}
@@ -191,11 +231,6 @@
 
 	header @allimages {
 		Content-Type {custom_content_type}
-	}
-
-	# Download path should download the image, not view it.
-	header @imgdownload {
-		Content-Disposition "attachment"
 	}
 
 	handle @static {

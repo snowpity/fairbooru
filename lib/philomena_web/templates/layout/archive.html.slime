@@ -1,0 +1,27 @@
+doctype html
+html lang="en"
+  head
+    meta charset="utf-8"
+    meta name="viewport" content="width=device-width, initial-scale=1"
+    title Fairbooru | Mare Fair art archive
+    link rel="stylesheet" href="/css/application.css"
+    link rel="stylesheet" href="/css/light-blue.css"
+    script type="module" src="/js/archive.js"
+  body
+    main#content
+      h1 Mare Fair art archive
+      nav aria-label="Archive"
+        => link "Published images", to: "/images"
+        => link "Tags", to: "/tags"
+        => link "Galleries", to: "/galleries"
+        = if @conn.assigns[:workspace_authenticated?] do
+          => link "Include private images", to: "/images?scope=all"
+          => link "Submit", to: "/images/new"
+          => link "Asset actions", to: "/archive/actions"
+          => link "My binding reference", to: "/account/binding"
+          = form_for @conn, "/sessions", [method: :delete, as: :logout], fn _ ->
+            = submit "Sign out"
+        - else
+          = form_for @conn, "/auth/google", [method: :post, as: :workspace], fn _ ->
+            = submit "Sign in with Mare Fair Google Workspace"
+      = @inner_content

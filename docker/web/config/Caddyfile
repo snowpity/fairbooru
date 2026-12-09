@@ -17,19 +17,32 @@
 }
 
 :80 {
-	# Handle images
-	@allimages path /img/* /avatars/* /spns/* /badge-img/* /tag-img/*
-	@imgdownload path_regexp ^/img/download/(.+)/([0-9]+).*\.([A-Za-z0-9]+)$
-	@imgview path_regexp ^/img/view/(.+)/([0-9]+).*\.([A-Za-z0-9]+)$
-	@img path_regexp ^/img/(.+)$
-	@spns path_regexp ^/spns/(.+)$
-	@avatars path_regexp ^/avatars/(.+)$
-	@badges path_regexp ^/badge-img/(.+)$
-	@tags path_regexp ^/tag-img/(.+)$
+	@archive_media path /img /img/*
+	@archive_routes {
+		path /img /img/* /images /images/*
+		not path_regexp ^/images/(no_avatar|phoenix|tagblocked)(-[a-f0-9]+)?\.svg$
+	}
+	header @archive_media Cache-Control "private, no-store"
+	handle @archive_routes {
+		@object_tree path_regexp ^/+images/+[0-9]+/+[0-9]+(/|$)
+		@object_file {
+			path /images/*
+			not path_regexp ^/images(/[a-zA-Z0-9_-]+)*/?$
+		}
+		header @object_tree Cache-Control "private, no-store"
+		respond @object_tree 404
+		header @object_file Cache-Control "private, no-store"
+		respond @object_file 404
+		reverse_proxy http://app:4000
+	}
 
-	import s3path @imgdownload /images/{re.imgdownload.1}/{re.imgdownload.2}/full.{re.imgdownload.3}
-	import s3path @imgview /images/{re.imgview.1}/{re.imgview.2}/full.{re.imgview.3}
-	import s3path @img /images/{re.img.1}
+	# Only non-archive public namespaces are remapped to S3.
+	@allimages path /avatars/* /spns/* /badge-img/* /tag-img/*
+	@spns path_regexp ^/spns/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@avatars path_regexp ^/avatars/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@badges path_regexp ^/badge-img/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@tags path_regexp ^/tag-img/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+
 	import s3path @avatars /avatars/{re.avatars.1}
 	import s3path @spns /adverts/{re.spns.1}
 	import s3path @badges /badges/{re.badges.1}
@@ -51,11 +64,6 @@
 
 	header @allimages {
 		Content-Type {custom_content_type}
-	}
-
-	# Download path should download the image, not view it.
-	header @imgdownload {
-		Content-Disposition "attachment"
 	}
 
 	route {

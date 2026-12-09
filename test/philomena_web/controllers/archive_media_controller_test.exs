@@ -39,6 +39,23 @@ defmodule PhilomenaWeb.ArchiveMediaControllerTest do
     end
   end
 
+  test "routed HEAD ignores Range and reads only object metadata", %{conn: conn, image: image} do
+    stub_origin(image, "full.png", @body)
+
+    conn =
+      conn
+      |> put_req_header("range", "bytes=1-3")
+      |> head(ImageView.pretty_url(image, true, false))
+
+    assert response(conn, 200) == ""
+    assert get_resp_header(conn, "accept-ranges") == ["bytes"]
+    assert get_resp_header(conn, "content-length") == ["6"]
+    assert get_resp_header(conn, "content-range") == []
+    assert_received {:origin, "HEAD", []}
+    refute_received {:origin, "GET", _}
+    assert_no_store(conn)
+  end
+
   test "bounded, open and suffix ranges return exact bytes; invalid ranges never GET", %{
     image: image
   } do
