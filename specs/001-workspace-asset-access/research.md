@@ -1,0 +1,8 @@
+# Design decisions
+
+| Decision                                                         | Why                                                                                                                | Rejected alternative                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Bind an immutable verified Google subject to a local user.       | Email can be reassigned; reference by local ID preserves ownership and audit history.                              | Auto-linking a legacy administrator by email or using email as the staff key.     |
+| Resolve grants at the operation boundary, not during login.      | The provider is independent of Workspace membership, and revocation must apply on the next request.                | Roles in cookies, a positive TTL cache or permissive fallback.                    |
+| Treat approval, moderation, filters and publication as distinct. | Publishing is a separate decision; a public label must not restore a hidden asset or override viewer restrictions. | Mapping publication to an existing tag, role or search hit.                       |
+| Reauthorize on the file request.                                 | The caller may already know every previous URL. A private bucket alone does not stop a public reverse proxy.       | Expiring signed links, URL obfuscation, referrer checks or trusting a cached 200. |

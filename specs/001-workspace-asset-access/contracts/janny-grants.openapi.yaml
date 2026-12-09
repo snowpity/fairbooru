@@ -1,0 +1,40 @@
+openapi: 3.1.1
+info:
+  title: Janny Tools Fairbooru grant resolver
+  version: v1
+paths:
+  /internal/fairbooru/v1/grants/resolve:
+    post:
+      operationId: resolveFairbooruGrants
+      description: Server-to-server HTTPS only. Look up the verified issuer and subject, never email or a local role. The consumer uses one fresh grant set per protected request. Existing private targets require both view_private and the relevant action; creating a new private asset is the exception.
+      security: [{ ServiceBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [issuer, subject]
+              properties:
+                issuer: { const: 'https://accounts.google.com' }
+                subject: { type: string, minLength: 1, maxLength: 255 }
+      responses:
+        '200':
+          description: The individual's independent grants. Unknown identities and unassigned members get an empty array.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [grants]
+                properties:
+                  grants:
+                    type: array
+                    items: { type: string, enum: [view_private, create_asset, edit_tags, publish_asset, delete_asset] }
+        '400': { description: Malformed request }
+        '401': { description: Missing or invalid service credential }
+        default: { description: Provider failure. The consumer must not grant access or reuse an earlier allow. }
+components:
+  securitySchemes:
+    ServiceBearer: { type: http, scheme: bearer }
