@@ -114,9 +114,8 @@ defmodule PhilomenaWeb.ImageView do
   defp thumb_dimensions(ar, _w, h),
     do: {floor(h * ar), h}
 
-  def thumb_url(image, show_hidden, name) do
+  def thumb_url(image, _show_hidden, name) do
     %{year: year, month: month, day: day} = image.created_at
-    deleted = image.hidden_from_users
     root = image_url_root()
 
     format =
@@ -125,14 +124,7 @@ defmodule PhilomenaWeb.ImageView do
       |> String.downcase()
       |> thumb_format(name, false)
 
-    id_fragment =
-      if deleted and show_hidden do
-        "#{image.id}-#{image.hidden_image_key}"
-      else
-        "#{image.id}"
-      end
-
-    "#{root}/#{year}/#{month}/#{day}/#{id_fragment}/#{name}.#{format}"
+    "#{root}/#{year}/#{month}/#{day}/#{image.id}/#{name}.#{format}"
   end
 
   def pretty_url(image, short, download) do

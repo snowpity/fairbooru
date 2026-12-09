@@ -18,13 +18,15 @@ defmodule PhilomenaWeb.DuplicateReportViewTest do
       refute url =~ image.hidden_image_key
     end
 
-    test "uses the hidden thumbnail path for moderators", %{conn: conn} do
+    test "never exposes a hidden storage key to moderators", %{conn: conn} do
       image = image_fixture(hidden_from_users: true, hidden_image_key: "comparison-secret")
       moderator_conn = viewer_conn(conn, moderator_user_fixture())
 
       url = DuplicateReportView.comparison_url(moderator_conn, image)
 
-      assert url =~ "#{image.id}-#{image.hidden_image_key}/full.png"
+      assert String.starts_with?(url, "/img/")
+      assert String.ends_with?(url, "/#{image.id}/full.png")
+      refute url =~ image.hidden_image_key
     end
   end
 end

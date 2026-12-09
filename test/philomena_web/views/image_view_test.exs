@@ -30,14 +30,16 @@ defmodule PhilomenaWeb.ImageViewTest do
       refute url =~ image.hidden_image_key
     end
 
-    test "render_intent includes the hidden thumbnail path for moderators", %{
+    test "render_intent uses a same-origin locator even for moderators", %{
       conn: conn,
       image: image
     } do
       moderator_conn = viewer_conn(conn, moderator_user_fixture())
       {:image, url, _alt} = ImageView.render_intent(moderator_conn, image, :thumb)
 
-      assert url =~ "#{image.id}-#{image.hidden_image_key}/thumb.png"
+      assert String.starts_with?(url, "/img/")
+      assert String.ends_with?(url, "/#{image.id}/thumb.png")
+      refute url =~ image.hidden_image_key
     end
 
     test "image_container_data redacts hidden URIs from regular viewers", %{
@@ -49,14 +51,15 @@ defmodule PhilomenaWeb.ImageViewTest do
       refute data[:uris] =~ image.hidden_image_key
     end
 
-    test "image_container_data includes hidden URIs for moderators", %{
+    test "image_container_data never serializes a hidden storage prefix for moderators", %{
       conn: conn,
       image: image
     } do
       data =
         ImageView.image_container_data(viewer_conn(conn, moderator_user_fixture()), image, :full)
 
-      assert data[:uris] =~ image.hidden_image_key
+      assert JSON.decode!(data[:uris])["full"] =~ "/#{image.id}/full.png"
+      refute data[:uris] =~ image.hidden_image_key
     end
   end
 

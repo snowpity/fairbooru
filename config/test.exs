@@ -56,6 +56,7 @@ config :philomena, Philomena.Mailer, adapter: Swoosh.Adapters.Test
 config :ex_aws, http_client: Philomena.ExAwsHttpClientStub
 
 config :philomena, :req_options, plug: {Req.Test, PhilomenaProxy.Http}
+config :philomena, :archive_media_req_options, plug: {Req.Test, PhilomenaMedia.ArchiveObject}
 
 config :philomena, Philomena.Workspace,
   client_id: "synthetic-client",

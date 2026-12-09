@@ -1,0 +1,53 @@
+defmodule PhilomenaMedia.ArchiveObject do
+  @moduledoc """
+  Bounded, version-consistent reads from the private primary S3 origin. Never
+  retry a media request against a public endpoint or a possibly stale replica.
+  """
+  alias ExAws.S3
+  alias PhilomenaMedia.ArchiveObject.HTTP
+
+  def stat(key) do
+    with {:ok, %{status_code: 200, headers: headers}} <- request(S3.head_object(bucket(), key)),
+         true <- header(headers, "content-encoding") in [nil, "identity"],
+         length when is_binary(length) <- header(headers, "content-length"),
+         true <- Regex.match?(~r/\A[0-9]{1,19}\z/, length),
+         etag when is_binary(etag) and etag != "" <- header(headers, "etag") do
+      {:ok, %{key: key, size: String.to_integer(length), etag: etag}}
+    else
+      _ -> :error
+    end
+  end
+
+  def read(object, first, last) do
+    stop = min(first + HTTP.limit() - 1, last)
+    range = "bytes=#{first}-#{stop}"
+    op = S3.get_object(bucket(), object.key, range: range, if_match: object.etag)
+
+    with {:ok, %{status_code: 206, headers: headers, body: body}} <- request(op),
+         true <- header(headers, "content-range") == "bytes #{first}-#{stop}/#{object.size}",
+         true <- header(headers, "etag") == object.etag,
+         true <- byte_size(body) == stop - first + 1 do
+      {:ok, body, stop + 1}
+    else
+      _ -> :error
+    end
+  end
+
+  defp bucket, do: Application.fetch_env!(:philomena, :s3_primary_bucket)
+
+  defp request(op) do
+    options =
+      :philomena
+      |> Application.fetch_env!(:s3_primary_options)
+      |> Keyword.merge(
+        http_client: HTTP,
+        retries: [max_attempts: 1, base_backoff_in_ms: 10, max_backoff_in_ms: 10]
+      )
+
+    ExAws.request(op, options)
+  end
+
+  defp header(headers, name) do
+    Enum.find_value(headers, fn {key, value} -> if String.downcase(key) == name, do: value end)
+  end
+end
