@@ -1,5 +1,11 @@
 import Config
 
+if config_env() != :test do
+  config :philomena, Philomena.Archive.Grants,
+    origin: System.get_env("FAIRBOORU_JANNY_ORIGIN"),
+    credential: System.get_env("FAIRBOORU_JANNY_TOKEN")
+end
+
 config :phoenix, :filter_parameters, ~w(password token secret code state nonce subject key)
 
 if config_env() != :test do

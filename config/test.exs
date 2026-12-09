@@ -1,5 +1,10 @@
 import Config
 
+config :philomena, Philomena.Archive.Grants,
+  origin: "https://janny.invalid",
+  credential: "synthetic-test-credential",
+  http_options: [plug: {Req.Test, Philomena.Archive.Grants}]
+
 # Configure your database
 config :philomena, Philomena.Repo,
   hostname: "postgres",
