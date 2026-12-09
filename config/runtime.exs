@@ -1,5 +1,15 @@
 import Config
 
+config :phoenix, :filter_parameters, ~w(password token secret code state nonce subject key)
+
+if config_env() != :test do
+  config :philomena, Philomena.Workspace,
+    client_id: System.get_env("GOOGLE_WORKSPACE_CLIENT_ID"),
+    client_secret: System.get_env("GOOGLE_WORKSPACE_CLIENT_SECRET"),
+    redirect_uri: System.get_env("GOOGLE_WORKSPACE_REDIRECT_URI"),
+    hosted_domains: String.split(System.get_env("GOOGLE_WORKSPACE_HOSTED_DOMAINS", ""), ",")
+end
+
 # ## Using releases (Elixir v1.9+)
 #
 # If you are doing OTP releases, you can assemble a release

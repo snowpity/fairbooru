@@ -12,6 +12,35 @@ defmodule Philomena.UsersConcurrencyTest do
   alias Philomena.Users
   alias Philomena.Users.User
 
+  test "two first sign-ins of one Workspace subject resolve to one ordinary local ID" do
+    identity = %Philomena.Workspace.Identity{
+      subject: "synthetic-concurrent-sub",
+      email: unique_user_email(),
+      domain: "workspace.example.test",
+      expires_at: System.system_time(:second) + 60
+    }
+
+    sign_in = fn -> Users.fetch_or_register_workspace_user(identity) end
+    assert [{:ok, one}, {:ok, two}] = concurrently([sign_in, sign_in])
+    assert one.id == two.id
+    assert Repo.get_by!(User, google_subject: identity.subject).id == one.id
+    assert one.role == "user"
+  end
+
+  test "competing operator bindings cannot replace an already-bound user's subject" do
+    user = confirmed_user_fixture()
+
+    results =
+      concurrently([
+        fn -> Users.bind_workspace_subject(user.id, "synthetic-first") end,
+        fn -> Users.bind_workspace_subject(user.id, "synthetic-second") end
+      ])
+
+    assert [{:ok, winner}] = Enum.filter(results, &match?({:ok, _}, &1))
+    assert Repo.reload!(user).google_subject == winner.google_subject
+    assert Enum.count(results, &match?({:error, %Ecto.Changeset{}}, &1)) == 1
+  end
+
   test "concurrent registrations with the same email persist only one user" do
     email = unique_user_email()
 

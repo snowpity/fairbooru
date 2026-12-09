@@ -34,6 +34,34 @@ defmodule Philomena.Users.UserToken do
     {token, %Philomena.Users.UserToken{token: token, context: "session", user_id: user.id}}
   end
 
+  @doc "Issues a separate, revocable Workspace token; only its digest is stored in SQL."
+  def build_workspace_token(user) do
+    token = :crypto.strong_rand_bytes(@rand_size)
+
+    record = %__MODULE__{
+      token: :crypto.hash(:sha256, token),
+      context: "workspace",
+      user_id: user.id
+    }
+
+    {token, record}
+  end
+
+  def workspace_token_query(token),
+    do: token_and_context_query(:crypto.hash(:sha256, token), "workspace")
+
+  @doc "Rechecks time, original subject and local account state on every Workspace request."
+  def verify_workspace_token_query(token, subject) do
+    seconds = Philomena.Workspace.session_seconds()
+
+    from token in workspace_token_query(token),
+      join: user in assoc(token, :user),
+      where: token.created_at > ago(^seconds, "second"),
+      where: user.google_subject == ^subject,
+      where: not is_nil(user.confirmed_at) and is_nil(user.locked_at) and is_nil(user.deleted_at),
+      select: user
+  end
+
   @doc """
   Checks if the token is valid and returns its underlying lookup query.
 

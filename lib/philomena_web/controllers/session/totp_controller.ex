@@ -5,6 +5,8 @@ defmodule PhilomenaWeb.Session.TotpController do
   alias PhilomenaWeb.UserAuth
   alias Philomena.Users
 
+  plug :require_pending_workspace_factor
+
   def new(conn, _params) do
     changeset = Users.totp_changeset(conn.assigns.current_user)
 
@@ -28,4 +30,13 @@ defmodule PhilomenaWeb.Session.TotpController do
     |> put_flash(:error, "Invalid TOTP token entered. Please sign in again.")
     |> UserAuth.log_out_user()
   end
+
+  defp require_pending_workspace_factor(%{private: %{workspace_auth: true}} = conn, _opts) do
+    case conn.assigns do
+      %{current_user: %{otp_required_for_login: true}, totp_valid?: false} -> conn
+      _ -> conn |> send_resp(403, "") |> halt()
+    end
+  end
+
+  defp require_pending_workspace_factor(conn, _opts), do: conn
 end

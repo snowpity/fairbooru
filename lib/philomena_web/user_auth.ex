@@ -5,6 +5,8 @@ defmodule PhilomenaWeb.UserAuth do
   alias Philomena.Users
   alias Philomena.UserFingerprints
   alias Philomena.UserIps
+  alias Philomena.Workspace
+  alias Philomena.Workspace.Identity
 
   use PhilomenaWeb, :verified_routes
 
@@ -28,7 +30,12 @@ defmodule PhilomenaWeb.UserAuth do
   disconnected on log out. The line can be safely removed
   if you are not using LiveView.
   """
-  def log_in_user(conn, user, params \\ %{}) do
+  def log_in_user(conn, user, params \\ %{})
+
+  def log_in_user(%{private: %{workspace_auth: true}} = conn, _user, _params),
+    do: conn |> send_resp(403, "") |> halt()
+
+  def log_in_user(conn, user, params) do
     token = Users.generate_user_session_token(user)
     user_return_to = get_session(conn, :user_return_to)
 
@@ -39,6 +46,25 @@ defmodule PhilomenaWeb.UserAuth do
     |> maybe_write_remember_me_cookie(token, params)
     |> maybe_preserve_return_to(user, user_return_to)
     |> redirect(to: user_return_to || signed_in_path(conn))
+  end
+
+  @doc "Starts a fresh, non-renewable Workspace session; never writes a remember-me credential."
+  def log_in_workspace_user(
+        conn,
+        %{google_subject: subject} = user,
+        %Identity{subject: subject} = identity
+      ) do
+    session = %{
+      token: Users.generate_workspace_session_token(user),
+      subject: subject,
+      domain: identity.domain,
+      expires_at: identity.expires_at
+    }
+
+    conn
+    |> renew_session()
+    |> put_session(:workspace_session, session)
+    |> redirect(to: if(user.otp_required_for_login, do: "/sessions/totp/new", else: "/"))
   end
 
   defp maybe_write_remember_me_cookie(conn, token, %{"remember_me" => "true"}) do
@@ -54,7 +80,15 @@ defmodule PhilomenaWeb.UserAuth do
   @doc """
   Writes TOTP session metadata for an authenticated user.
   """
-  def totp_auth_user(conn, user, params \\ %{}) do
+  def totp_auth_user(conn, user, params \\ %{})
+
+  def totp_auth_user(%{private: %{workspace_auth: true}} = conn, user, _params) do
+    conn
+    |> put_session(:totp_token, Users.generate_user_totp_token(user))
+    |> redirect(to: "/")
+  end
+
+  def totp_auth_user(conn, user, params) do
     token = Users.generate_user_totp_token(user)
     user_return_to = get_session(conn, :user_return_to)
 
@@ -104,6 +138,18 @@ defmodule PhilomenaWeb.UserAuth do
   It clears all session data for safety. See renew_session.
   """
   def log_out_user(conn) do
+    conn |> clear_login() |> redirect(to: "/")
+  end
+
+  @doc "Revokes current credentials before logout or starting a new Workspace login."
+  def clear_login(conn) do
+    Workspace.discard_flow(get_session(conn, :workspace_flow))
+
+    case get_session(conn, :workspace_session) do
+      %{token: token} when is_binary(token) -> Users.delete_workspace_session_token(token)
+      _ -> :ok
+    end
+
     user_token = get_session(conn, :user_token)
     user_token && Users.delete_session_token(user_token)
 
@@ -118,15 +164,41 @@ defmodule PhilomenaWeb.UserAuth do
     |> renew_session()
     |> delete_resp_cookie(@remember_me_cookie, @remember_me_options)
     |> delete_resp_cookie(@totp_auth_cookie, @totp_auth_options)
-    |> redirect(to: "/")
   end
 
   @doc """
-  Authenticates the user by looking into the session
-  and remember me token.
-
-  Will reissue the session token if it is older than the configured age.
+  The archive passes `:workspace` to load only an eligible user with a live Workspace
+  credential. `:current_user` alone is not proof of a completed second factor;
+  `:workspace_authenticated?` is the authoritative per-request marker for attribution.
+  The inherited router keeps its separate legacy mode.
   """
+  def fetch_current_user(conn, :workspace) do
+    user =
+      with %{token: token, subject: sub, domain: domain, expires_at: exp}
+           when is_binary(token) and is_binary(sub) and is_integer(exp) <-
+             get_session(conn, :workspace_session),
+           true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain) do
+        Users.get_workspace_session_user(token, sub)
+      else
+        _ -> nil
+      end
+
+    totp = get_session(conn, :totp_token)
+
+    totp_valid? =
+      not is_nil(user) and is_binary(totp) and Users.user_totp_token_valid?(user, totp)
+
+    authenticated? = not is_nil(user) and (!user.otp_required_for_login or totp_valid?)
+
+    if authenticated?, do: update_usages(conn, user)
+
+    conn
+    |> put_private(:workspace_auth, true)
+    |> assign(:current_user, user)
+    |> assign(:totp_valid?, totp_valid?)
+    |> assign(:workspace_authenticated?, authenticated?)
+  end
+
   def fetch_current_user(conn, _opts) do
     {user_token, conn} = ensure_user_token(conn)
     {totp_token, conn} = ensure_totp_token(conn)
@@ -156,6 +228,7 @@ defmodule PhilomenaWeb.UserAuth do
     conn
     |> assign(:current_user, user)
     |> assign(:totp_valid?, totp)
+    |> assign(:workspace_authenticated?, false)
   end
 
   defp ensure_user_token(conn) do
@@ -241,15 +314,20 @@ defmodule PhilomenaWeb.UserAuth do
   they use the application at all, here would be a good place.
   """
   def require_authenticated_user(conn, _opts) do
-    if conn.assigns[:current_user] do
-      conn
-    else
-      conn
-      |> fetch_flash()
-      |> put_flash(:error, "You must log in to access this page.")
-      |> maybe_store_return_to()
-      |> redirect(to: ~p"/sessions/new")
-      |> halt()
+    cond do
+      conn.assigns[:current_user] ->
+        conn
+
+      conn.private[:workspace_auth] ->
+        conn |> send_resp(401, "") |> halt()
+
+      true ->
+        conn
+        |> fetch_flash()
+        |> put_flash(:error, "You must log in to access this page.")
+        |> maybe_store_return_to()
+        |> redirect(to: ~p"/sessions/new")
+        |> halt()
     end
   end
 

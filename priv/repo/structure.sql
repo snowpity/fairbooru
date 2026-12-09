@@ -2299,7 +2299,8 @@ CREATE TABLE public.users (
     delay_home_images boolean DEFAULT true,
     staff_delay_home_images boolean DEFAULT false,
     borderless_tags boolean DEFAULT false,
-    rounded_tags boolean DEFAULT false
+    rounded_tags boolean DEFAULT false,
+    google_subject character varying(255)
 );
 
 
@@ -2372,6 +2373,16 @@ ALTER SEQUENCE public.versions_id_seq OWNED BY public.versions_legacy.id;
 
 CREATE TABLE public.vpns (
     ip inet NOT NULL
+);
+
+
+--
+-- Name: workspace_login_states; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workspace_login_states (
+    digest bytea NOT NULL,
+    expires_at bigint NOT NULL
 );
 
 
@@ -3192,6 +3203,14 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.versions_legacy
     ADD CONSTRAINT versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workspace_login_states workspace_login_states_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workspace_login_states
+    ADD CONSTRAINT workspace_login_states_pkey PRIMARY KEY (digest);
 
 
 --
@@ -4511,6 +4530,13 @@ CREATE UNIQUE INDEX index_users_on_email ON public.users USING btree (email);
 
 
 --
+-- Name: index_users_on_google_subject; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_users_on_google_subject ON public.users USING btree (google_subject) WHERE (google_subject IS NOT NULL);
+
+
+--
 -- Name: index_users_on_lower_name; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4823,6 +4849,13 @@ CREATE UNIQUE INDEX user_tokens_context_token_index ON public.user_tokens USING 
 --
 
 CREATE INDEX user_tokens_user_id_index ON public.user_tokens USING btree (user_id);
+
+
+--
+-- Name: workspace_login_states_expires_at_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX workspace_login_states_expires_at_index ON public.workspace_login_states USING btree (expires_at);
 
 
 --
@@ -6021,3 +6054,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20260810212302);
 INSERT INTO public."schema_migrations" (version) VALUES (20260831235832);
 INSERT INTO public."schema_migrations" (version) VALUES (20261001000000);
 INSERT INTO public."schema_migrations" (version) VALUES (20261106213604);
+INSERT INTO public."schema_migrations" (version) VALUES (20261209000001);

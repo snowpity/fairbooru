@@ -26,7 +26,7 @@ defmodule Philomena.Users.User do
   @type t :: %__MODULE__{}
 
   @derive {Phoenix.Param, key: :slug}
-  @derive {Inspect, except: [:password]}
+  @derive {Inspect, except: [:password, :google_subject]}
   schema "users" do
     has_many :links, ArtistLink
     has_many :verified_links, ArtistLink, where: [aasm_state: "verified"]
@@ -51,6 +51,7 @@ defmodule Philomena.Users.User do
 
     # Authentication
     field :email, :string
+    field :google_subject, :string, redact: true
     field :password, :string, virtual: true
     field :encrypted_password, :string
     field :hashed_password, :string, source: :encrypted_password
@@ -135,6 +136,40 @@ defmodule Philomena.Users.User do
     |> put_slug()
     |> unique_constraints()
     |> put_assoc(:settings, %Settings{})
+  end
+
+  @doc "Creates an ordinary, confirmed account without a usable local password."
+  def workspace_registration_changeset(%Philomena.Workspace.Identity{} = identity) do
+    # Neither the immutable subject nor the person's email belongs in a public display name.
+    name = "Member " <> Base.encode16(:crypto.strong_rand_bytes(8), case: :lower)
+
+    %User{}
+    |> change(name: name, email: identity.email)
+    |> validate_email()
+    |> bind_workspace_subject_changeset(identity.subject)
+    |> confirm_changeset()
+    |> put_api_key()
+    |> put_slug()
+    |> unique_constraints()
+    |> put_assoc(:settings, %Settings{})
+  end
+
+  @doc "Binds a verified operator-selected subject once; normal profile changesets never cast it."
+  def bind_workspace_subject_changeset(user_or_changeset, subject) do
+    changeset = change(user_or_changeset)
+
+    cond do
+      not Philomena.Workspace.valid_subject?(subject) ->
+        add_error(changeset, :google_subject, "is invalid")
+
+      get_field(changeset, :google_subject) not in [nil, subject] ->
+        add_error(changeset, :google_subject, "is already bound")
+
+      true ->
+        changeset
+        |> put_change(:google_subject, subject)
+        |> unique_constraint(:google_subject, name: :index_users_on_google_subject)
+    end
   end
 
   defp validate_name(changeset) do
@@ -235,7 +270,8 @@ defmodule Philomena.Users.User do
   `Bcrypt.no_user_verify/0` to avoid timing attacks.
   """
   def valid_password?(%User{hashed_password: hashed_password}, password)
-      when is_binary(hashed_password) and byte_size(password) > 0 do
+      when is_binary(hashed_password) and byte_size(hashed_password) > 0 and
+             byte_size(password) > 0 do
     Password.verify_pass(password, hashed_password)
   end
 
@@ -587,7 +623,7 @@ defmodule Philomena.Users.User do
     |> unique_constraint(:authentication_token, name: :index_users_on_authentication_token)
   end
 
-  defp extract_token(%{"user" => %{"twofactor_token" => t}}),
+  defp extract_token(%{"user" => %{"twofactor_token" => t}}) when is_binary(t) or is_integer(t),
     do: to_string(t)
 
   defp extract_token(_params),

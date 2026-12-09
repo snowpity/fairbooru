@@ -52,6 +52,13 @@ config :ex_aws, http_client: Philomena.ExAwsHttpClientStub
 
 config :philomena, :req_options, plug: {Req.Test, PhilomenaProxy.Http}
 
+config :philomena, Philomena.Workspace,
+  client_id: "synthetic-client",
+  client_secret: "synthetic-secret",
+  redirect_uri: "https://archive.example.test/auth/google/callback",
+  hosted_domains: ["workspace.example.test"],
+  http_options: [plug: {Req.Test, Philomena.Workspace}]
+
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
 config :philomena, PhilomenaWeb.Endpoint,

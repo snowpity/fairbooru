@@ -20,6 +20,7 @@ defmodule Philomena.Users do
   alias Philomena.Attribution.Actor
   alias PhilomenaQuery.Search
   alias Philomena.Users
+  alias Philomena.Workspace.Identity
 
   alias Philomena.Users.{
     AdminUserForm,
@@ -476,7 +477,85 @@ defmodule Philomena.Users do
   """
   @spec delete_user_sessions(User.t()) :: :ok
   def delete_user_sessions(user) do
-    Repo.delete_all(UserToken.user_and_contexts_query(user, ["session", "totp"]))
+    Repo.delete_all(UserToken.user_and_contexts_query(user, ["session", "workspace", "totp"]))
+    :ok
+  end
+
+  @doc """
+  Trusted operator-only binding of an independently verified Google subject to a local ID.
+  Never call this from an email match or from user-supplied HTTP parameters. Row locking
+  and the unique subject index prevent rebinding either side of an existing association.
+  """
+  @spec bind_workspace_subject(pos_integer(), String.t()) ::
+          {:ok, User.t()} | {:error, :not_found | Ecto.Changeset.t()}
+  def bind_workspace_subject(id, subject) when is_integer(id) and id > 0 do
+    Multi.new()
+    |> Multi.lock_one(:locked_user, from(user in User, where: user.id == ^id))
+    |> Multi.update(:user, fn %{locked_user: user} ->
+      User.bind_workspace_subject_changeset(user, subject)
+    end)
+    |> Multi.transact()
+    |> case do
+      {:ok, %{user: user}} -> {:ok, user}
+      {:error, :locked_user, :not_found, _} -> {:error, :not_found}
+      {:error, :user, changeset, _} -> {:error, changeset}
+    end
+  end
+
+  @doc """
+  Resolves a verified Workspace member by subject only. A new member receives an
+  ordinary account. Conflicting email addresses never claim existing accounts;
+  operators must independently verify a binding. Existing email/name/roles stay intact.
+  """
+  @spec fetch_or_register_workspace_user(Identity.t()) ::
+          {:ok, User.t()} | {:error, :unauthorized}
+  def fetch_or_register_workspace_user(%Identity{} = identity) do
+    case Repo.get_by(User, google_subject: identity.subject) do
+      nil ->
+        Multi.new()
+        |> Multi.insert(:user, User.workspace_registration_changeset(identity))
+        |> put_reindex_user()
+        |> Multi.transact()
+        |> case do
+          {:ok, %{user: user}} ->
+            {:ok, user}
+
+          {:error, :user, _changeset, _} ->
+            # A concurrent sign-in may have created exactly this subject. Match nothing else.
+            User |> Repo.get_by(google_subject: identity.subject) |> verify_workspace_account()
+        end
+
+      user ->
+        verify_workspace_account(user)
+    end
+  end
+
+  defp verify_workspace_account(
+         %User{confirmed_at: confirmed_at, locked_at: nil, deleted_at: nil} = user
+       )
+       when not is_nil(confirmed_at),
+       do: {:ok, user}
+
+  defp verify_workspace_account(_), do: {:error, :unauthorized}
+
+  @doc "Issues a dedicated Workspace session token, never a legacy session or remember token."
+  @spec generate_workspace_session_token(User.t()) :: binary()
+  def generate_workspace_session_token(%User{} = user) do
+    {token, record} = UserToken.build_workspace_token(user)
+    Repo.insert!(record)
+    token
+  end
+
+  @doc "Loads the live, eligible local user for an unexpired token and its original subject."
+  @spec get_workspace_session_user(binary(), String.t()) :: User.t() | nil
+  def get_workspace_session_user(token, subject) do
+    token |> UserToken.verify_workspace_token_query(subject) |> load_with_roles()
+  end
+
+  @doc "Revokes the Workspace token, including a session pending its second factor."
+  @spec delete_workspace_session_token(binary()) :: :ok
+  def delete_workspace_session_token(token) do
+    Repo.delete_all(UserToken.workspace_token_query(token))
     :ok
   end
 
