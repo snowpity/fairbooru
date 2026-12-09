@@ -2,6 +2,7 @@ defmodule Philomena.Images.TagInputForm do
   use Ecto.Schema
 
   import Ecto.Changeset
+  alias Philomena.Tags.Tag
 
   embedded_schema do
     field :old_tag_input, :string
@@ -12,7 +13,10 @@ defmodule Philomena.Images.TagInputForm do
 
   @doc false
   def changeset(%__MODULE__{} = form, attrs \\ %{}) do
-    cast(form, attrs, [:old_tag_input, :tag_input])
+    form
+    |> cast(attrs, [:old_tag_input, :tag_input])
+    |> Tag.validate_visibility_labels(:tag_input)
+    |> Tag.validate_visibility_labels(:old_tag_input)
   end
 
   @doc false

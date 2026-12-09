@@ -1025,7 +1025,10 @@ CREATE TABLE public.images (
     description character varying DEFAULT ''::character varying NOT NULL,
     scratchpad character varying,
     approved boolean DEFAULT false NOT NULL,
-    image_orig_size integer NOT NULL
+    image_orig_size integer NOT NULL,
+    visibility character varying(255) DEFAULT 'private'::character varying NOT NULL,
+    archive_deleted_at timestamp(0) without time zone,
+    CONSTRAINT images_visibility_check CHECK (((visibility)::text = ANY ((ARRAY['private'::character varying, 'public'::character varying])::text[])))
 );
 
 
@@ -1847,7 +1850,8 @@ CREATE TABLE public.tags (
     category character varying,
     mod_notes character varying,
     description character varying DEFAULT ''::character varying NOT NULL,
-    CONSTRAINT tags_name_length_check CHECK ((octet_length((name)::text) <= 255))
+    CONSTRAINT tags_name_length_check CHECK ((octet_length((name)::text) <= 255)),
+    CONSTRAINT tags_reserved_visibility_check CHECK (((name)::text !~* '^[[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*\[(public|private)\][[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*$'::text))
 );
 
 
@@ -6055,3 +6059,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20260831235832);
 INSERT INTO public."schema_migrations" (version) VALUES (20261001000000);
 INSERT INTO public."schema_migrations" (version) VALUES (20261106213604);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000001);
+INSERT INTO public."schema_migrations" (version) VALUES (20261209000002);

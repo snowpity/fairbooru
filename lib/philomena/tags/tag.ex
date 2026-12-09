@@ -118,8 +118,9 @@ defmodule Philomena.Tags.Tag do
     |> cast(attrs, [:category, :description, :short_description, :mod_notes, :implied_tag_list])
     |> put_assoc(:implied_tags, implied_tags)
     |> validate_no_aliased_implied_tags(implied_tags)
-    |> validate_required([])
     |> validate_inclusion(:category, categories())
+    |> reject_reserved(:implied_tag_list, [tag | implied_tags])
+    |> validate_visibility_labels(:implied_tag_list)
   end
 
   def image_changeset(tag, attrs) do
@@ -144,6 +145,7 @@ defmodule Philomena.Tags.Tag do
     |> cast(attrs, [:target_tag])
     |> update_change(:target_tag, &clean_tag_name/1)
     |> validate_required(:target_tag)
+    |> validate_change(:target_tag, &validate_tag_name/2)
   end
 
   def alias_changeset(tag, target_tag, incoming_aliases?, implied_by_tags?) do
@@ -156,6 +158,7 @@ defmodule Philomena.Tags.Tag do
     |> validate_alias_not_transitive()
     |> validate_incoming_aliases(incoming_aliases?)
     |> validate_implied_by_tags(implied_by_tags?)
+    |> reject_reserved(:aliased_tag, [tag, target_tag])
   end
 
   def unalias_changeset(tag) do
@@ -186,6 +189,8 @@ defmodule Philomena.Tags.Tag do
     |> cast(attrs, [:name])
     |> validate_required([:name])
     |> validate_length(:name, max: @name_length_limit, count: :bytes)
+    |> validate_change(:name, &validate_tag_name/2)
+    |> check_constraint(:name, name: :tags_reserved_visibility_check)
     |> check_constraint(:name,
       name: :tags_name_length_check,
       message: "should be at most #{@name_length_limit} byte(s)"
@@ -220,6 +225,31 @@ defmodule Philomena.Tags.Tag do
     |> Enum.map(&clean_tag_name/1)
     |> Enum.reject(&(&1 == "" or oversized_name?(&1)))
     |> Enum.uniq()
+  end
+
+  @doc "Visibility labels are projections of the image row, never ordinary tags."
+  @spec reserved_name?(String.t()) :: boolean()
+  def reserved_name?(name), do: clean_tag_name(name) in ["[public]", "[private]"]
+
+  def validate_visibility_labels(changeset, field) do
+    validate_change(changeset, field, fn field, list ->
+      if Enum.any?(parse_tag_list(list), &reserved_name?/1),
+        do: [{field, "contains a reserved visibility label"}],
+        else: []
+    end)
+  end
+
+  defp validate_tag_name(field, name) do
+    if reserved_name?(name), do: [{field, "is a reserved visibility label"}], else: []
+  end
+
+  defp reject_reserved(changeset, field, tags) do
+    if Enum.any?(tags, fn
+         %__MODULE__{name: name} when is_binary(name) -> reserved_name?(name)
+         _ -> false
+       end),
+       do: add_error(changeset, field, "contains a reserved visibility label"),
+       else: changeset
   end
 
   def original_character_tag?(%__MODULE__{} = tag) do

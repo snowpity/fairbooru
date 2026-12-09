@@ -79,6 +79,8 @@ defmodule Philomena.Images.Image do
     field :thumbnails_generated, :boolean, default: false
     field :duplication_checked, :boolean, default: false
     field :hidden_from_users, :boolean, default: false
+    field :visibility, :string, default: "private"
+    field :archive_deleted_at, :utc_datetime
     field :tag_editing_allowed, :boolean, default: true
     field :description_editing_allowed, :boolean, default: true
     field :commenting_allowed, :boolean, default: true
