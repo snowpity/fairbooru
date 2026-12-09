@@ -25,12 +25,8 @@ philomena up
 philomena down
 ```
 
-Once the application has started, navigate to http://localhost:8080 and log in with
-
-| Credential | Value               |
-| ---------- | ------------------- |
-| Email      | `admin@example.com` |
-| Password   | `philomena123`      |
+Open http://localhost:8080 to browse eligible published assets. The archive has no password login or seeded-admin bypass.
+For managed Google sign-in, Janny grants and a safe cutover, see [Archive access](docs/archive-access.md).
 
 > [!TIP]
 > See the source code of `scripts/philomena.sh` for details on the additional parameters and other subcommands.
