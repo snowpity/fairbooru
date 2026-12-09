@@ -5,7 +5,6 @@ defmodule Philomena.TagChanges do
 
   import Ecto.Query, warn: false
   import Philomena.Query.Unnest
-  import Philomena.Authorization, only: [authorize: 3]
 
   alias Philomena.Attribution.Actor
   alias Philomena.Images
@@ -39,6 +38,12 @@ defmodule Philomena.TagChanges do
     image: [:user, :sources, tags: :aliases],
     tag_change_tags: [:tag]
   ]
+
+  # Ordinary archive tag editing is not the inherited bulk-reversion power.
+  defp authorize(_actor, :revert, TagChange), do: {:error, :unauthorized}
+
+  defp authorize(actor, action, resource),
+    do: Philomena.Authorization.authorize(actor, action, resource)
 
   defp tag_change_tag_rows(_tag_change, nil, _added), do: []
 
@@ -675,37 +680,9 @@ defmodule Philomena.TagChanges do
     })
   end
 
-  @doc """
-  Worker service that reverts every tag change selected by `queryable`, batching
-  only on image IDs so one image's history cannot straddle a batch boundary.
-
-  ## Examples
-
-      iex> revert_all_for_worker(query, %{batch_size: 100})
-      :ok
-
-  """
-  @spec revert_all_for_worker(Ecto.Queryable.t(), map()) :: :ok | {:error, term()}
-  def revert_all_for_worker(queryable, attributes) do
-    batch_size = attributes[:batch_size] || 100
-    attributes = Map.delete(attributes, :batch_size)
-
-    queryable
-    |> Batch.query_batches(batch_size: batch_size, id_field: :image_id)
-    |> Enum.reduce_while(:ok, fn queryable, :ok ->
-      queryable
-      |> select([tag_change], tag_change.id)
-      |> Repo.all()
-      |> revert_for_worker(attributes)
-      |> case do
-        {:ok, _tag_changes} ->
-          {:cont, :ok}
-
-        {:error, reason} ->
-          {:halt, {:error, reason}}
-      end
-    end)
-  end
+  @doc "Discards legacy queued reversions; their serialized attribution is not a website grant."
+  @spec revert_all_for_worker(Ecto.Queryable.t(), map()) :: :ok
+  def revert_all_for_worker(_queryable, _attributes), do: :ok
 
   @doc """
   Replaces attribution data on a user's tag change history in batches and

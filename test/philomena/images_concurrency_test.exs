@@ -17,6 +17,26 @@ defmodule Philomena.ImagesConcurrencyTest do
   import Philomena.TagsFixtures
   import Philomena.UsersFixtures
 
+  test "competing archive deletions decrement tag counts exactly once" do
+    filter = Philomena.FiltersFixtures.system_filter_fixture()
+    user = confirmed_user_fixture() |> change(current_filter_id: filter.id) |> Repo.update!()
+    {:ok, user} = Philomena.Users.bind_workspace_subject(user.id, "synthetic-#{user.id}")
+    actor = %{actor(user) | workspace_subject: user.google_subject}
+    image = image_fixture(tags: "safe")
+    [tag] = image.tags
+    tag |> change(images_count: 1) |> Repo.update!()
+
+    Req.Test.stub(Philomena.Archive.Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["delete_asset", "view_private"]})
+    end)
+
+    delete = fn -> Images.delete_image(actor, image.id) end
+    results = concurrently([delete, delete])
+    assert Enum.sort(results) == [{:error, :not_found}, {:ok, image.id}]
+    assert Repo.reload!(tag).images_count == 0
+    assert Repo.reload!(image).hidden_from_users
+  end
+
   for interaction <- [:hide, :fave, :upvote, :downvote] do
     @interaction interaction
     test "concurrent #{@interaction}s remain idempotent and keep counters consistent" do

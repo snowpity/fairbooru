@@ -92,13 +92,11 @@ defmodule PhilomenaWeb.ImageController do
     upload = PhilomenaMedia.Upload.cast(params["image"], "image")
 
     case Images.create_image(conn.assigns.actor, params["image"], upload) do
-      {:ok, image} ->
-        conn
-        |> put_flash(:info, "Image created successfully.")
-        |> redirect(to: ~p"/images/#{image}")
+      {:ok, _id} ->
+        send_resp(conn, :created, "Submission received.")
 
-      {:error, %Ecto.Changeset{} = changeset} ->
-        render(conn, "new.html", changeset: changeset)
+      {:error, :invalid} ->
+        send_resp(conn, :unprocessable_entity, "Invalid submission.")
 
       {:error, :rate_limited} ->
         RateLimitedResponse.call(conn, "You may only upload images once every 5 seconds.")

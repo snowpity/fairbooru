@@ -66,16 +66,6 @@ defmodule Philomena.Images.Thumbnailer do
     bulk_rename(moved_files, source_prefix, target_prefix)
   end
 
-  def destroy_thumbnails(image) do
-    affected_files = all_versions(image)
-
-    hidden_prefix = hidden_image_thumb_prefix(image, image.hidden_image_key)
-    visible_prefix = visible_image_thumb_prefix(image)
-
-    bulk_delete(affected_files, hidden_prefix)
-    bulk_delete(affected_files, visible_prefix)
-  end
-
   def generate_thumbnails(image_id) do
     image = Repo.get!(Image, image_id)
 
@@ -192,6 +182,11 @@ defmodule Philomena.Images.Thumbnailer do
 
   # This method wraps the following two for code that doesn't care
   # and just wants the files (most code should take this path)
+
+  # Archive deletion revokes access in SQL; it never moves or deletes objects.
+  def image_thumb_prefix(%Image{archive_deleted_at: deleted_at} = image)
+      when not is_nil(deleted_at),
+      do: visible_image_thumb_prefix(image)
 
   def image_thumb_prefix(%{hidden_from_users: true} = image),
     do: hidden_image_thumb_prefix(image, image.hidden_image_key)

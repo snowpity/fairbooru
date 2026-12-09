@@ -10,8 +10,7 @@ defmodule Philomena.Images do
   import Ecto.Query, warn: false
   import Philomena.Query.Unnest
 
-  import Philomena.Authorization,
-    only: [authorize: 3, verify_not_banned: 1, verify_write_access: 1]
+  import Philomena.Authorization, only: [verify_not_banned: 1, verify_write_access: 1]
 
   require Logger
 
@@ -25,6 +24,7 @@ defmodule Philomena.Images do
   alias Philomena.DuplicateReports
   alias Philomena.DnpEntries
   alias Philomena.Images.Image
+  alias Philomena.Images.ArchiveMutation
   alias Philomena.Images.Filtering
   alias Philomena.Images.Uploader
   alias Philomena.Images.Tagging
@@ -37,7 +37,6 @@ defmodule Philomena.Images do
   alias Philomena.Images.TagValidator
   alias Philomena.Images.BatchTagForm
   alias Philomena.Images.VoteForm
-  alias Philomena.Images.Subscription
   alias Philomena.Images
   alias Philomena.IntegerId
   alias Philomena.IndexWorker
@@ -82,28 +81,29 @@ defmodule Philomena.Images do
 
   ## Shared locators
 
-  defp load_image_member(%Actor{} = actor, action, image_id, preloads \\ []) do
+  # Inherited staff actions are not archive grants. Keep legacy read callers
+  # distinct from the allowlisted archive mutation entry points below.
+  @legacy_read_actions [:show, :index, :index_watched]
+  defp authorize(actor, action, resource) when action in @legacy_read_actions,
+    do: Philomena.Authorization.authorize(actor, action, resource)
+
+  defp authorize(_actor, _action, _resource), do: {:error, :unauthorized}
+
+  defp load_image_member(actor, action, image_id, preloads \\ [])
+
+  defp load_image_member(%Actor{} = actor, :show, image_id, preloads) do
+    with {:ok, image} <- Philomena.Archive.fetch(actor, image_id),
+         do: {:ok, Repo.preload(image, preloads)}
+  end
+
+  defp load_image_member(%Actor{} = actor, action, image_id, preloads)
+       when action in @legacy_read_actions do
     Loader.fetch_and_authorize(Image, actor, action, image_id, preloads)
   end
 
+  defp load_image_member(%Actor{}, _action, _image_id, _preloads), do: {:error, :unauthorized}
+
   ## Query helpers
-
-  defp maybe_exclude_viewer_hides(query, %Actor{user: nil}, _include_hidden?), do: query
-  defp maybe_exclude_viewer_hides(query, %Actor{}, true), do: query
-
-  defp maybe_exclude_viewer_hides(query, %Actor{user: user}, false) do
-    where(
-      query,
-      [image],
-      fragment(
-        "NOT EXISTS(SELECT 1 FROM image_hides WHERE image_id = ? AND user_id = ?)",
-        image.id,
-        ^user.id
-      )
-    )
-  end
-
-  defp custom_ordering?(%{sf: sf}), do: sf not in [:id, {:field, :first_seen_at}]
 
   defp maybe_jump_to_last_page(
          %Actor{
@@ -120,10 +120,6 @@ defmodule Philomena.Images do
   defp maybe_jump_to_last_page(_actor, _image, scrivener), do: scrivener
 
   ## Event broadcasting
-
-  defp broadcast_image_create(image) do
-    Events.broadcast(%Events.ImageCreate{image: image})
-  end
 
   defp broadcast_image_update(image) do
     Events.broadcast(%Events.ImageUpdate{image: image})
@@ -147,20 +143,6 @@ defmodule Philomena.Images do
     })
 
     broadcast_image_update(image)
-  end
-
-  defp broadcast_tag_update(image, added, removed) do
-    Events.broadcast(%Events.ImageTagUpdate{
-      image_id: image.id,
-      added_tag_names: Enum.map(added, & &1.name),
-      removed_tag_names: Enum.map(removed, & &1.name)
-    })
-
-    broadcast_image_update(image)
-  end
-
-  defp broadcast_image_merge(image, duplicate_of_image) do
-    Events.broadcast(%Events.ImageMerge{image: image, duplicate_of_image: duplicate_of_image})
   end
 
   defp broadcast_batch_update(image_ids, added_tags, removed_tags) do
@@ -285,13 +267,13 @@ defmodule Philomena.Images do
     end
   end
 
-  defp update_loaded_tags(%Image{} = image, %Actor{} = actor, added_tag_names, removed_tag_names) do
+  defp update_archive_tags(actor, image_id, grants, added_tag_names, removed_tag_names) do
     Multi.new()
+    |> ArchiveMutation.put_target(actor, image_id, :edit_tags, grants)
     |> Multi.reserve_action(
       fn -> RateLimiter.record_action(actor, :tag_update, @tag_update_window) end,
       fn -> RateLimiter.rollback_action(actor, :tag_update) end
     )
-    |> put_lock_image(actor, image.id, :edit_metadata, [:tags, :locked_tags])
     |> Tags.put_canonicalize_tag_name_sets([
       {:removed_tags, removed_tag_names, []},
       {:added_tags, added_tag_names, allow_insert_new?: true, expand_implications?: true}
@@ -311,6 +293,7 @@ defmodule Philomena.Images do
         end
     end)
     |> apply_taggings(:image)
+    |> ArchiveMutation.put_filter_check(actor, :image)
     |> Multi.run(:check_limits, fn _repo, %{image: image} ->
       record_tag_change_limits(image, actor)
     end)
@@ -326,30 +309,31 @@ defmodule Philomena.Images do
     |> Tags.put_image_tag_count_changes()
     |> UserStatistics.put_increment(actor.user, :metadata_updates_count)
     |> put_reindex_image(:image)
-    |> Multi.on_commit(fn %{image: %{added_tags: added, removed_tags: removed} = image} ->
-      image = Repo.preload(image, [:user, :sources, tags: :aliases], force: true)
+    |> Multi.on_commit(fn %{image: image} ->
       Comments.reindex_comments_on_image(image)
-      broadcast_tag_update(image, added, removed)
     end)
     |> Multi.transact_with_automatic_retry()
     |> case do
       {:error, :action_reservation, :rate_limited, _changes} ->
         {:error, :rate_limited}
 
-      {:ok, %{image: %Image{} = image}} ->
-        {:ok, Repo.preload(image, :tags, force: true)}
+      {:ok, %{image: %Image{id: id}}} ->
+        {:ok, id}
 
       {:error, :image, :no_change, _changes} ->
-        {:error, :no_change}
+        {:ok, image_id}
 
-      {:error, :image, %Ecto.Changeset{} = changeset, _changes} ->
-        {:error, changeset}
+      {:error, :locked_image, :not_found, _changes} ->
+        {:error, :not_found}
+
+      {:error, {:filter, _}, :not_found, _changes} ->
+        {:error, :not_found}
 
       {:error, :check_limits, _reason, _changes} ->
         {:error, :rate_limited}
 
-      error ->
-        map_lock_errors(error)
+      {:error, _step, _reason, _changes} ->
+        {:error, :invalid}
     end
   end
 
@@ -455,14 +439,6 @@ defmodule Philomena.Images do
 
   ## Approval and verification
 
-  defp maybe_approve_image(changeset, nil), do: changeset
-
-  defp maybe_approve_image(changeset, %User{verified: false, role: "user"}), do: changeset
-
-  defp maybe_approve_image(changeset, _user) do
-    Image.approve_changeset(changeset)
-  end
-
   defp put_approval_steps(%Multi{} = multi) do
     multi
     |> UserStatistics.put_increment(
@@ -558,46 +534,6 @@ defmodule Philomena.Images do
 
   ## Bulk operations
 
-  defp reversion_pairs(changes, locked_image_ids, families, family_taggings) do
-    changes
-    |> Enum.group_by(& &1.image_id)
-    |> Enum.filter(fn {image_id, _image_changes} -> image_id in locked_image_ids end)
-    |> Enum.reduce({[], []}, fn {image_id, image_changes}, {added_pairs, removed_pairs} ->
-      # Map each tag change to the relevant reversion operation.
-      # Added tags should be removed; removed tags should be added.
-      # Only one operation may occur per alias family.
-      operations =
-        image_changes
-        |> Enum.flat_map(& &1.tag_changes)
-        |> Enum.map(fn %{tag_id: tag_id, added: added} ->
-          families
-          |> Map.fetch!(tag_id)
-          |> Map.put(:added, added)
-        end)
-        |> Enum.uniq_by(& &1.canonical_id)
-
-      removed =
-        operations
-        |> Enum.filter(& &1.added)
-        |> Enum.flat_map(fn op -> Enum.map(op.tag_ids, &%{image_id: image_id, tag_id: &1}) end)
-
-      added =
-        operations
-        |> Enum.reject(& &1.added)
-        |> Enum.reject(fn op ->
-          # An alias source still present on the image already represents this
-          # family, even when the migration has not inserted its canonical tag.
-          Enum.any?(op.tag_ids, &MapSet.member?(family_taggings, {image_id, &1}))
-        end)
-        |> Enum.map(&%{image_id: image_id, tag_id: &1.canonical_id})
-
-      {
-        Enum.concat(added, added_pairs),
-        Enum.concat(removed, removed_pairs)
-      }
-    end)
-  end
-
   defp batch_tag_pairs(image_ids, added_tags, removed_tags) do
     # Compute cartesian products of image IDs and tag IDs.
     added =
@@ -650,50 +586,6 @@ defmodule Philomena.Images do
       reindex_images(image_ids)
       Comments.reindex_comments_on_images(image_ids)
     end)
-  end
-
-  defp put_batch_revert_tag_changes(%Multi{} = multi, changes, attributes) do
-    image_ids =
-      changes
-      |> Enum.map(& &1.image_id)
-      |> Enum.uniq()
-
-    tag_ids =
-      changes
-      |> Enum.flat_map(fn %{tag_changes: tag_changes} -> tag_changes end)
-      |> Enum.map(& &1.tag_id)
-      |> Enum.uniq()
-
-    image_query =
-      Image
-      |> where([i], i.id in ^image_ids)
-      |> order_by([i], asc: i.id)
-
-    multi
-    |> Multi.lock_all(:locked_image_ids, select(image_query, [i], i.id))
-    |> Multi.all(:visible_images, where(image_query, [i], i.hidden_from_users == false))
-    |> Tags.put_lock_tag_alias_families(tag_ids)
-    |> Multi.all(:family_taggings, fn %{tag_alias_families: families} ->
-      tag_ids =
-        families
-        |> Map.values()
-        |> Enum.flat_map(& &1.tag_ids)
-        |> Enum.uniq()
-
-      from t in Tagging,
-        where: t.image_id in ^image_ids and t.tag_id in ^tag_ids,
-        select: {t.image_id, t.tag_id}
-    end)
-    |> Multi.run(:pairs, fn
-      _repo,
-      %{
-        locked_image_ids: image_ids,
-        tag_alias_families: families,
-        family_taggings: family_taggings
-      } ->
-        {:ok, reversion_pairs(changes, image_ids, families, MapSet.new(family_taggings))}
-    end)
-    |> put_perform_batch_update(attributes)
   end
 
   defp put_batch_tag(%Multi{} = multi, actor, image_ids, added_names, removed_names, attributes) do
@@ -752,9 +644,7 @@ defmodule Philomena.Images do
   @doc """
   Loads the most recent featured image visible to `actor`.
 
-  Hidden images are always excluded. When `include_hidden?` is false, an
-  authenticated actor's personally hidden images are also excluded. The next
-  eligible historical feature is returned when the newest one is excluded.
+  The historical include-hidden switch cannot bypass archive restrictions.
 
   ## Examples
 
@@ -767,22 +657,9 @@ defmodule Philomena.Images do
   """
   @spec show_featured_image(Actor.t(), boolean()) :: {:ok, Image.t()} | {:error, :not_found}
   def show_featured_image(%Actor{} = actor, include_hidden?) when is_boolean(include_hidden?) do
-    with :ok <- authorize(actor, :index, Image) do
-      Image
-      |> maybe_exclude_viewer_hides(actor, include_hidden?)
-      |> join(:inner, [i], f in ImageFeature, on: [image_id: i.id])
-      |> where([i], i.hidden_from_users == false)
-      |> order_by([_i, f], desc: f.created_at)
-      |> limit(1)
-      |> preload([:user, :intensity, :sources, tags: :aliases])
-      |> Repo.one()
-      |> case do
-        nil ->
-          {:error, :not_found}
-
-        image ->
-          {:ok, image}
-      end
+    case Philomena.Archive.list(actor, %{"per_page" => 1}, :featured) do
+      {:ok, %{images: [image]}} -> {:ok, image}
+      {:ok, %{images: []}} -> {:error, :not_found}
     end
   end
 
@@ -790,9 +667,8 @@ defmodule Philomena.Images do
   @doc """
   Loads the default image listing page for the viewer's search `scope`.
 
-  Applies the front-page upload delay, the scope's filter and visibility
-  switches, and the parameter-driven sort, then runs the search. Returns the
-  record page with the standard listing preloads.
+  Returns a page of eligible published records using the authoritative SQL
+  catalog, not visibility flags or totals from the search index.
 
   ## Examples
 
@@ -802,35 +678,22 @@ defmodule Philomena.Images do
   """
   @spec list_images(Actor.t(), Scope.t()) :: Scrivener.Page.t()
   def list_images(%Actor{} = actor, scope) do
-    :ok = authorize(actor, :index, Image)
-    {definition, _tags} = ImageSearch.default_query(actor, scope)
-
-    ImageSearch.execute(definition)
+    {:ok, page} = Philomena.Archive.page(actor, scope, "*")
+    page
   end
 
   @doc group: "Browsing and discovery"
   @doc """
   Runs the search the scope's "q" parameter describes for `actor`.
 
-  Compiles "q" against the viewer's filter and visibility switches and executes
-  it. The raw `Tag` records the query names come back alongside the page.
-
-  Options:
-
-    * `:preload` - the associations loaded onto the result records; defaults
-      to the standard listing preloads.
-    * `:hits` - whether each entry is paired with its search hit. A custom
-      sort field (anything under "sf" other than `id`/`first_seen_at`) needs
-      its sort cursor, so by default the page is loaded with hits exactly
-      then; pass `false` to always load records alone.
-
-  Returns `{:ok, %{images: page, tags: tags}}`, or the compiler's
-  `{:error, msg}` for a malformed query.
+  Uses the archive catalog and optionally preloads associations on eligible
+  rows. Raw search-engine hits, cursors and unscoped tag statistics are not
+  returned. Use `Philomena.Archive.tags/2` for viewer-scoped tag totals.
 
   ## Examples
 
       iex> query_images(actor, scope)
-      {:ok, %{images: %Scrivener.Page{}, tags: [%Tag{}]}}
+      {:ok, %{images: %Scrivener.Page{}, tags: []}}
 
       iex> query_images(actor, bad_query_scope)
       {:error, "There was an error parsing your query."}
@@ -839,16 +702,12 @@ defmodule Philomena.Images do
   @spec query_images(Actor.t(), Scope.t(), Keyword.t()) ::
           {:ok, %{images: Scrivener.Page.t(), tags: [Tag.t()]}} | {:error, String.t()}
   def query_images(%Actor{} = actor, scope, opts \\ []) do
-    with :ok <- authorize(actor, :index, Image),
-         sort = ImageSearch.scope_sort(scope),
-         {:ok, {definition, tags}} <-
-           ImageSearch.search_string(actor, scope, sort, scope.q) do
-      preload = Keyword.get(opts, :preload, [:sources, tags: :aliases])
-      hits = Keyword.get(opts, :hits, custom_ordering?(scope))
-
-      images = ImageSearch.execute(definition, preload: preload, hits: hits)
-
-      {:ok, %{images: images, tags: tags}}
+    with false <- Keyword.get(opts, :hits, false) or not is_nil(scope.sort),
+         {:ok, page} <- Philomena.Archive.page(actor, scope, scope.q) do
+      entries = Repo.preload(page.entries, Keyword.get(opts, :preload, []))
+      {:ok, %{images: %{page | entries: entries}, tags: []}}
+    else
+      _ -> {:error, "Unsupported archive search or pagination."}
     end
   end
 
@@ -871,8 +730,8 @@ defmodule Philomena.Images do
   """
   @spec show_api_image(Actor.t(), IntegerId.integer_id()) ::
           {:ok, Image.t()} | {:error, :not_found}
-  def show_api_image(%Actor{} = _actor, image_id) do
-    Loader.fetch(Image, image_id, [:user, :intensity, :sources, tags: :aliases])
+  def show_api_image(%Actor{} = actor, image_id) do
+    Philomena.Archive.fetch(%{actor | workspace_subject: nil}, image_id)
   end
 
   @doc group: "Browsing and discovery"
@@ -889,10 +748,8 @@ defmodule Philomena.Images do
   @spec list_watched_images(Actor.t(), Scope.t()) ::
           {:ok, Scrivener.Page.t()} | {:error, :unauthorized | String.t()}
   def list_watched_images(%Actor{} = actor, scope) do
-    with :ok <- authorize(actor, :index_watched, Image),
-         sort = ImageSearch.scope_sort(scope),
-         {:ok, {definition, _tags}} <- ImageSearch.search_string(actor, scope, sort, "my:watched") do
-      {:ok, ImageSearch.execute(definition)}
+    with :ok <- authorize(actor, :index_watched, Image) do
+      Philomena.Archive.page(%{actor | workspace_subject: nil}, scope, "my:watched")
     end
   end
 
@@ -901,18 +758,13 @@ defmodule Philomena.Images do
   Loads the image named by `id` for showing, on behalf of `actor`.
 
   The image carries its preloads plus virtual fields for these counts: distinct
-  tag changes, tags touched by those changes, and source changes. An image merged
-  into a duplicate is redirected for non-staff viewers, returning
-  `{:duplicate_of, target_image_id}` so the caller can redirect to the target. A
-  malformed or unknown id is `{:error, :not_found}`.
+  tag changes, tags touched by those changes, and source changes.
+  Missing, duplicate, hidden and unreadable rows return `{:error, :not_found}`.
 
   ## Examples
 
       iex> show_image(actor, "1")
       {:ok, %Image{tag_change_count: 2, tag_change_tag_count: 5, source_change_count: 1}}
-
-      iex> show_image(actor, "2")
-      {:duplicate_of, 42}
 
       iex> show_image(actor, "bad")
       {:error, :not_found}
@@ -920,32 +772,19 @@ defmodule Philomena.Images do
   """
   @spec show_image(Actor.t(), IntegerId.integer_id()) ::
           {:ok, Image.t()}
-          | {:duplicate_of, IntegerId.integer_id()}
           | {:error, :not_found}
   def show_image(%Actor{} = actor, id) do
     with {:ok, image} <-
-           Image
-           |> from(as: :image)
-           |> join(:inner_lateral, [], subquery(TagChanges.count_query()), on: true)
-           |> join(:inner_lateral, [], subquery(SourceChanges.count_query()), on: true)
-           |> preload([:deleter, :locked_tags, :sources, user: [awards: :badge], tags: :aliases])
-           |> select([image, tag_changes, source_changes], %{
-             image
-             | tag_change_count: tag_changes.change_count,
-               tag_change_tag_count: tag_changes.tag_count,
-               source_change_count: source_changes.count
-           })
-           |> Loader.fetch(id) do
-      cond do
-        authorize(actor, :show, image) == :ok ->
-          {:ok, image}
+           load_image_member(actor, :show, id, [:deleter, :locked_tags, user: [awards: :badge]]) do
+      {changes, tags} = TagChanges.count_for_image(image)
 
-        not is_nil(image.duplicate_id) ->
-          {:duplicate_of, image.duplicate_id}
-
-        true ->
-          {:ok, image}
-      end
+      {:ok,
+       %{
+         image
+         | tag_change_count: changes,
+           tag_change_tag_count: tags,
+           source_change_count: SourceChanges.count_for_image(image)
+       }}
     end
   end
 
@@ -1153,25 +992,14 @@ defmodule Philomena.Images do
   @spec list_random_images(Actor.t(), Scope.t()) ::
           {:ok, integer() | nil} | {:error, :unauthorized | String.t()}
   def list_random_images(%Actor{} = actor, scope) do
-    with :ok <- authorize(actor, :index, Image),
-         {:ok, {definition, _tags}} <-
-           ImageSearch.search_string(
-             actor,
-             scope,
-             ImageSearch.random_sort(),
-             scope.q || "*",
-             pagination: %{page_size: 1}
-           ) do
-      definition
-      |> ImageSearch.execute(preload: [])
-      |> Enum.to_list()
-      |> case do
-        [image] ->
-          {:ok, image.id}
+    first = %{scope | pagination: %{page_size: 1, page_number: 1}}
 
-        [] ->
-          {:ok, nil}
-      end
+    with {:ok, page} <- Philomena.Archive.page(actor, first, scope.q, :random) do
+      {:ok,
+       case page.entries do
+         [image] -> image.id
+         [] -> nil
+       end}
     end
   end
 
@@ -1238,68 +1066,12 @@ defmodule Philomena.Images do
 
   @doc group: "Cross-context transaction helpers"
   @doc """
-  Adds a loaded-image merge to `multi` without transacting it.
-
-  The caller owns authorization and must lock the two images before merging
-  this service when their current state controls the operation. PostgreSQL
-  mutations join the caller's transaction; thumbnail work, indexing, and the
-  firehose broadcast run only after that transaction commits.
-
-  ## Examples
-
-      iex> put_merge_image(multi, source_image, target_image, moderator)
-      %Philomena.Multi{}
-
+  Prevents legacy duplicate-report workflows from merging assets (including
+  their metadata and interactions) across archive visibility boundaries.
   """
   @spec put_merge_image(Multi.t(), Image.t(), Image.t(), User.t()) :: Multi.t()
-  def put_merge_image(
-        %Multi{} = multi,
-        %Image{} = image,
-        %Image{} = duplicate_of_image,
-        %User{} = user
-      ) do
-    image =
-      Repo.preload(image, [:user, :intensity, :sources, tags: :aliases])
-
-    duplicate_of_image =
-      Repo.preload(duplicate_of_image, [:user, :intensity, :sources, tags: :aliases])
-
-    subscriptions =
-      Subscription
-      |> where(image_id: ^image.id)
-      |> select([s], %{image_id: type(^duplicate_of_image.id, :integer), user_id: s.user_id})
-
-    source_changeset =
-      Image.merge_source_changeset(image, duplicate_of_image)
-
-    multi
-    |> put_hide_image(source_changeset, image, user)
-    |> Galleries.put_migrate_image_interactions(image, duplicate_of_image)
-    |> Tags.put_copy_tags(image, duplicate_of_image)
-    |> Multi.update(:target_image, fn _changes ->
-      sources =
-        (image.sources ++ duplicate_of_image.sources)
-        |> Enum.map(fn s -> %Source{image_id: duplicate_of_image.id, source: s.source} end)
-        |> Enum.uniq()
-        |> Enum.take(15)
-
-      duplicate_of_image
-      |> Image.first_seen_at_changeset([image, duplicate_of_image])
-      |> Image.sources_changeset(sources)
-    end)
-    |> Comments.put_migrate_image_comments(image, duplicate_of_image)
-    |> Multi.insert_all(:subscriptions, Subscription, subscriptions, on_conflict: :nothing)
-    |> Notifications.put_migrate_image_notifications(image, duplicate_of_image)
-    |> Interactions.migrate_loaded_images(image, duplicate_of_image)
-    |> Multi.run(:notification, fn _repo, _changes ->
-      Notifications.broadcast_image_merge(duplicate_of_image, image)
-    end)
-    |> Multi.on_commit(fn result ->
-      reindex_image(duplicate_of_image)
-      Comments.reindex_comments_on_image(duplicate_of_image)
-      broadcast_image_merge(result.image, duplicate_of_image)
-    end)
-  end
+  def put_merge_image(%Multi{} = multi, %Image{}, %Image{}, %User{}),
+    do: Multi.error(multi, :archive_merge, :unauthorized)
 
   @doc group: "Cross-context transaction helpers"
   @doc """
@@ -1504,8 +1276,7 @@ defmodule Philomena.Images do
   @doc """
   Builds the changeset for a new image upload, on behalf of `actor`.
 
-  A banned actor is rejected with `{:error, :ban}`; everyone else gets the
-  changeset.
+  Requires the website create grant. A banned actor is rejected with `{:error, :ban}`.
 
   ## Examples
 
@@ -1520,8 +1291,11 @@ defmodule Philomena.Images do
           {:ok, Ecto.Changeset.t()} | {:error, :ban | :unauthorized}
   def new_image(%Actor{} = actor) do
     with :ok <- verify_not_banned(actor),
-         :ok <- authorize(actor, :new, Image) do
+         true <- Philomena.Archive.Grants.allowed?(actor, :create_asset) do
       {:ok, change_image(%Image{sources: [%Source{}]})}
+    else
+      false -> {:error, :unauthorized}
+      error -> error
     end
   end
 
@@ -1529,30 +1303,29 @@ defmodule Philomena.Images do
 
   @doc group: "Forms and uploads"
   @doc """
-  Uploads a new image on behalf of `actor`, who must pass the write-access
-  check: banned actors get `{:error, :ban}` and actors without a fingerprint
-  `{:error, :unauthorized}`. A non-exempt actor who has uploaded within the last
-  5 seconds gets `{:error, :rate_limited}`.
+  Uploads a new private image on behalf of `actor`, who must have the website
+  create grant and pass the write-access check. Banned actors get `{:error, :ban}`
+  and actors without a fingerprint `{:error, :unauthorized}`. The upload window
+  applies regardless of local role.
 
   Upon success, the image row has been created and processing continues in the
-  background. Approved uploads increment the uploader's image count and may
-  create a verification report in the same transaction.
+  background. The receipt contains only the ID. A grant to submit is not a grant
+  to read (or publish) even one's own submission.
 
   ## Examples
 
-      iex> create_image(actor, %{"tag_input" => "safe"}, upload)
-      {:ok, %Image{}}
+      iex> create_image(actor, %{"tag_input" => "safe, poster, draft"}, upload)
+      {:ok, 42}
 
       iex> create_image(banned_actor, params, upload)
       {:error, :ban}
 
   """
   @spec create_image(Actor.t(), map() | nil, PhilomenaMedia.Upload.t() | nil) ::
-          {:ok, Image.t()}
-          | {:error, :ban | :unauthorized | :rate_limited | Ecto.Changeset.t()}
+          {:ok, integer()} | {:error, :ban | :unauthorized | :rate_limited | :invalid}
   def create_image(%Actor{user: user} = actor, params, upload) do
-    with :ok <- verify_write_access(actor),
-         :ok <- authorize(actor, :create, Image),
+    with {:ok, _grants} <- ArchiveMutation.authorize(actor, :create_asset),
+         true <- is_map(params),
          {:ok, tag_input_form} <-
            %TagInputForm{}
            |> TagInputForm.changeset(params)
@@ -1572,7 +1345,7 @@ defmodule Philomena.Images do
         %Image{}
         |> Image.creation_changeset(params, actor)
         |> Uploader.analyze_upload(upload)
-        |> maybe_approve_image(user)
+        |> Image.approve_changeset()
 
       Multi.new()
       |> Multi.reserve_action(
@@ -1597,36 +1370,52 @@ defmodule Philomena.Images do
           |> Image.validate_orig_sha512_hash(orig_sha512_match_id)
       end)
       |> apply_taggings(:image)
+      |> ArchiveMutation.put_filter_check(actor, :image)
       |> Tags.put_image_count_delta(
         :added_tag_count,
         fn %{image: image} -> Enum.map(image.added_tags, & &1.id) end,
         1
       )
-      |> maybe_subscribe_on(:image, user, :watch_on_upload)
-      |> put_approval_steps()
+      |> UserStatistics.put_increment(user, :images_count)
       |> put_reindex_image(:image)
       |> Multi.transact_with_automatic_retry()
       |> case do
         {:ok, %{image: %Image{} = image}} ->
           :ok = async_upload(image, upload)
 
-          image = Repo.preload(image, [tags: :aliases], force: true)
-
-          broadcast_image_create(image)
-
-          {:ok, image}
+          {:ok, image.id}
 
         {:error, :action_reservation, :rate_limited, _changes} ->
           {:error, :rate_limited}
 
-        {:error, :image, %Ecto.Changeset{} = changeset, _changes} ->
-          {:error, changeset}
-
-        error ->
-          error
+        {:error, _step, _reason, _changes} ->
+          {:error, :invalid}
       end
+    else
+      false -> {:error, :invalid}
+      {:error, %Ecto.Changeset{}} -> {:error, :invalid}
+      error -> error
     end
   end
+
+  @type archive_result ::
+          {:ok, integer()} | {:error, :ban | :unauthorized | :not_found | :invalid}
+
+  @doc "Publishes an eligible image. Requires the independent website publication grant."
+  @spec publish_image(Actor.t(), IntegerId.integer_id()) :: archive_result()
+  def publish_image(%Actor{} = actor, id), do: ArchiveMutation.transition(actor, id, :publish)
+
+  @doc "Revokes publication without changing the image's tags or media."
+  @spec unpublish_image(Actor.t(), IntegerId.integer_id()) :: archive_result()
+  def unpublish_image(%Actor{} = actor, id), do: ArchiveMutation.transition(actor, id, :unpublish)
+
+  @doc "Reversibly deletes an eligible asset; never moves or purges its objects."
+  @spec delete_image(Actor.t(), IntegerId.integer_id()) :: archive_result()
+  def delete_image(%Actor{} = actor, id), do: ArchiveMutation.transition(actor, id, :delete)
+
+  @doc "Restores only an archive deletion, retaining publication and any independent moderation."
+  @spec restore_image(Actor.t(), IntegerId.integer_id()) :: archive_result()
+  def restore_image(%Actor{} = actor, id), do: ArchiveMutation.transition(actor, id, :restore)
 
   @doc group: "Moderation and lifecycle"
   @doc """
@@ -1782,55 +1571,9 @@ defmodule Philomena.Images do
   end
 
   @doc group: "Moderation and lifecycle"
-  @doc """
-  Hard-deletes the contents of the image named by `image_id`, on behalf of
-  `actor`, purging its stored file and thumbnails.
-
-  The image is loaded by id and authorized for `:destroy`. Only an already-deleted
-  image (hidden from users) may be destroyed; a still-visible image is
-  `{:error, :not_deleted}`, left untouched. On success the file and thumbnails are
-  purged and a moderation log is written attributing the destruction to `actor`.
-
-  Returns `{:ok, image}` with the destroyed image, or
-  `{:error, %Ecto.Changeset{}}` if the destruction is rejected.
-
-  ## Examples
-
-      iex> create_image_destroy(admin, "42")
-      {:ok, %Image{}}
-
-      iex> create_image_destroy(moderator, "42")
-      {:error, :unauthorized}
-
-  """
-  @spec create_image_destroy(Actor.t(), IntegerId.integer_id()) ::
-          {:ok, Image.t()}
-          | {:error, :ban | :unauthorized | :not_found | Ecto.Changeset.t()}
-  def create_image_destroy(%Actor{} = actor, image_id) do
-    with :ok <- verify_write_access(actor),
-         {:ok, image} <- load_image_member(actor, :destroy, image_id) do
-      Multi.new()
-      |> Multi.lock_one(:locked_image, where(Image, id: ^image.id))
-      |> Multi.update(:image, fn %{locked_image: image} ->
-        Image.remove_image_changeset(image)
-      end)
-      |> ModerationLogs.put_log(:moderation_log, actor, fn %{image: image} ->
-        {"Image.Destroy:create", Paths.image_path(image), "Hard-deleted image #{image.id}"}
-      end)
-      |> put_reindex_image(:image)
-      |> Multi.transact()
-      |> case do
-        {:ok, %{image: %Image{} = image}} ->
-          purge_files(image, image.hidden_image_key)
-          Thumbnailer.destroy_thumbnails(image)
-
-          {:ok, image}
-
-        {:error, :image, %Ecto.Changeset{} = changeset, _changes} ->
-          {:error, changeset}
-      end
-    end
-  end
+  @doc "Disabled legacy operation. No website grant authorizes permanent destruction."
+  @spec create_image_destroy(Actor.t(), IntegerId.integer_id()) :: {:error, :unauthorized}
+  def create_image_destroy(%Actor{}, _image_id), do: {:error, :unauthorized}
 
   @doc group: "Moderation and lifecycle"
   @doc """
@@ -2724,107 +2467,36 @@ defmodule Philomena.Images do
 
   @doc group: "Metadata editing"
   @doc """
-  Updates the tags of the image named by `image_id`, on behalf of `actor`, from
-  `attrs` (`"old_tag_input"`/`"tag_input"`), recording tag
-  change records attributed to the actor.
-
-  Banned actors are rejected first with `{:error, :ban}` (a write with no
-  fingerprint is `{:error, :unauthorized}`), before the image is loaded. A
-  non-exempt actor who has updated metadata within the last 5 seconds gets
-  `{:error, :rate_limited}` from the transaction reservation. The image is
-  loaded by id (with its author, locked tags, sources, and tags preloaded) and
-  authorized for `:edit_metadata` before that reservation - editable on a
-  non-hidden image whose tag editing is allowed by anyone (anonymous
-  included), so an image with tag editing disabled is
-  `{:error, :unauthorized}`. On success the tags are updated and attributed,
-  the image, its comments, and the affected tags are reindexed, and the
-  actor's metadata-update stat is incremented when tags actually changed.
-
-  On success, returns `{:ok, %{image: image, tag_change_count: count,
-  tag_change_tag_count: tag_count}}`. The context broadcasts the tag and image
-  updates after persistence.
-
-  ## Failure shapes
-
-  - `{:error, %Ecto.Changeset{}}` when the update is rejected (e.g. the
-    image would drop below the minimum tag count)
-  - `{:error, :rate_limited}` from either of two independent
-    counters - the once-per-window check above, or the
-    in-transaction `TagChanges.Limits` check that caps the number of tag and
-    rating changes over ten minutes and rolls back at the
-    `:check_limits` step.
-
-  All failures leave the image untouched.
-
-  ## Examples
-
-      iex> update_image_tags(actor, "42", %{"old_tag_input" => "safe", "tag_input" => "safe, cute"})
-      {:ok, %{image: %Image{}, tag_change_count: 1, tag_change_tag_count: 1}}
-
+  Applies an ordinary tag diff with the independent website edit grant.
+  The locked image must allow tagging and pass moderation and forced filters.
+  Changes retain the actor's attribution and never include a visibility label.
+  Neither success nor validation failures return image data.
   """
   @spec update_image_tags(Actor.t(), IntegerId.integer_id(), map()) ::
-          {:ok,
-           %{
-             image: Image.t(),
-             tag_change_count: non_neg_integer(),
-             tag_change_tag_count: non_neg_integer()
-           }}
-          | {:error,
-             :ban
-             | :unauthorized
-             | :not_found
-             | :rate_limited
-             | Ecto.Changeset.t()}
+          archive_result() | {:error, :rate_limited}
   def update_image_tags(%Actor{} = actor, image_id, attrs) do
-    # Unchanged and invalid submissions re-render the tags partial from this
-    # image, so it needs the same associations as the locked, updated one.
-    with :ok <- verify_write_access(actor),
-         {:ok, image} <-
-           load_image_member(actor, :edit_metadata, image_id, [:tags, :locked_tags]),
+    with {:ok, grants} <- ArchiveMutation.authorize(actor, :edit_tags),
+         {:ok, id} <- Loader.parse_id(image_id),
+         true <- is_map(attrs),
          {:ok, tag_input_form} <-
            %TagInputForm{}
            |> TagInputForm.changeset(attrs)
-           |> TagInputForm.apply(image),
+           |> Ecto.Changeset.apply_action(:update),
          %{added: added_tag_names, removed: removed_tag_names} =
            TagDiffer.diff_inputs(
              tag_input_form.old_tag_input,
              tag_input_form.tag_input
            ),
          {:ok, _image} <-
-           image
+           %Image{}
            |> Ecto.Changeset.change()
            |> TagValidator.validate_added_tag_names(added_tag_names)
            |> Ecto.Changeset.apply_action(:update) do
-      case update_loaded_tags(image, actor, added_tag_names, removed_tag_names) do
-        {:ok, %Image{} = image} ->
-          {tag_change_count, tag_change_tag_count} = TagChanges.count_for_image(image)
-
-          {:ok,
-           %{
-             image: image,
-             tag_change_count: tag_change_count,
-             tag_change_tag_count: tag_change_tag_count
-           }}
-
-        {:error, :no_change} ->
-          {tag_change_count, tag_change_tag_count} = TagChanges.count_for_image(image)
-
-          {:ok,
-           %{
-             image: image,
-             tag_change_count: tag_change_count,
-             tag_change_tag_count: tag_change_tag_count
-           }}
-
-        {:error, :rate_limited} ->
-          {:error, :rate_limited}
-
-        {:error, %Ecto.Changeset{} = changeset} ->
-          {:error, changeset}
-
-        error ->
-          error
-      end
+      update_archive_tags(actor, id, grants, added_tag_names, removed_tag_names)
+    else
+      false -> {:error, :invalid}
+      {:error, %Ecto.Changeset{}} -> {:error, :invalid}
+      error -> error
     end
   end
 
@@ -3075,34 +2747,9 @@ defmodule Philomena.Images do
   end
 
   @doc group: "Bulk operations"
-  @doc """
-  Applies the net inverse of selected tag-change entries to multiple images.
-
-  `changes` contains one or more ordered `:tag_changes` entries for each image.
-  Each entry is resolved through its locked alias family and the entries are
-  reduced to one physical tag edit per image. An entry that adds a tag is
-  inverted by removing its alias family; an entry that removes a tag is
-  inverted by adding the current canonical tag when the family is absent. At
-  most one new tag-change row is created for each affected image.
-
-  Images are locked before tag aliases and current taggings are read, matching
-  the lock order used by batched alias migration. This allows a reversion to
-  observe either the source or canonical physical tagging without creating a
-  duplicate or losing an inverse removal.
-  """
-  @spec batch_revert([map()], map()) :: {:ok, [integer()]} | :error
-  def batch_revert(changes, attributes) do
-    Multi.new()
-    |> put_batch_revert_tag_changes(changes, attributes)
-    |> Multi.transact_with_automatic_retry()
-    |> case do
-      {:ok, %{locked_image_ids: image_ids}} ->
-        {:ok, image_ids}
-
-      _error ->
-        :error
-    end
-  end
+  @doc "Legacy bulk reversions have no verified website actor and cannot edit archive assets."
+  @spec batch_revert([map()], map()) :: :error
+  def batch_revert(_changes, _attributes), do: :error
 
   @doc group: "Background jobs"
   @doc """
