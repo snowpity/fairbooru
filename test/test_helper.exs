@@ -1,5 +1,8 @@
 ExUnit.start()
 
+# The inherited router is available only to controller behavior tests.
+{:ok, _legacy_test_endpoint} = PhilomenaWeb.LegacyTestEndpoint.start_link()
+
 # Stop batching servers for the duration of the test run. They periodically wake
 # and flush whatever updates have been cast to them. An empty flush is free, but
 # as soon as a controller test runs then the servers will receive data and issue

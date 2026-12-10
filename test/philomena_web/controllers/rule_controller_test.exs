@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.RuleControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.ImagesFixtures
   import Philomena.RulesFixtures

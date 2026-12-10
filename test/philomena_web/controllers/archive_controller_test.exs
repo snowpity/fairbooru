@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.ArchiveControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures

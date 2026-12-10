@@ -38,8 +38,24 @@ defmodule Philomena.AttributionFixtures do
       ip: Keyword.get(opts, :ip, attrs[:ip]),
       fingerprint: Keyword.get(opts, :fingerprint, attrs[:fingerprint]),
       user: attrs[:user],
-      ban: Keyword.get(opts, :ban)
+      ban: Keyword.get(opts, :ban),
+      workspace_subject: Keyword.get(opts, :workspace_subject)
     }
+  end
+
+  @doc "Returns an actor backed by a verified Workspace subject for grant tests."
+  def workspace_actor(%Philomena.Users.User{} = user, opts \\ []) do
+    subject = user.google_subject || "synthetic-workspace-subject-#{user.id}"
+
+    user =
+      if is_nil(user.google_subject) do
+        {:ok, bound_user} = Philomena.Users.bind_workspace_subject(user.id, subject)
+        bound_user
+      else
+        user
+      end
+
+    actor(user, Keyword.put(opts, :workspace_subject, subject))
   end
 
   @doc """

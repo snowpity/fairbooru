@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.ArchiveMediaControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.AttributionFixtures, only: [actor: 0, actor: 1]
   import Philomena.ImagesFixtures

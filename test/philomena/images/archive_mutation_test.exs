@@ -213,6 +213,17 @@ defmodule Philomena.Images.ArchiveMutationTest do
              Images.update_image_tags(privileged, image.id, %{tag_input: "new"})
   end
 
+  test "a Workspace administrator cannot call an unmounted staff context action directly" do
+    workspace_admin = workspace_actor(admin_user_fixture())
+    image = image_fixture(user_id: workspace_admin.user.id)
+
+    assert {:error, :unauthorized} =
+             Images.update_image_uploader(workspace_admin, image.id, %{"username" => "someone"})
+
+    assert Repo.reload!(image).user_id == workspace_admin.user.id
+    assert moderation_log_count() == 0
+  end
+
   test "every private target requires both grants in one fresh decision, even for its uploader",
        %{actor: actor} do
     image = image_fixture(user_id: actor.user.id, tags: "safe, synthetic, stage")

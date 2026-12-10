@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.ArchiveRouterBoundaryTest do
   use PhilomenaWeb.ConnCase, async: false
+  @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.UsersFixtures
 

@@ -81,13 +81,17 @@ defmodule Philomena.Images do
 
   ## Shared locators
 
-  # Inherited staff actions are not archive grants. Keep legacy read callers
-  # distinct from the allowlisted archive mutation entry points below.
-  @legacy_read_actions [:show, :index, :index_watched]
-  defp authorize(actor, action, resource) when action in @legacy_read_actions,
-    do: Philomena.Authorization.authorize(actor, action, resource)
+  # Workspace actors cannot use inherited role abilities for routes outside
+  # ArchiveRouter. Non-Workspace actors retain the upstream policy for trusted
+  # internal callers; the production endpoint never mounts those routes.
+  @workspace_read_actions [:show, :index_watched]
 
-  defp authorize(_actor, _action, _resource), do: {:error, :unauthorized}
+  defp authorize(%Actor{workspace_subject: subject}, action, _resource)
+       when is_binary(subject) and action not in @workspace_read_actions,
+       do: {:error, :unauthorized}
+
+  defp authorize(%Actor{} = actor, action, resource),
+    do: Philomena.Authorization.authorize(actor, action, resource)
 
   defp load_image_member(actor, action, image_id, preloads \\ [])
 
@@ -96,12 +100,13 @@ defmodule Philomena.Images do
          do: {:ok, Repo.preload(image, preloads)}
   end
 
-  defp load_image_member(%Actor{} = actor, action, image_id, preloads)
-       when action in @legacy_read_actions do
+  defp load_image_member(%Actor{workspace_subject: subject}, _action, _image_id, _preloads)
+       when is_binary(subject),
+       do: {:error, :unauthorized}
+
+  defp load_image_member(%Actor{} = actor, action, image_id, preloads) do
     Loader.fetch_and_authorize(Image, actor, action, image_id, preloads)
   end
-
-  defp load_image_member(%Actor{}, _action, _image_id, _preloads), do: {:error, :unauthorized}
 
   ## Query helpers
 

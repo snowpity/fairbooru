@@ -30,6 +30,10 @@ defmodule Philomena.ConcurrentDataCase do
   setup do
     Sandbox.mode(Repo, :auto)
 
+    %Philomena.Filters.Filter{name: "Default", system: true}
+    |> Philomena.Filters.Filter.changeset(nil)
+    |> Repo.insert!()
+
     on_exit(fn ->
       try do
         truncate!()
@@ -71,7 +75,22 @@ defmodule Philomena.ConcurrentDataCase do
   Results are returned in input order.
   """
   def concurrently(functions, timeout \\ 10_000) when is_list(functions) do
+    do_concurrently(functions, [], timeout)
+  end
+
+  @doc """
+  Runs concurrent functions that use named `Req.Test` stubs.
+
+  `Req.Test.allow/3` shares each test-process stub with the spawned workers.
+  """
+  def concurrently_with_req_test(functions, servers, timeout \\ 10_000)
+      when is_list(functions) and is_list(servers) do
+    do_concurrently(functions, servers, timeout)
+  end
+
+  defp do_concurrently(functions, req_test_servers, timeout) do
     supervisor = start_supervised!(Task.Supervisor, id: ConcurrentDataCaseSupervisor)
+    owner = self()
 
     tasks =
       Enum.map(functions, fn function ->
@@ -81,6 +100,10 @@ defmodule Philomena.ConcurrentDataCase do
           end
         end)
       end)
+
+    Enum.each(tasks, fn task ->
+      Enum.each(req_test_servers, &Req.Test.allow(&1, owner, task.pid))
+    end)
 
     try do
       tasks

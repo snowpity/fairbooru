@@ -33,6 +33,8 @@ defmodule Philomena.FiltersTest do
   alias PhilomenaQuery.Search
   alias PhilomenaQuery.SearchHelpers
 
+  defp default_system_filter, do: Repo.get_by!(Filter, name: "Default", system: true)
+
   # A truthy ban value in the shape production passes (the result of
   # Philomena.Bans.find/3); only its presence matters to the write-access checks
   # the tag toggles run first.
@@ -361,7 +363,7 @@ defmodule Philomena.FiltersTest do
     end
 
     test "an admin cannot rename the Default system filter" do
-      default = system_filter_fixture(%{name: "Default"})
+      default = default_system_filter()
 
       assert {:error, %Ecto.Changeset{} = changeset} =
                Filters.update_filter(actor(admin_user_fixture()), "#{default.id}", %{
@@ -374,7 +376,7 @@ defmodule Philomena.FiltersTest do
     end
 
     test "an admin can update the Default system filter without renaming it" do
-      default = system_filter_fixture(%{name: "Default"})
+      default = default_system_filter()
 
       assert {:ok, %Filter{} = updated} =
                Filters.update_filter(actor(admin_user_fixture()), "#{default.id}", %{
@@ -551,7 +553,7 @@ defmodule Philomena.FiltersTest do
     end
 
     test "a nil id explicitly switches to the default filter" do
-      default = system_filter_fixture(%{name: "Default"})
+      default = default_system_filter()
       user = confirmed_user_fixture()
 
       assert {:ok, %Filter{} = switched} = Filters.update_current_filter(actor(user), nil)
@@ -603,7 +605,7 @@ defmodule Philomena.FiltersTest do
 
   describe "load_selected_filters/2" do
     test "an anonymous malformed cookie selection falls back to the default" do
-      default = system_filter_fixture(%{name: "Default"})
+      default = default_system_filter()
 
       assert {:ok, %{current_filter: current, forced_filter: nil}} =
                Filters.load_selected_filters(actor(), "not-an-id")
@@ -612,7 +614,7 @@ defmodule Philomena.FiltersTest do
     end
 
     test "a signed-in user gets a persisted default and their forced filter" do
-      default = system_filter_fixture(%{name: "Default"})
+      default = default_system_filter()
       user = confirmed_user_fixture()
       forced = filter_fixture(user)
 

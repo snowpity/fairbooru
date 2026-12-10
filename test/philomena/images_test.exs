@@ -106,6 +106,16 @@ defmodule Philomena.ImagesTest do
 
   defp moderation_log_count, do: Repo.aggregate(ModerationLog, :count)
 
+  setup do
+    Req.Test.stub(Philomena.Archive.Grants, fn conn ->
+      Req.Test.json(conn, %{
+        grants: ["view_private", "create_asset", "edit_tags", "publish_asset", "delete_asset"]
+      })
+    end)
+
+    :ok
+  end
+
   defp source_change_count(image) do
     Repo.aggregate(from(s in SourceChange, where: s.image_id == ^image.id), :count)
   end
@@ -254,13 +264,13 @@ defmodule Philomena.ImagesTest do
     # failure tuple {:error, :image, changeset, changes}.
     test "rejects a new upload whose file duplicates an existing image's hash" do
       existing = image_fixture(image_orig_sha512_hash: png_upload_sha512())
-      user = user_fixture()
+      user = confirmed_user_fixture()
 
       attrs = %{"tag_input" => "safe, solo, mare"}
       upload = media_png_upload()
 
       assert {:error, %Ecto.Changeset{} = changeset} =
-               Images.create_image(actor(user), attrs, upload)
+               Images.create_image(workspace_actor(user), attrs, upload)
 
       assert "has already been uploaded: it's image #{existing.id}" in errors_on(changeset).image
     end
@@ -3286,13 +3296,13 @@ defmodule Philomena.ImagesTest do
     end
 
     test "a banned actor is rejected before any loading, even with a garbage id" do
-      actor = actor(confirmed_user_fixture(), ban: @ban)
+      actor = workspace_actor(confirmed_user_fixture(), ban: @ban)
 
       assert Images.create_image_user_hide(actor, "not-a-number") == {:error, :ban}
     end
 
     test "an actor with no fingerprint is unauthorized before any loading" do
-      actor = actor(confirmed_user_fixture(), fingerprint: nil)
+      actor = workspace_actor(confirmed_user_fixture(), fingerprint: nil)
 
       assert Images.create_image_user_hide(actor, "not-a-number") == {:error, :unauthorized}
     end
@@ -4125,7 +4135,7 @@ defmodule Philomena.ImagesTest do
     test "an unknown well-formed id is not found for an admin" do
       # Missing image locators resolve to not-found before authorization.
       assert Images.update_image_sources(
-               actor(admin_user_fixture()),
+               workspace_actor(admin_user_fixture()),
                "2147483647",
                add_source_attrs("https://x.test")
              ) == {:error, :not_found}
@@ -4209,7 +4219,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:ok, _} =
                Images.update_image_tags(
-                 actor(admin_user_fixture()),
+                 workspace_actor(admin_user_fixture()),
                  image.id,
                  tag_attrs("safe", tag_input)
                )
@@ -4230,7 +4240,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:error, changeset} =
                Images.update_image_tags(
-                 actor(admin_user_fixture()),
+                 workspace_actor(admin_user_fixture()),
                  image.id,
                  tag_attrs("safe", Enum.join(["safe" | names], ", "))
                )
@@ -4249,7 +4259,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:ok, _result} =
                Images.update_image_tags(
-                 actor(user),
+                 workspace_actor(user),
                  image.id,
                  tag_attrs("safe", "safe, broadcast tag, another broadcast tag")
                )
@@ -4277,7 +4287,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:ok, result} =
                Images.update_image_tags(
-                 actor(user),
+                 workspace_actor(user),
                  to_string(image.id),
                  tag_attrs("safe", "safe, added test tag, other added tag")
                )
@@ -4296,18 +4306,16 @@ defmodule Philomena.ImagesTest do
       assert Repo.reload!(user).metadata_updates_count == 1
     end
 
-    test "an anonymous fingerprinted actor records a change with no user" do
+    test "an anonymous actor cannot edit tags without a Workspace grant" do
       image = image_fixture()
 
-      assert {:ok, _result} =
-               Images.update_image_tags(
-                 actor(nil, ip: random_ip()),
-                 to_string(image.id),
-                 tag_attrs("safe", "safe, added test tag, other added tag")
-               )
+      assert Images.update_image_tags(
+               actor(nil, ip: random_ip()),
+               to_string(image.id),
+               tag_attrs("safe", "safe, added test tag, other added tag")
+             ) == {:error, :unauthorized}
 
-      change = Repo.one(from tc in TagChange, where: tc.image_id == ^image.id)
-      assert change.user_id == nil
+      refute Repo.exists?(from tc in TagChange, where: tc.image_id == ^image.id)
     end
 
     test "accepts an integer id" do
@@ -4316,7 +4324,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:ok, result} =
                Images.update_image_tags(
-                 actor(user),
+                 workspace_actor(user),
                  image.id,
                  tag_attrs("safe", "safe, added test tag, other added tag")
                )
@@ -4343,7 +4351,7 @@ defmodule Philomena.ImagesTest do
       image = image_fixture(tag_editing_allowed: false)
 
       assert Images.update_image_tags(
-               actor(user),
+               workspace_actor(user),
                to_string(image.id),
                tag_attrs("safe", "safe, added test tag, other added tag")
              ) == {:error, :unauthorized}
@@ -4357,7 +4365,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:error, %Ecto.Changeset{}} =
                Images.update_image_tags(
-                 actor(user),
+                 workspace_actor(user),
                  to_string(image.id),
                  tag_attrs("safe", "safe, one more")
                )
@@ -4378,7 +4386,7 @@ defmodule Philomena.ImagesTest do
       on_exit(fn -> reset_tag_change_limits(user: user, ip: ip) end)
 
       assert Images.update_image_tags(
-               actor(user),
+               workspace_actor(user),
                to_string(image.id),
                tag_attrs("safe", "safe, added test tag, other added tag")
              ) == {:error, :rate_limited}
@@ -4391,7 +4399,7 @@ defmodule Philomena.ImagesTest do
       # The image loads as nil and a regular actor fails :edit_metadata on the nil
       # Missing image locators resolve to not-found before authorization.
       assert Images.update_image_tags(
-               actor(confirmed_user_fixture()),
+               workspace_actor(confirmed_user_fixture()),
                "2147483647",
                tag_attrs("safe", "safe, a, b")
              ) == {:error, :not_found}
@@ -4400,7 +4408,7 @@ defmodule Philomena.ImagesTest do
     test "an unknown well-formed id is not found for an admin" do
       # Missing image locators resolve to not-found before authorization.
       assert Images.update_image_tags(
-               actor(admin_user_fixture()),
+               workspace_actor(admin_user_fixture()),
                "2147483647",
                tag_attrs("safe", "safe, a, b")
              ) == {:error, :not_found}
@@ -4408,7 +4416,7 @@ defmodule Philomena.ImagesTest do
 
     test "a non-castable id is not found" do
       assert Images.update_image_tags(
-               actor(confirmed_user_fixture()),
+               workspace_actor(confirmed_user_fixture()),
                "not-a-number",
                tag_attrs("safe", "safe, a, b")
              ) == {:error, :not_found}
@@ -4416,7 +4424,7 @@ defmodule Philomena.ImagesTest do
 
     test "an out-of-range id is not found" do
       assert Images.update_image_tags(
-               actor(confirmed_user_fixture()),
+               workspace_actor(confirmed_user_fixture()),
                "99999999999999999999",
                tag_attrs("safe", "safe, a, b")
              ) == {:error, :not_found}
@@ -4428,7 +4436,7 @@ defmodule Philomena.ImagesTest do
       # over the limit makes the rate check (after write-access, before the load)
       # refuse the write.
       image = image_fixture()
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       exceed_rate_limit(actor, :tag_update)
 
       assert Images.update_image_tags(
@@ -4443,7 +4451,7 @@ defmodule Philomena.ImagesTest do
 
     test "a successful update records the once-per-window counter" do
       image = image_fixture()
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       track_rate_limit(actor, :tag_update)
 
       assert {:ok, _result} =
@@ -4456,12 +4464,12 @@ defmodule Philomena.ImagesTest do
       assert rate_limit_count(actor, :tag_update) == "1"
     end
 
-    test "a non-castable id does not consume the rate limit" do
+    test "a non-castable id is undisclosed without an edit grant" do
       actor = actor(confirmed_user_fixture())
       exceed_rate_limit(actor, :tag_update)
 
       assert Images.update_image_tags(actor, "not-a-number", tag_attrs("safe", "safe, a, b")) ==
-               {:error, :not_found}
+               {:error, :unauthorized}
     end
   end
 
@@ -4473,7 +4481,7 @@ defmodule Philomena.ImagesTest do
 
     {:ok, _} =
       Images.update_image_tags(
-        actor(user),
+        workspace_actor(user),
         to_string(image.id),
         tag_attrs("safe", "safe, alpha, beta")
       )
@@ -4511,7 +4519,7 @@ defmodule Philomena.ImagesTest do
 
   describe "show_image/2" do
     test "an anonymous viewer loads a visible image with zero change counts" do
-      image = image_fixture()
+      image = image_fixture(visibility: "public")
 
       assert {:ok, loaded} = Images.show_image(actor(), to_string(image.id))
       assert loaded.id == image.id
@@ -4521,7 +4529,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "the change counts reflect recorded tag and source changes" do
-      image = image_fixture()
+      image = image_fixture(visibility: "public")
       record_tag_change(image)
       source_change_fixture(image)
       source_change_fixture(image)
@@ -4533,7 +4541,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "the show preloads are populated on the loaded image" do
-      image = image_fixture(sources: ["https://example.com/a"])
+      image = image_fixture(visibility: "public", sources: ["https://example.com/a"])
 
       assert {:ok, loaded} = Images.show_image(actor(), to_string(image.id))
       assert Ecto.assoc_loaded?(loaded.tags)
@@ -4542,50 +4550,40 @@ defmodule Philomena.ImagesTest do
     end
 
     test "accepts an integer id" do
-      image = image_fixture()
+      image = image_fixture(visibility: "public")
 
       assert {:ok, loaded} = Images.show_image(actor(), image.id)
       assert loaded.id == image.id
     end
 
-    test "a hidden image is returned to an anonymous viewer" do
+    test "a hidden image is unavailable to an anonymous viewer" do
       image = image_fixture(hidden_from_users: true)
 
-      assert {:ok, %Image{}} = Images.show_image(actor(), to_string(image.id))
+      assert Images.show_image(actor(), to_string(image.id)) == {:error, :not_found}
     end
 
-    test "a hidden duplicate is redirected for an anonymous viewer" do
-      # A merged image is hidden from users; a viewer who cannot :show the
-      # hidden image is redirected to its duplicate rather than shown the notice.
+    test "a hidden duplicate does not reveal its duplicate target" do
       original = image_fixture()
       duplicate = image_fixture(duplicate_id: original.id, hidden_from_users: true)
 
-      assert {:duplicate_of, target_id} =
-               Images.show_image(actor(), to_string(duplicate.id))
-
-      assert target_id == original.id
+      assert Images.show_image(actor(), to_string(duplicate.id)) == {:error, :not_found}
     end
 
     test "a non-hidden duplicate is shown to an anonymous viewer" do
-      # The duplicate branch only fires when the viewer cannot :show the image;
-      # a duplicate that is not hidden is still viewable, so it loads normally.
       original = image_fixture()
-      duplicate = image_fixture(duplicate_id: original.id)
+      duplicate = image_fixture(duplicate_id: original.id, visibility: "public")
 
       assert {:ok, loaded} = Images.show_image(actor(), to_string(duplicate.id))
 
       assert loaded.id == duplicate.id
     end
 
-    test "a hidden duplicate loads normally for a moderator who can show it" do
-      moderator = moderator_user_fixture()
+    test "a private-view grant does not override hidden moderation" do
+      moderator = workspace_actor(moderator_user_fixture())
       original = image_fixture()
       duplicate = image_fixture(duplicate_id: original.id, hidden_from_users: true)
 
-      assert {:ok, loaded} =
-               Images.show_image(actor(moderator), to_string(duplicate.id))
-
-      assert loaded.id == duplicate.id
+      assert Images.show_image(moderator, to_string(duplicate.id)) == {:error, :not_found}
     end
 
     test "an unknown well-formed id is not found for an anonymous viewer" do
@@ -4818,11 +4816,11 @@ defmodule Philomena.ImagesTest do
 
   describe "new_image/1" do
     test "a normal actor gets the upload form changeset" do
-      assert {:ok, %Ecto.Changeset{}} = Images.new_image(actor(confirmed_user_fixture()))
+      assert {:ok, %Ecto.Changeset{}} = Images.new_image(workspace_actor(confirmed_user_fixture()))
     end
 
-    test "an anonymous actor gets the upload form changeset" do
-      assert {:ok, %Ecto.Changeset{}} = Images.new_image(actor())
+    test "an anonymous actor cannot prepare an upload without a create grant" do
+      assert Images.new_image(actor()) == {:error, :unauthorized}
     end
 
     test "a banned actor may not reach the form" do
@@ -4835,8 +4833,8 @@ defmodule Philomena.ImagesTest do
       assert Images.new_image(actor) == {:error, :ban}
     end
 
-    test "an actor whose first request has no fingerprint gets the form changeset" do
-      assert {:ok, %Ecto.Changeset{}} = Images.new_image(actor(nil, fingerprint: nil))
+    test "an anonymous actor without a fingerprint cannot prepare an upload" do
+      assert Images.new_image(actor(nil, fingerprint: nil)) == {:error, :unauthorized}
     end
   end
 
@@ -4846,7 +4844,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "a normal actor uploads an image and the row exists" do
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       :ok = Events.subscribe_events()
 
       assert {:ok, %Image{} = image} =
@@ -4865,7 +4863,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "uploads valid nested source params and persists the source rows" do
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       sources = ["https://example.com/first", "https://example.com/second"]
 
       assert {:ok, image} =
@@ -4888,7 +4886,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "ignores blank source rows during upload" do
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
 
       assert {:ok, image} =
                Images.create_image(
@@ -4909,7 +4907,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "invalid upload source URLs return an image-backed changeset" do
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
 
       assert {:error, %Ecto.Changeset{data: %Image{} = image} = changeset} =
                Images.create_image(
@@ -4936,7 +4934,7 @@ defmodule Philomena.ImagesTest do
 
       assert {:ok, image} =
                Images.create_image(
-                 actor(user),
+                 workspace_actor(user),
                  %{"tag_input" => "safe, solo, pony"},
                  media_png_upload()
                )
@@ -4960,14 +4958,14 @@ defmodule Philomena.ImagesTest do
     end
 
     test "an actor with no fingerprint may not upload" do
-      actor = actor(confirmed_user_fixture(), fingerprint: nil)
+      actor = workspace_actor(confirmed_user_fixture(), fingerprint: nil)
 
       assert Images.create_image(actor, %{"tag_input" => "safe"}, media_png_upload()) ==
                {:error, :unauthorized}
     end
 
     test "a ban outranks a missing fingerprint" do
-      actor = actor(confirmed_user_fixture(), ban: @ban, fingerprint: nil)
+      actor = workspace_actor(confirmed_user_fixture(), ban: @ban, fingerprint: nil)
 
       assert Images.create_image(actor, %{"tag_input" => "safe"}, media_png_upload()) ==
                {:error, :ban}
@@ -4977,7 +4975,7 @@ defmodule Philomena.ImagesTest do
       # The :image_create counter is primed past the limit, so the rate check
       # (after write-access, before create_image) refuses the upload, spawning no
       # background process.
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       exceed_rate_limit(actor, :image_create)
 
       assert Images.create_image(actor, %{"tag_input" => "safe"}, media_png_upload()) ==
@@ -4987,7 +4985,7 @@ defmodule Philomena.ImagesTest do
     end
 
     test "a successful upload records the counter" do
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       track_rate_limit(actor, :image_create)
 
       assert {:ok, %Image{}} =
@@ -5006,7 +5004,7 @@ defmodule Philomena.ImagesTest do
     test "the rate check precedes create_image: over-limit with empty params is still rate limited" do
       # create_image would reject empty params, but the rate check runs first, so
       # an over-limit actor gets :rate_limited rather than a create failure.
-      actor = actor(confirmed_user_fixture())
+      actor = workspace_actor(confirmed_user_fixture())
       exceed_rate_limit(actor, :image_create)
 
       assert Images.create_image(actor, %{}, nil) == {:error, :rate_limited}
@@ -5383,17 +5381,18 @@ defmodule Philomena.ImagesTest do
       base_tags = "safe, base one, base two"
       image = image_fixture(tags: base_tags)
       moderator = actor(moderator_user_fixture())
+      tag_editor = workspace_actor(moderator_user_fixture())
       added_tags = Enum.map_join(1..1_001, ", ", &"squash batch tag #{&1}")
       tag_input = base_tags <> ", " <> added_tags
 
       assert {:ok, _} =
-               Images.update_image_tags(moderator, image.id, %{
+               Images.update_image_tags(tag_editor, image.id, %{
                  "old_tag_input" => base_tags,
                  "tag_input" => tag_input
                })
 
       assert {:ok, _} =
-               Images.update_image_tags(moderator, image.id, %{
+               Images.update_image_tags(tag_editor, image.id, %{
                  "old_tag_input" => tag_input,
                  "tag_input" => base_tags
                })
@@ -5425,9 +5424,10 @@ defmodule Philomena.ImagesTest do
       user = moderator_user_fixture()
       tag = tag_fixture()
       kept = tag_fixture()
+      tag_editor = workspace_actor(user)
 
       {:ok, _} =
-        Images.update_image_tags(actor(user), image.id, %{
+        Images.update_image_tags(tag_editor, image.id, %{
           "old_tag_input" => "safe, base one, base two",
           "tag_input" => "safe, base one, base two, #{tag.name}, #{kept.name}"
         })

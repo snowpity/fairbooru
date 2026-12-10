@@ -26,6 +26,7 @@ defmodule Philomena.TagChangesTest do
   import Ecto.Query
 
   alias Philomena.Images
+  alias Philomena.Archive.Grants
   alias Philomena.ModerationLogs.ModerationLog
   alias Philomena.ModerationLogs.Paths
   alias Philomena.Repo
@@ -42,6 +43,10 @@ defmodule Philomena.TagChangesTest do
 
   setup do
     Search.clear_index!(TagChange)
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     # Valkey rate-limit counters are not rolled back by the SQL sandbox; reset
     # the tag-change limit so accumulated counts don't trip check_limits.
     reset_tag_change_limits()
@@ -52,16 +57,7 @@ defmodule Philomena.TagChangesTest do
   # image plus the single TagChange row that recorded the two adds.
   defp tag_change!(user) do
     image = image_fixture()
-
-    # These tests arrange history rather than exercise the write rate limits.
-    arrangement_actor =
-      case user do
-        nil ->
-          actor(nil, ip: random_ip())
-
-        user ->
-          actor(%{user | bypass_rate_limits: true})
-      end
+    arrangement_actor = workspace_actor(%{user | bypass_rate_limits: true})
 
     {:ok, result} =
       Images.update_image_tags(
@@ -96,7 +92,7 @@ defmodule Philomena.TagChangesTest do
   # names, and returns the TagChange row it recorded.
   defp update_tags!(image, user, old_tag_input, tag_input) do
     {:ok, _result} =
-      Images.update_image_tags(actor(%{user | bypass_rate_limits: true}), image.id, %{
+      Images.update_image_tags(workspace_actor(%{user | bypass_rate_limits: true}), image.id, %{
         "old_tag_input" => old_tag_input,
         "tag_input" => tag_input
       })
@@ -208,7 +204,7 @@ defmodule Philomena.TagChangesTest do
       image = image_fixture()
 
       {:ok, _result} =
-        Images.update_image_tags(actor(nil, ip: random_ip()), image.id, %{
+        Images.update_image_tags(workspace_actor(confirmed_user_fixture()), image.id, %{
           "old_tag_input" => "safe",
           "tag_input" => "safe, former added test tag, other former tag"
         })
@@ -629,7 +625,9 @@ defmodule Philomena.TagChangesTest do
 
     test "a moderator deletes an anonymous change without crashing" do
       moderator = moderator_user_fixture()
-      {image, tag_change} = tag_change!(nil)
+      image = image_fixture()
+      tag = tag_fixture()
+      tag_change = create_tag_change!(image, tag, nil, true)
 
       assert {:ok, %TagChange{}} =
                TagChanges.delete_tag_change(actor(moderator), tag_change.id)
