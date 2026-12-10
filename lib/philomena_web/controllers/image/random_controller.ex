@@ -13,9 +13,6 @@ defmodule PhilomenaWeb.Image.RandomController do
 
       {:ok, random_id} ->
         redirect(conn, to: ~p"/images/#{random_id}?#{scope}")
-
-      {:error, _invalid_query} ->
-        redirect(conn, to: ~p"/images")
     end
   end
 end

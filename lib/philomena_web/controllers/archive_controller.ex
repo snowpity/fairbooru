@@ -124,8 +124,6 @@ defmodule PhilomenaWeb.ArchiveController do
        when reason in [:invalid_search, :invalid_pagination, :invalid],
        do: send_resp(conn, 400, "Invalid request or unsupported search.")
 
-  defp failure(conn, {:error, %Ecto.Changeset{}}), do: send_resp(conn, 422, "Invalid submission.")
-
   def unavailable(conn, _params),
     do: conn |> put_resp_header("cache-control", "no-store") |> send_resp(404, "")
 

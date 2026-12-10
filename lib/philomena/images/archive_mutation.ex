@@ -13,14 +13,14 @@ defmodule Philomena.Images.ArchiveMutation do
   def authorize(%Actor{} = actor, action) do
     with :ok <- Philomena.Authorization.verify_write_access(actor) do
       grants = Grants.for_operation(actor)
-      if MapSet.member?(grants, action), do: {:ok, grants}, else: {:error, :unauthorized}
+      if action in grants, do: {:ok, grants}, else: {:error, :unauthorized}
     end
   end
 
   # Scope the pre-mutation row in the locking query. A public row may become
   # private in this operation; the receipt must not read it back for the actor.
   def put_target(multi, actor, id, action, grants) do
-    view_private? = MapSet.member?(grants, :view_private)
+    view_private? = :view_private in grants
 
     query =
       from i in Image,

@@ -56,9 +56,7 @@ defmodule Philomena.TagChangeRevertWorkerTest do
   end
 
   defp assert_revert_denied!(user, batch_size) do
-    assert_raise RuntimeError, "tag change batch revert failed: :unauthorized", fn ->
-      full_revert!(user, batch_size)
-    end
+    assert full_revert!(user, batch_size) == {:error, :unauthorized}
   end
 
   defp image_tag_names(image) do

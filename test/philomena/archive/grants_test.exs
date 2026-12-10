@@ -22,11 +22,11 @@ defmodule Philomena.Archive.GrantsTest do
       Req.Test.json(conn, %{grants: ["edit_tags", "view_private"]})
     end)
 
-    assert Grants.for_operation(member()) == MapSet.new([:edit_tags, :view_private])
+    assert MapSet.new(Grants.for_operation(member())) == MapSet.new([:edit_tags, :view_private])
     Req.Test.verify!(Grants)
 
     Req.Test.expect(Grants, fn conn -> Req.Test.json(conn, %{grants: ["edit_tags"]}) end)
-    assert Grants.for_operation(member()) == MapSet.new([:edit_tags])
+    assert MapSet.new(Grants.for_operation(member())) == MapSet.new([:edit_tags])
     Req.Test.verify!(Grants)
   end
 

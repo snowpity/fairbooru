@@ -13,15 +13,16 @@ defmodule Philomena.Archive.Grants do
   @actions ~w(view_private create_asset edit_tags publish_asset delete_asset)a
   @grants Enum.map(@actions, &Atom.to_string/1)
   @type grant :: :view_private | :create_asset | :edit_tags | :publish_asset | :delete_asset
+  @type grants :: [grant()]
 
   @spec allowed?(Actor.t(), grant()) :: boolean()
   def allowed?(%Actor{} = actor, grant) when grant in @actions,
-    do: MapSet.member?(for_operation(actor), grant)
+    do: grant in for_operation(actor)
 
   def allowed?(%Actor{}, _grant), do: false
 
   @doc "Resolve all grants once for this operation. Unverified actors and failures have no grants."
-  @spec for_operation(Actor.t()) :: MapSet.t(grant())
+  @spec for_operation(Actor.t()) :: grants()
   def for_operation(%Actor{
         user: %User{
           google_subject: sub,
@@ -35,15 +36,17 @@ defmodule Philomena.Archive.Grants do
       when is_binary(sub) and byte_size(sub) in 1..255 and not is_nil(confirmed) do
     case resolve(sub) do
       {:ok, grants} ->
-        MapSet.new(grants, &String.to_existing_atom/1)
+        grants
+        |> Enum.map(&String.to_existing_atom/1)
+        |> Enum.uniq()
 
       {:error, reason} ->
         Logger.warning("Fairbooru grant resolution failed: #{reason}")
-        MapSet.new()
+        []
     end
   end
 
-  def for_operation(%Actor{}), do: MapSet.new()
+  def for_operation(%Actor{}), do: []
 
   defp resolve(sub) do
     config = Application.get_env(:philomena, __MODULE__, [])

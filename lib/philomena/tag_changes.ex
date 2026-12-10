@@ -20,7 +20,6 @@ defmodule Philomena.TagChanges do
   alias Philomena.TagChanges.Query
   alias Philomena.TagChanges.QueryBuilder
   alias Philomena.TagChanges.QueryForm
-  alias Philomena.TagChanges.RevertForm
   alias Philomena.TagChanges.SearchIndex
   alias Philomena.TagChanges.TagChangeTag
   alias Philomena.TagChanges.TagChange
@@ -112,8 +111,6 @@ defmodule Philomena.TagChanges do
   defp added_removed_queries(_target) do
     {"added_tag_count.gt:0", "removed_tag_count.gt:0"}
   end
-
-  defp revert_tag_change_ids(_ids, _attributes), do: {:error, :unauthorized}
 
   defp put_enqueue_full_revert(%Multi{} = multi, actor, target) do
     attributes = %{
@@ -447,45 +444,9 @@ defmodule Philomena.TagChanges do
     end)
   end
 
-  @doc """
-  Reverts the valid tag-change IDs in `ids` on behalf of `actor`.
-
-  Malformed ID lists return `{:error, changeset}`. Missing IDs and changes on
-  hidden images are skipped, making stale or repeated batch submissions safe.
-  The selected edits are inverted as one net edit per affected image, so a
-  successful reversion creates at most one new tag-change row per image. The
-  successful moderation log records the number of loaded changes reverted.
-
-  ## Examples
-
-      iex> create_tag_change_revert(moderator, %{"ids" => ["12", "13"]})
-      {:ok, [%TagChange{}, %TagChange{}]}
-
-  """
-  @spec create_tag_change_revert(Actor.t(), map()) ::
-          {:ok, [TagChange.t()]} | {:error, :unauthorized | Ecto.Changeset.t()}
-  def create_tag_change_revert(%Actor{} = actor, params) do
-    with :ok <- authorize(actor, :revert, TagChange),
-         {:ok, revert_form} <-
-           %RevertForm{}
-           |> RevertForm.changeset(params)
-           |> Ecto.Changeset.apply_action(:create),
-         {:ok, tag_changes} <-
-           revert_tag_change_ids(revert_form.ids, %{
-             ip: actor.ip,
-             fingerprint: actor.fingerprint,
-             user_id: actor.user.id
-           }) do
-      ModerationLogs.create_moderation_log(
-        actor,
-        "TagChange.Revert:create",
-        Paths.profile_path(actor.user),
-        "Reverted #{length(tag_changes)} tag changes"
-      )
-
-      {:ok, tag_changes}
-    end
-  end
+  @doc "Legacy bulk history reversion is disabled because no website grant permits it."
+  @spec create_tag_change_revert(Actor.t(), map()) :: {:error, :unauthorized}
+  def create_tag_change_revert(%Actor{}, _params), do: {:error, :unauthorized}
 
   @doc "Legacy worker batches are disabled; no website grant authorizes bulk history reversion."
   @spec revert_for_worker([IntegerId.integer_id()], map()) :: {:error, :unauthorized}

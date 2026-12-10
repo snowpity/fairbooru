@@ -28,9 +28,7 @@ defmodule Philomena.TagChangeRevertWorker do
 
   defp revert_all(queryable, attributes) do
     attributes = cast_ip(atomify_keys(attributes))
-
-    {:error, reason} = TagChanges.revert_all_for_worker(queryable, attributes)
-    raise "tag change batch revert failed: #{inspect(reason)}"
+    TagChanges.revert_all_for_worker(queryable, attributes)
   end
 
   defp atomify_keys(map) do
