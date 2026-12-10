@@ -35,6 +35,9 @@ defmodule PhilomenaWeb.ArchiveMediaController do
     end
   end
 
+  # The body is a validated media representation; SVG is attachment-only with
+  # nosniff and a sandbox policy before these bytes are sent.
+  # sobelow_skip ["XSS.SendResp"]
   defp deliver(conn, media, object, method, {status, first, last}) do
     response =
       conn

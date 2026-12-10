@@ -214,6 +214,8 @@ defmodule PhilomenaWeb.ArchiveMediaControllerTest do
     assert response(conn, 200) == "synthetic SVG bytes"
     assert get_resp_header(conn, "content-disposition") == ["attachment"]
     assert get_resp_header(conn, "content-type") == ["application/octet-stream"]
+    assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+    assert get_resp_header(conn, "content-security-policy") == ["sandbox; default-src 'none'"]
   end
 
   defp request(method, url, headers \\ [], actor \\ actor()) do

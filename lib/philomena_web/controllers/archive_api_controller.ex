@@ -114,10 +114,8 @@ defmodule PhilomenaWeb.ArchiveApiController do
           ]
         end)
 
-      conn
-      |> put_resp_content_type("application/rss+xml")
-      |> send_resp(
-        200,
+      send_feed(
+        conn,
         ~s(<?xml version="1.0"?><rss version="2.0"><channel><title>Fairbooru watched images</title><link>) <>
           root <>
           "</link><description>Published watched images</description>" <>
@@ -153,6 +151,14 @@ defmodule PhilomenaWeb.ArchiveApiController do
 
   defp result(conn, {:ok, body}), do: json(conn, body)
   defp result(conn, error), do: failure(conn, error)
+
+  # The feed uses fixed XML and escaped URLs; item identifiers are numeric.
+  # sobelow_skip ["XSS.SendResp"]
+  defp send_feed(conn, body) do
+    conn
+    |> put_resp_content_type("application/rss+xml")
+    |> send_resp(200, body)
+  end
 
   defp failure(conn, {:error, :not_found}),
     do: conn |> put_status(404) |> json(%{error: "Not found"})

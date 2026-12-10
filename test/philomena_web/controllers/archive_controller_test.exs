@@ -13,6 +13,7 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
   alias Philomena.Galleries.{Gallery, Interaction}
   alias Philomena.ImageFeatures.ImageFeature
   alias Philomena.Images.Image
+  alias Philomena.Users.User
 
   test "archive routes use the established themed shell and only mounted navigation", %{
     conn: conn
@@ -166,6 +167,26 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
            ) == "Not permitted."
 
     assert Repo.get!(Image, asset.id).visibility == "private"
+  end
+
+  test "watched RSS includes links for only published watched images", %{conn: conn} do
+    user = confirmed_user_fixture()
+    visible = image_fixture(visibility: "public", tags: "safe")
+    private = image_fixture(tags: "safe")
+    [tag] = visible.tags
+
+    user
+    |> User.watched_tags_changeset([tag.id])
+    |> Repo.update!()
+
+    response_conn = get(conn, "/api/v1/rss/watched?key=#{user.authentication_token}")
+    body = response(response_conn, 200)
+
+    assert response_content_type(response_conn, :"rss+xml")
+    assert body =~ "<title>Fairbooru watched images</title>"
+    assert body =~ "<title>Image ##{visible.id}</title>"
+    assert body =~ "<link>#{PhilomenaWeb.Endpoint.url()}/images/#{visible.id}</link>"
+    refute body =~ "Image ##{private.id}"
   end
 
   test "an active viewer grant is independent of publication, bans and forced filters" do
