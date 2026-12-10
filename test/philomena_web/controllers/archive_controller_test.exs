@@ -12,6 +12,57 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
   alias Philomena.ImageFeatures.ImageFeature
   alias Philomena.Images.Image
 
+  test "archive routes use the established themed shell and only mounted navigation", %{
+    conn: conn
+  } do
+    response = get(conn, "/sessions/new")
+    body = html_response(response, 200)
+    assert get_resp_header(response, "content-type") == ["text/html; charset=utf-8"]
+    assert body =~ ~s(id="container")
+    assert body =~ ~s(class="header")
+    assert body =~ ~s(class="header header--secondary")
+    assert body =~ ~s(class="header__navigation)
+    assert body =~ ~s(id="content")
+    assert body =~ ~s(id="footer")
+    assert body =~ ~s(/css/application.css)
+    assert body =~ ~s(/css/light-blue.css)
+    assert body =~ ~s(aria-label="Archive sections")
+
+    for path <- ["/images", "/tags", "/galleries", "/rules", "/sessions/new"] do
+      assert String.contains?(body, "href=" <> <<34>> <> path)
+    end
+
+    for closed <- [
+          "/activity",
+          "/forums",
+          "/channels",
+          "/commissions",
+          "/notifications",
+          "/admin",
+          "/passwords",
+          "/registrations",
+          "/filters"
+        ] do
+      refute String.contains?(body, "href=" <> <<34>> <> closed)
+    end
+  end
+
+  test "archive listings use the established image-box components and render empty states", %{
+    conn: conn
+  } do
+    images = get(conn, "/images") |> html_response(200)
+    assert images =~ "Images"
+    assert images =~ "0 matching images"
+    assert images =~ "No published images match this search."
+    assert images =~ "class=\"block__header"
+
+    galleries = get(conn, "/galleries") |> html_response(200)
+    assert galleries =~ "No galleries contain matching published images."
+
+    tags = get(conn, "/tags") |> html_response(200)
+    assert tags =~ "No tags occur on matching published images."
+  end
+
   test "public API, counts, HTML, random, featured, gallery and embeds use current SQL rows", %{
     conn: conn
   } do

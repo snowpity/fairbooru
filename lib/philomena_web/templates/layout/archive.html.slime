@@ -2,27 +2,81 @@ doctype html
 html lang="en"
   head
     meta charset="utf-8"
-    meta name="viewport" content="width=device-width, initial-scale=1"
+    = viewport_meta_tag(@conn)
+
     title Fairbooru | Mare Fair art archive
-    link rel="stylesheet" href="/css/application.css"
-    link rel="stylesheet" href="/css/light-blue.css"
-    script type="module" src="/js/archive.js"
-  body
-    main#content
-      h1 Mare Fair art archive
-      nav aria-label="Archive"
-        => link "Published images", to: "/images"
-        => link "Tags", to: "/tags"
-        => link "Galleries", to: "/galleries"
-        => link "Site Rules", to: "/rules"
-        = if @conn.assigns[:workspace_authenticated?] do
-          => link "Include private images", to: "/images?scope=all"
-          => link "Submit", to: "/images/new"
-          => link "Asset actions", to: "/archive/actions"
-          => link "My binding reference", to: "/account/binding"
-          = form_for @conn, "/sessions", [method: :delete, as: :logout], fn _ ->
-            = submit "Sign out"
-        - else
-          = form_for @conn, "/auth/google", [method: :post, as: :workspace], fn _ ->
-            = submit "Sign in with Mare Fair Google Workspace"
-      = @inner_content
+    link rel="stylesheet" href=~p"/css/application.css"
+    link rel="stylesheet" href=stylesheet_path(@conn, @conn.assigns.current_user)
+    = if is_nil(@conn.assigns.current_user) do
+      link rel="stylesheet" href=light_stylesheet_path(@conn) media="(prefers-color-scheme: light)"
+    = render PhilomenaWeb.LayoutView, "_options.html", assigns
+    link rel="icon" href="/favicon.ico" type="image/x-icon"
+    link rel="icon" href="/favicon.svg" type="image/svg+xml"
+    = csrf_meta_tag()
+
+    = if vite_hmr?() do
+      script type="module" src=vite_asset_url(@conn, "/@vite/client")
+      script type="module" src=vite_asset_url(@conn, "/js/archive.ts")
+    - else
+      script type="module" src=~p"/js/archive.js"
+  body data-theme=theme_name(@conn.assigns.current_user)
+    #container.layout--center-aligned
+      header.header
+        .flex.flex--centered.flex--start-bunched.flex--maybe-wrap
+          a.header__link href="/" aria-label="Fairbooru home"
+            i.fas.fa-fw.fa-images aria-hidden="true"
+            span.fa__text.hide-mobile Fairbooru
+
+          = form_for @conn, "/search", [method: :get, class: "header__search flex flex--no-wrap flex--centered", as: :search, enforce_utf8: false], fn _ ->
+            input#archive-query.input.header__input.header__input--search type="search" name="q" value=@conn.params["q"] placeholder="Search art and tags" aria-label="Search art and tags" autocomplete="off"
+            = if @conn.params["scope"] do
+              input type="hidden" name="scope" value=@conn.params["scope"]
+            button.header__search__button type="submit"
+              i.fas.fa-search aria-hidden="true"
+              span.hide-mobile Search
+
+          .flex.flex--centered.flex--no-wrap.header__force-right
+            = if @conn.assigns[:workspace_authenticated?] do
+              a.header__link href="/images/new" title="Submit art"
+                i.fas.fa-upload aria-hidden="true"
+                span.fa__text.hide-limited-desktop Submit
+              a.header__link.hide-mobile href="/archive/actions" title="Manage an asset"
+                i.fas.fa-wrench aria-hidden="true"
+                span.fa__text Actions
+              a.header__link.hide-mobile href="/account/binding"
+                i.fas.fa-link aria-hidden="true"
+                span.fa__text Account
+              = form_for @conn, "/sessions", [method: :delete, as: :logout], fn _ ->
+                = submit "Sign out", class: "button button--state-primary"
+            - else
+              a.header__link href="/sessions/new"
+                i.fas.fa-sign-in-alt aria-hidden="true"
+                span.fa__text Sign in
+
+      nav.header.header--secondary aria-label="Archive sections"
+        .header__navigation.flex.flex--centered.flex--spaced-out.flex--wrap.stretched-mobile-links
+          a.header__link href="/images" aria-current=if(@conn.request_path in ["/", "/images"], do: "page", else: nil)
+            i.fas.fa-images.hide-desktop aria-hidden="true"
+            span Images
+          a.header__link href="/tags" aria-current=if(String.starts_with?(@conn.request_path, "/tags"), do: "page", else: nil)
+            i.fas.fa-tags.hide-desktop aria-hidden="true"
+            span Tags
+          a.header__link href="/galleries" aria-current=if(String.starts_with?(@conn.request_path, "/galleries"), do: "page", else: nil)
+            i.fas.fa-th.hide-desktop aria-hidden="true"
+            span Galleries
+          a.header__link href="/rules" aria-current=if(String.starts_with?(@conn.request_path, "/rules"), do: "page", else: nil)
+            i.fas.fa-book.hide-desktop aria-hidden="true"
+            span Site Rules
+
+      = if get_flash(@conn, :info) do
+        .flash.flash--success = get_flash(@conn, :info)
+      = if get_flash(@conn, :error) do
+        .flash.flash--warning = get_flash(@conn, :error)
+
+      main#content.layout--wide
+        = @inner_content
+
+      footer#footer
+        #serving_info
+          span Fairbooru
+          ' · Mare Fair art archive
