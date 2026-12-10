@@ -43,6 +43,7 @@ defmodule Philomena.TagChangesTest do
 
   setup do
     Search.clear_index!(TagChange)
+
     Req.Test.stub(Grants, fn conn ->
       Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
     end)

@@ -83,8 +83,10 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
       assert Users.fetch_user_for_worker!(user.id).consumed_timestep == String.to_integer(token)
 
       binding = get(conn, "/account/binding")
+
       assert json_response(binding, 200)["subject"] ==
                binding.assigns.current_user.google_subject
+
       assert binding.assigns.workspace_authenticated?
     end
 

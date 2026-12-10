@@ -4816,7 +4816,8 @@ defmodule Philomena.ImagesTest do
 
   describe "new_image/1" do
     test "a normal actor gets the upload form changeset" do
-      assert {:ok, %Ecto.Changeset{}} = Images.new_image(workspace_actor(confirmed_user_fixture()))
+      assert {:ok, %Ecto.Changeset{}} =
+               Images.new_image(workspace_actor(confirmed_user_fixture()))
     end
 
     test "an anonymous actor cannot prepare an upload without a create grant" do
