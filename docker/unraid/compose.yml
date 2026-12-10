@@ -7,8 +7,6 @@ volumes:
     name: __FAIRBOORU_PROJECT_NAME__-opensearch
   valkey_data:
     name: __FAIRBOORU_PROJECT_NAME__-valkey
-  files_data:
-    name: __FAIRBOORU_PROJECT_NAME__-files
 
 networks:
   fairbooru:
@@ -41,10 +39,10 @@ x-app-environment: &app-environment
   OPENSEARCH_URL: http://opensearch:9200
   REDIS_HOST: valkey
   MEDIAPROC_ADDR: mediaproc:1500
-  S3_REGION: ${S3_REGION:-auto}
-  S3_SCHEME: http
-  S3_HOST: files
-  S3_PORT: '80'
+  S3_REGION: ${S3_REGION:?Set S3_REGION in the host .env}
+  S3_SCHEME: ${S3_SCHEME:?Set S3_SCHEME in the host .env}
+  S3_HOST: ${S3_HOST:?Set S3_HOST in the host .env}
+  S3_PORT: ${S3_PORT:?Set S3_PORT in the host .env}
   S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the host .env}
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in the host .env}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in the host .env}
@@ -118,18 +116,6 @@ services:
       fairbooru:
         ipv4_address: 172.29.246.12
 
-  files:
-    image: andrewgaul/s3proxy:4.2.0
-    environment:
-      JCLOUDS_FILESYSTEM_BASEDIR: /data
-      S3PROXY_IGNORE_UNKNOWN_HEADERS: 'true'
-    volumes:
-      - files_data:/data
-    restart: unless-stopped
-    networks:
-      fairbooru:
-        ipv4_address: 172.29.246.13
-
   mediaproc:
     image: __FAIRBOORU_MEDIAPROC_IMAGE__
     restart: unless-stopped
@@ -151,8 +137,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      files:
-        condition: service_started
       mediaproc:
         condition: service_started
     expose:
@@ -176,8 +160,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      files:
-        condition: service_started
       mediaproc:
         condition: service_started
     restart: unless-stopped
@@ -190,15 +172,13 @@ services:
     environment:
       FAIRBOORU_BASE_PATH: __FAIRBOORU_BASE_PATH__
       APP_ADDRESS: app:4000
-      S3_ENDPOINT: http://files:80
+      S3_ENDPOINT: '${S3_SCHEME:?Set S3_SCHEME in the host .env}://${S3_HOST:?Set S3_HOST in the host .env}:${S3_PORT:?Set S3_PORT in the host .env}'
       S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the host .env}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in the host .env}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in the host .env}
+      AWS_ACCESS_KEY_ID: ${WEB_AWS_ACCESS_KEY_ID:?Set WEB_AWS_ACCESS_KEY_ID in the host .env}
+      AWS_SECRET_ACCESS_KEY: ${WEB_AWS_SECRET_ACCESS_KEY:?Set WEB_AWS_SECRET_ACCESS_KEY in the host .env}
       FAIRBOORU_CADDY_TRUSTED_IP: ${FAIRBOORU_CADDY_TRUSTED_IP:-172.29.246.1/32}
     depends_on:
       app:
-        condition: service_started
-      files:
         condition: service_started
     ports:
       - '${FAIRBOORU_WEB_BIND_IP:-127.0.0.1}:${FAIRBOORU_WEB_PORT:-8091}:80'

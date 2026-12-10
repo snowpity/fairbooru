@@ -71,7 +71,9 @@ jobs:
             APP_ORIGIN FAIRBOORU_BASE_PATH SECRET_KEY_BASE DATABASE_URL PGUSER PGPASSWORD PGDATABASE
             ANONYMOUS_NAME_SALT PASSWORD_PEPPER OTP_SECRET_KEY MAILER_ADDRESS
             SMTP_RELAY SMTP_USERNAME SMTP_PASSWORD
-            SITE_DOMAINS CDN_HOST S3_REGION S3_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            SITE_DOMAINS CDN_HOST S3_REGION S3_SCHEME S3_HOST S3_PORT S3_BUCKET
+            AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY WEB_AWS_ACCESS_KEY_ID
+            WEB_AWS_SECRET_ACCESS_KEY
             GOOGLE_WORKSPACE_CLIENT_ID GOOGLE_WORKSPACE_CLIENT_SECRET
             GOOGLE_WORKSPACE_REDIRECT_URI GOOGLE_WORKSPACE_HOSTED_DOMAINS
           )
@@ -94,6 +96,17 @@ jobs:
                 "$base_path" != '/fairbooru' ||
                 "$redirect_uri" != 'https://marefairdev.org/fairbooru/auth/google/callback' ]]; then
             echo "::error::APP_ORIGIN, FAIRBOORU_BASE_PATH and GOOGLE_WORKSPACE_REDIRECT_URI must match the approved development URL."
+            exit 1
+          fi
+
+          s3_scheme="$(read_env S3_SCHEME)"
+          s3_host="$(read_env S3_HOST)"
+          s3_port="$(read_env S3_PORT)"
+          s3_region="$(read_env S3_REGION)"
+          if [[ "$s3_region" != 'auto' || "$s3_scheme" != 'https' || "$s3_port" != '443' ||
+                ! "$s3_host" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*(\.[a-zA-Z0-9][a-zA-Z0-9-]*)*\.r2\.cloudflarestorage\.com$ ||
+                "$s3_host" == *'..'* ]]; then
+            echo "::error::Configure Cloudflare R2 with S3_REGION=auto, HTTPS port 443, and an R2 account endpoint."
             exit 1
           fi
 

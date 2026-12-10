@@ -61,25 +61,29 @@ Create this file outside Git at
 for secret values. The workflow preflight requires the following keys exactly
 once and rejects empty values:
 
-| Key                                                        | Expected format                                                     |
-| ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| `APP_ORIGIN`                                               | `https://marefairdev.org` (origin only; no path)                    |
-| `FAIRBOORU_BASE_PATH`                                      | `/fairbooru`                                                        |
-| `SECRET_KEY_BASE`                                          | A strong, randomly generated Phoenix release secret                 |
-| `DATABASE_URL`                                             | `ecto://<PGUSER>:<URL-encoded-password>@postgres:5432/<PGDATABASE>` |
-| `PGUSER`, `PGPASSWORD`, `PGDATABASE`                       | Matching credentials/database for the Compose `postgres` service    |
-| `SITE_DOMAINS`                                             | `marefairdev.org`                                                   |
-| `CDN_HOST`                                                 | `marefairdev.org`                                                   |
-| `ANONYMOUS_NAME_SALT`, `PASSWORD_PEPPER`, `OTP_SECRET_KEY` | Independent high-entropy secret values                              |
-| `MAILER_ADDRESS`                                           | A sender address, e.g. `noreply@marefair.org`                       |
-| `SMTP_RELAY`, `SMTP_USERNAME`, `SMTP_PASSWORD`             | The approved SMTP relay and credentials                             |
-| `S3_REGION`                                                | `auto` for the bundled S3-compatible file service                   |
-| `S3_BUCKET`                                                | The Fairbooru bucket name                                           |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`               | Credentials for the configured S3-compatible service                |
-| `GOOGLE_WORKSPACE_CLIENT_ID`                               | The OAuth web-client ID                                             |
-| `GOOGLE_WORKSPACE_CLIENT_SECRET`                           | The OAuth web-client secret                                         |
-| `GOOGLE_WORKSPACE_REDIRECT_URI`                            | `https://marefairdev.org/fairbooru/auth/google/callback`            |
-| `GOOGLE_WORKSPACE_HOSTED_DOMAINS`                          | Comma-separated allowed Workspace domains, without `@`              |
+| Key                                                        | Expected format                                                      |
+| ---------------------------------------------------------- | -------------------------------------------------------------------- |
+| `APP_ORIGIN`                                               | `https://marefairdev.org` (origin only; no path)                     |
+| `FAIRBOORU_BASE_PATH`                                      | `/fairbooru`                                                         |
+| `SECRET_KEY_BASE`                                          | A strong, randomly generated Phoenix release secret                  |
+| `DATABASE_URL`                                             | `ecto://<PGUSER>:<URL-encoded-password>@postgres:5432/<PGDATABASE>`  |
+| `PGUSER`, `PGPASSWORD`, `PGDATABASE`                       | Matching credentials/database for the Compose `postgres` service     |
+| `SITE_DOMAINS`                                             | `marefairdev.org`                                                    |
+| `CDN_HOST`                                                 | `marefairdev.org`                                                    |
+| `ANONYMOUS_NAME_SALT`, `PASSWORD_PEPPER`, `OTP_SECRET_KEY` | Independent high-entropy secret values                               |
+| `MAILER_ADDRESS`                                           | A sender address, e.g. `noreply@marefair.org`                        |
+| `SMTP_RELAY`, `SMTP_USERNAME`, `SMTP_PASSWORD`             | The approved SMTP relay and credentials                              |
+| `S3_REGION`                                                | `auto` (required by the Cloudflare R2 S3 client)                     |
+| `S3_SCHEME`                                                | `https`                                                              |
+| `S3_HOST`                                                  | `<account-id>[.<jurisdiction>].r2.cloudflarestorage.com` (host only) |
+| `S3_PORT`                                                  | `443`                                                                |
+| `S3_BUCKET`                                                | A dedicated private Fairbooru R2 bucket; do not reuse Janny's bucket |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`               | R2 Object Read & Write token scoped only to the Fairbooru bucket     |
+| `WEB_AWS_ACCESS_KEY_ID`, `WEB_AWS_SECRET_ACCESS_KEY`       | Separate R2 Object Read Only token scoped only to that bucket        |
+| `GOOGLE_WORKSPACE_CLIENT_ID`                               | The OAuth web-client ID                                              |
+| `GOOGLE_WORKSPACE_CLIENT_SECRET`                           | The OAuth web-client secret                                          |
+| `GOOGLE_WORKSPACE_REDIRECT_URI`                            | `https://marefairdev.org/fairbooru/auth/google/callback`             |
+| `GOOGLE_WORKSPACE_HOSTED_DOMAINS`                          | Comma-separated allowed Workspace domains, without `@`               |
 
 `SMTP_PORT` is optional and defaults to `587`. `OPENSEARCH_JAVA_OPTS` is
 optional and defaults to `-Xms1g -Xmx1g`. The web binding defaults to
@@ -101,10 +105,27 @@ use `CaptchaPlug` or `CheckCaptchaPlug`. Those legacy plugs remain unchanged
 and continue to reject invalid challenges if a route using them is deliberately
 restored.
 
-The Compose file injects `.env` into the app and worker. The web container gets
-only the explicit proxy, base-path, and S3 settings it needs; it does not receive
-the entire application `.env`. The database, search, queue, and file services
-have no host-published ports.
+Create a separate R2 bucket for Fairbooru in the Cloudflare account, with public
+access and public custom domains disabled. Create two API tokens restricted to
+that bucket: Object Read & Write for the app/worker, and Object Read Only for
+the Caddy web container. Do not reuse Janny's bucket or credentials: its
+checked-in service performs caller-keyed object listing/move/delete operations,
+so a shared bucket is not a safe namespace boundary. Cloudflare documents the
+default S3 endpoint as
+`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; use `S3_HOST` for the hostname,
+`S3_SCHEME=https`, `S3_PORT=443`, and `S3_REGION=auto`. If the bucket is in a
+specific jurisdiction, use the matching endpoint documented by Cloudflare. The
+AWS-compatible credential names do not require an AWS account. See
+[R2 S3 API setup](https://developers.cloudflare.com/r2/get-started/s3/) and
+[R2 API token scope](https://developers.cloudflare.com/r2/api/tokens/).
+
+The Unraid Compose file uses this remote R2 endpoint; it has no local `files`
+S3 proxy or file-data volume. The development `docker-compose.yml` remains on
+its separate local S3proxy stack. Compose injects `.env` into the app and
+worker. The web container gets only the explicit proxy, base-path, bucket, and
+read-only S3 settings it needs; it does not receive the entire application
+`.env`. The database, search, and queue services have no host-published ports;
+R2 is reached only over outbound TLS from app/worker and the inner Caddy.
 
 ## `/fairbooru` proxy contract
 
@@ -132,11 +153,15 @@ The versioned inner Caddy image uses
 Phoenix. The endpoint accepts that prefix only from the fixed web-container IP
 `172.29.246.2`, only when the request path is already stripped, and before
 forwarded-IP rewriting; missing, untrusted, duplicate, or still-prefixed
-requests are rejected. The externally visible route is
+requests are rejected. The private R2 bucket has no public URL configured; the
+inner Caddy only reads its explicit avatar/advert/badge/tag prefixes. Archive
+`/img` requests continue through the application authorization path, and the
+Caddy object-tree deny must remain in place. The externally visible route is
 `https://marefairdev.org/fairbooru`; generated HTML, CSS/JS links, API/media
 URLs, session cookies, and the Workspace callback include the prefix. The
 inner Caddy keeps `/img` private and no-store and denies direct object-tree
-paths. It does not make the file service or image origin public.
+paths. It never redirects archive media to R2 or exposes R2 credentials to
+clients.
 
 The Google OAuth client must be an Internal Workspace client with the exact
 authorized redirect URI
@@ -170,10 +195,10 @@ enabling a legacy login.
    docker compose --project-name fairbooru-dev -f compose.yml ps
    ```
 
-   PostgreSQL, OpenSearch, and Valkey should be healthy; `files`, `mediaproc`,
-   `app`, `worker`, and `web` should be running, with the web health check
-   passing. The generated Compose file and release manifest live under
-   appdata, not the temporary Actions checkout.
+   PostgreSQL, OpenSearch, and Valkey should be healthy; `mediaproc`, `app`,
+   `worker`, and `web` should be running, with the web health check passing.
+   The generated Compose file and release manifest live under appdata, not the
+   temporary Actions checkout. R2 is external and has no Compose container.
 
 4. From an authorized host outside the Unraid server, check the page, assets,
    and read-only search API. These commands print status codes only:
@@ -195,7 +220,15 @@ enabling a legacy login.
    follow a public image's generated `/fairbooru/img/...` URL and verify
    GET/HEAD and a single-range GET (`206`). Verify a private asset and a
    previously issued direct media URL cannot return bytes or range/size
-   metadata to an unauthorized actor. Do not use real art for this check.
+   metadata to an unauthorized actor. A direct, unauthenticated request for the
+   same synthetic object at the R2 S3 endpoint should return `403`:
+
+   ```sh
+   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
+     'https://<account-id>.r2.cloudflarestorage.com/<bucket>/<synthetic-object-key>'
+   ```
+
+   Do not use real art for this check.
 
 5. To verify the OAuth path, use the rendered Workspace sign-in form and check
    that Google's authorization request contains the exact callback URI above.
@@ -234,6 +267,8 @@ Do not deliberately cause a live failure to test rollback.
 The operator must separately install the outer Caddy route and complete the
 existing media-origin/cache cutover in
 [`archive-media-delivery.md`](archive-media-delivery.md). This change has not
-modified live Caddy, deployed the workflow, inspected live credentials, or
-tested real Google sign-in. Never use `docker compose down -v`; it deletes
-persistent data.
+modified live Caddy, deployed the workflow, created/inspected an R2 bucket or
+credentials, made an R2 request, or tested real Google sign-in. A dedicated
+private bucket and its two bucket-scoped tokens must be created and configured
+locally before the development preflight passes. Never use
+`docker compose down -v`; it deletes persistent data.

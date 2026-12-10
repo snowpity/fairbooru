@@ -75,9 +75,14 @@ SMTP_PASSWORD=test-only
 SITE_DOMAINS=marefairdev.org
 CDN_HOST=marefairdev.org
 S3_REGION=auto
+S3_SCHEME=https
+S3_HOST=0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com
+S3_PORT=443
 S3_BUCKET=fairbooru-test
 AWS_ACCESS_KEY_ID=test-only
 AWS_SECRET_ACCESS_KEY=test-only
+WEB_AWS_ACCESS_KEY_ID=test-only-read-only
+WEB_AWS_SECRET_ACCESS_KEY=test-only-read-only
 EOF
 }
 
@@ -123,6 +128,16 @@ test_first_deployment() {
   grep -qx "FAIRBOORU_RELEASE_REVISION=$sha" "$directory/active-release.env"
   test -f "$directory/compose.yml"
   test -f "$directory/compose-$sha.yml"
+  grep -Fq 'image: ghcr.io/snowpity/fairbooru-app@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
+    "$directory/compose-$sha.yml"
+  grep -Fq 'FAIRBOORU_BASE_PATH: /fairbooru' "$directory/compose-$sha.yml"
+  grep -Fq 'S3_ENDPOINT:' "$directory/compose-$sha.yml"
+  grep -Fq 'S3_HOST in the host .env' "$directory/compose-$sha.yml"
+  grep -Fq 'WEB_AWS_ACCESS_KEY_ID' "$directory/compose-$sha.yml"
+  if grep -Eq 's3proxy|files_data|^  files:' "$directory/compose-$sha.yml"; then
+    printf 'Rendered Compose must use the private R2 endpoint, not local file storage.\n' >&2
+    exit 1
+  fi
   test "$(grep -c '/usr/local/bin/setup-production$' "$directory/docker.log")" -eq 1
   ! grep -Eq 'down -v|volume rm' "$directory/docker.log"
 }
@@ -171,7 +186,24 @@ test_production_fails_closed() {
   grep -q 'Production is not configured' "$directory/production.log"
 }
 
+test_non_r2_storage_fails_closed() {
+  directory="$TMP/non-r2"
+  sha=5555555555555555555555555555555555555555
+  make_env "$directory"
+  make_release "$directory" "$sha" dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  sed 's/^S3_HOST=.*/S3_HOST=files/' "$directory/.env" > "$directory/.env.invalid"
+  mv "$directory/.env.invalid" "$directory/.env"
+
+  if run_deploy "$directory" "$sha" >"$directory/storage.log" 2>&1; then
+    printf 'Expected a non-R2 storage endpoint to fail closed.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'S3_HOST must use the private Cloudflare R2 account endpoint' "$directory/storage.log"
+}
+
 test_first_deployment
 test_upgrade_rolls_back
 test_production_fails_closed
+test_non_r2_storage_fails_closed
 printf 'Unraid deployment controller checks passed.\n'

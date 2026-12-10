@@ -204,7 +204,9 @@ for key in \
   APP_ORIGIN SECRET_KEY_BASE DATABASE_URL PGUSER PGPASSWORD PGDATABASE \
   ANONYMOUS_NAME_SALT PASSWORD_PEPPER OTP_SECRET_KEY MAILER_ADDRESS \
   SMTP_RELAY SMTP_USERNAME SMTP_PASSWORD \
-  SITE_DOMAINS CDN_HOST S3_REGION S3_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY \
+  SITE_DOMAINS CDN_HOST S3_REGION S3_SCHEME S3_HOST S3_PORT S3_BUCKET \
+  AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY WEB_AWS_ACCESS_KEY_ID \
+  WEB_AWS_SECRET_ACCESS_KEY \
   GOOGLE_WORKSPACE_CLIENT_ID GOOGLE_WORKSPACE_CLIENT_SECRET \
   GOOGLE_WORKSPACE_REDIRECT_URI GOOGLE_WORKSPACE_HOSTED_DOMAINS
 do
@@ -226,6 +228,25 @@ esac
 expected_redirect_uri="${app_origin}${BASE_PATH}/auth/google/callback"
 [ "$redirect_uri" = "$expected_redirect_uri" ] ||
   fail "GOOGLE_WORKSPACE_REDIRECT_URI must match APP_ORIGIN and the configured base path."
+
+s3_scheme=$(read_value S3_SCHEME "$ENV_FILE")
+s3_host=$(read_value S3_HOST "$ENV_FILE")
+s3_port=$(read_value S3_PORT "$ENV_FILE")
+[ "$(read_value S3_REGION "$ENV_FILE")" = "auto" ] ||
+  fail "S3_REGION must be auto for Cloudflare R2."
+[ "$s3_scheme" = "https" ] ||
+  fail "S3_SCHEME must be https for the private Cloudflare R2 endpoint."
+[ "$s3_port" = "443" ] ||
+  fail "S3_PORT must be 443 for the private Cloudflare R2 endpoint."
+case "$s3_host" in
+  *[!A-Za-z0-9.-]* | *..* | *. | .*)
+    fail "S3_HOST must be a hostname without a scheme, path, or malformed labels."
+    ;;
+  *.r2.cloudflarestorage.com) ;;
+  *)
+    fail "S3_HOST must use the private Cloudflare R2 account endpoint."
+    ;;
+esac
 
 host_base_path=$(read_value FAIRBOORU_BASE_PATH "$ENV_FILE") ||
   fail "The host .env is missing FAIRBOORU_BASE_PATH."
