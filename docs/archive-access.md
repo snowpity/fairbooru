@@ -4,10 +4,15 @@
 
 ## Configure identity and grants
 
-1. Create a Google **Internal** OAuth web client in the Mare Fair Workspace organization. Register the exact **HTTPS** redirect URI `https://<app-host>/auth/google/callback` (use a dedicated synthetic tenant and HTTPS origin for staging). Set `GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_CLIENT_SECRET`, `GOOGLE_WORKSPACE_REDIRECT_URI` and comma-separated `GOOGLE_WORKSPACE_HOSTED_DOMAINS` outside source. Email domain matching is not a substitute for Google's verified `hd` claim. No settings means no fallback login.
+1. Create a Google **Internal** OAuth web client in the Mare Fair Workspace organization. Register the exact **HTTPS** redirect URI `https://<app-host><base-path>/auth/google/callback` (for the Unraid development mount: `https://marefairdev.org/fairbooru/auth/google/callback`; use a dedicated synthetic tenant and HTTPS origin for staging). Set `GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_CLIENT_SECRET`, `GOOGLE_WORKSPACE_REDIRECT_URI` and comma-separated `GOOGLE_WORKSPACE_HOSTED_DOMAINS` outside source. Email domain matching is not a substitute for Google's verified `hd` claim. No settings means no fallback login.
 2. The browser starts a CSRF-protected `POST /auth/google`. A verified Google subject binds to a stable local user ID, not an email address. Legacy sessions, seed passwords and API keys cannot authenticate a website member. Local account state and required TOTP still apply. The session expires no later than one hour or the verified ID token expiry, whichever is earlier. Workspace suspension can take effect at the next reauthentication; this is not instantaneous Google-side revocation.
 3. For an existing local account, an operator independently verifies **both** the intended local ID and the Google issuer/subject, then uses `Philomena.Users.bind_workspace_subject(local_id, subject)` from trusted administrative maintenance. Do not select or link privileged users by email. Conflicting unbound legacy emails may need this explicit step. A member can retrieve only their own issuer/subject at `GET /account/binding` after full sign-in; share it with authorized operators, not in tickets or logs. Janny may be provisioned before the first visit if the issuer/subject is independently known.
 4. Set `FAIRBOORU_JANNY_ORIGIN` to the dedicated HTTPS origin (no path, query or embedded credentials) and `FAIRBOORU_JANNY_TOKEN` from the service secret manager. Rotate the credential on both services. Do not log request/response bodies, query keys, private URLs or OAuth codes at the edge. [Wire contract](../specs/001-workspace-asset-access/contracts/grants.md).
+
+For the manual Unraid workflow, the external `APP_ORIGIN` is origin-only and the
+configured base path is added to the OAuth redirect. See the [deployment
+runbook](unraid-deployment.md) for the exact development callback and host
+configuration.
 
 | Website capability | Effect; no other capability is implied                                                              |
 | ------------------ | --------------------------------------------------------------------------------------------------- |

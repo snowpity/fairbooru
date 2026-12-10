@@ -1,6 +1,6 @@
 # Archive media cutover
 
-Archive URLs are same-origin `/img/...` **locators, not grants**. The app checks `Archive.fetch/2` before contacting the primary S3 origin on every GET or HEAD, including ranges and old view/download names. Old secret-bearing hidden paths are refused. The app does not sign client URLs, set CDN cookies, redirect to storage, or serve from the backup. Existing object keys need not change. The full file is the current stored representation, not necessarily the original submission.
+Archive URLs are same-origin `/img/...` **locators, not grants**. The app checks `Archive.fetch/2` before contacting the primary S3 origin on every GET or HEAD, including ranges and old view/download names. Old secret-bearing hidden paths are refused. The app does not sign client URLs, set CDN cookies, redirect to storage, or serve from the backup. Existing object keys need not change. The full file is the current stored representation, not necessarily the original submission. At the Unraid mount, browsers use `/fairbooru/img/...`; the outer proxy strips `/fairbooru` once and the inner Caddy restores only the trusted prefix for Phoenix-generated URLs.
 
 ## Before opening traffic
 
@@ -10,5 +10,8 @@ Archive URLs are same-origin `/img/...` **locators, not grants**. The app checks
 4. **Gate release on synthetic checks.** From outside the trust boundary in an authorized staging environment, verify old hot URLs and direct origins cannot deliver bytes. Check same-origin full, download, thumbnail, HEAD and range requests before and immediately after hiding, unpublishing or revoking private access. Verify missing and denied requests disclose neither bytes nor range/size metadata. These checks are operator prerequisites, not evidence of a deployed policy.
 
 **Rollback:** keep the outer deny, private origins and cache bypass in force. If policy, routing or storage cannot be verified, disable image delivery (including public assets) until repaired. Never restore the old CDN-to-bucket rewrite as a fallback. Already downloaded files and a transfer authorized before revocation cannot be recalled.
+
+The manual Unraid route is documented in the [deployment runbook](unraid-deployment.md).
+It does not install the outer Caddy route or perform the origin/cache cutover.
 
 The primary origin must support HEAD with length and ETag, and `If-Match` single-range GET with `206`, matching `Content-Range` and ETag. Reads are bounded to 1 MiB per object request; a failure after streaming starts aborts the transfer rather than retrying against another copy. Client HEAD ignores Range; GET supports one byte interval, not multipart ranges. No public validators are emitted.

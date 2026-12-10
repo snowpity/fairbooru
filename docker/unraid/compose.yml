@@ -1,0 +1,217 @@
+name: __FAIRBOORU_PROJECT_NAME__
+
+volumes:
+  postgres_data:
+    name: __FAIRBOORU_PROJECT_NAME__-postgres
+  opensearch_data:
+    name: __FAIRBOORU_PROJECT_NAME__-opensearch
+  valkey_data:
+    name: __FAIRBOORU_PROJECT_NAME__-valkey
+  files_data:
+    name: __FAIRBOORU_PROJECT_NAME__-files
+
+networks:
+  fairbooru:
+    name: __FAIRBOORU_PROJECT_NAME__-network
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.246.0/24
+
+x-app-environment: &app-environment
+  APP_IP: 0.0.0.0
+  PORT: '4000'
+  FAIRBOORU_BASE_PATH: __FAIRBOORU_BASE_PATH__
+  FAIRBOORU_TRUSTED_PROXY_IP: 172.29.246.2
+  APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN in the host .env}
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in the host .env}
+  POSTGRES_DB: ${PGDATABASE:?Set PGDATABASE in the host .env}
+  POSTGRES_USER: ${PGUSER:?Set PGUSER in the host .env}
+  POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in the host .env}
+  SITE_DOMAINS: ${SITE_DOMAINS:?Set SITE_DOMAINS in the host .env}
+  CDN_HOST: ${CDN_HOST:?Set CDN_HOST in the host .env}
+  ANONYMOUS_NAME_SALT: ${ANONYMOUS_NAME_SALT:?Set ANONYMOUS_NAME_SALT in the host .env}
+  HCAPTCHA_SECRET_KEY: ${HCAPTCHA_SECRET_KEY:?Set HCAPTCHA_SECRET_KEY in the host .env}
+  HCAPTCHA_SITE_KEY: ${HCAPTCHA_SITE_KEY:?Set HCAPTCHA_SITE_KEY in the host .env}
+  PASSWORD_PEPPER: ${PASSWORD_PEPPER:?Set PASSWORD_PEPPER in the host .env}
+  TUMBLR_API_KEY: ${TUMBLR_API_KEY:?Set TUMBLR_API_KEY in the host .env}
+  OTP_SECRET_KEY: ${OTP_SECRET_KEY:?Set OTP_SECRET_KEY in the host .env}
+  MAILER_ADDRESS: ${MAILER_ADDRESS:?Set MAILER_ADDRESS in the host .env}
+  SMTP_RELAY: ${SMTP_RELAY:?Set SMTP_RELAY in the host .env}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:?Set SMTP_USERNAME in the host .env}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD in the host .env}
+  OPENSEARCH_URL: http://opensearch:9200
+  REDIS_HOST: valkey
+  MEDIAPROC_ADDR: mediaproc:1500
+  S3_REGION: ${S3_REGION:-auto}
+  S3_SCHEME: http
+  S3_HOST: files
+  S3_PORT: '80'
+  S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the host .env}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in the host .env}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in the host .env}
+  ADVERT_FILE_ROOT: adverts
+  AVATAR_FILE_ROOT: avatars
+  BADGE_FILE_ROOT: badges
+  IMAGE_FILE_ROOT: images
+  TAG_FILE_ROOT: tags
+  AVATAR_URL_ROOT: __FAIRBOORU_BASE_PATH__/avatars
+  ADVERT_URL_ROOT: __FAIRBOORU_BASE_PATH__/spns
+  BADGE_URL_ROOT: __FAIRBOORU_BASE_PATH__/badge-img
+  TAG_URL_ROOT: __FAIRBOORU_BASE_PATH__/tag-img
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: ${PGUSER:?Set PGUSER in the host .env}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in the host .env}
+      POSTGRES_DB: ${PGDATABASE:?Set PGDATABASE in the host .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.10
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.0
+    environment:
+      cluster.name: fairbooru-dev
+      discovery.type: single-node
+      plugins.security.disabled: 'true'
+      OPENSEARCH_JAVA_OPTS: '${OPENSEARCH_JAVA_OPTS:--Xms1g -Xmx1g}'
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test:
+        ['CMD-SHELL', "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+      start_period: 45s
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.11
+
+  valkey:
+    image: valkey/valkey:9.2.0-alpine
+    command: ['valkey-server', '--appendonly', 'yes']
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.12
+
+  files:
+    image: andrewgaul/s3proxy:4.2.0
+    environment:
+      JCLOUDS_FILESYSTEM_BASEDIR: /data
+      S3PROXY_IGNORE_UNKNOWN_HEADERS: 'true'
+    volumes:
+      - files_data:/data
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.13
+
+  mediaproc:
+    image: __FAIRBOORU_MEDIAPROC_IMAGE__
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.14
+
+  app:
+    image: __FAIRBOORU_APP_IMAGE__
+    env_file:
+      - .env
+    environment:
+      <<: *app-environment
+      START_ENDPOINT: 'true'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      files:
+        condition: service_started
+      mediaproc:
+        condition: service_started
+    expose:
+      - '4000'
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.3
+
+  worker:
+    image: __FAIRBOORU_APP_IMAGE__
+    env_file:
+      - .env
+    environment:
+      <<: *app-environment
+      START_WORKER: 'true'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      opensearch:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      files:
+        condition: service_started
+      mediaproc:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.4
+
+  web:
+    image: __FAIRBOORU_WEB_IMAGE__
+    environment:
+      FAIRBOORU_BASE_PATH: __FAIRBOORU_BASE_PATH__
+      APP_ADDRESS: app:4000
+      S3_ENDPOINT: http://files:80
+      S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in the host .env}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set AWS_ACCESS_KEY_ID in the host .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set AWS_SECRET_ACCESS_KEY in the host .env}
+      FAIRBOORU_CADDY_TRUSTED_IP: ${FAIRBOORU_CADDY_TRUSTED_IP:-172.29.246.1/32}
+    depends_on:
+      app:
+        condition: service_started
+      files:
+        condition: service_started
+    ports:
+      - '${FAIRBOORU_WEB_BIND_IP:-127.0.0.1}:${FAIRBOORU_WEB_PORT:-8091}:80'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1/sessions/new']
+      interval: 15s
+      timeout: 8s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      fairbooru:
+        ipv4_address: 172.29.246.2

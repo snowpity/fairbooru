@@ -1,0 +1,331 @@
+name: Fairbooru manual deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target
+        required: true
+        type: choice
+        options:
+          - development
+          - production
+        default: development
+
+concurrency:
+  group: fairbooru-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate trusted deployment request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require master and a known target
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
+            echo "::error::Fairbooru deployments may only be dispatched from master."
+            exit 1
+          fi
+
+          case "$TARGET" in
+            development|production) ;;
+            *)
+              echo "::error::Unknown Fairbooru deployment target."
+              exit 1
+              ;;
+          esac
+
+  development-preflight:
+    name: Check dedicated development runner and host configuration
+    if: inputs.target == 'development' && github.ref == 'refs/heads/master'
+    needs: validate
+    runs-on: [self-hosted, fairbooru-dev]
+    outputs:
+      base_path: ${{ steps.preflight.outputs.base_path }}
+    steps:
+      - name: Check the persistent Unraid appdata without exposing values
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          deploy_dir=/mnt/user/appdata/fairbooru-dev
+          env_file="$deploy_dir/.env"
+
+          if [[ ! -d "$deploy_dir" || ! -r "$env_file" ]]; then
+            echo "::error::Create $deploy_dir and provide its host-managed .env before dispatching a development deployment."
+            exit 1
+          fi
+
+          read_env() {
+            awk -F= -v key="$1" '
+              $1 == key { count++; value = substr($0, index($0, "=") + 1) }
+              END { if (count != 1) exit 1; print value }
+            ' "$env_file"
+          }
+
+          required=(
+            APP_ORIGIN FAIRBOORU_BASE_PATH SECRET_KEY_BASE DATABASE_URL PGUSER PGPASSWORD PGDATABASE
+            ANONYMOUS_NAME_SALT HCAPTCHA_SECRET_KEY HCAPTCHA_SITE_KEY PASSWORD_PEPPER
+            TUMBLR_API_KEY OTP_SECRET_KEY MAILER_ADDRESS SMTP_RELAY SMTP_USERNAME SMTP_PASSWORD
+            SITE_DOMAINS CDN_HOST S3_REGION S3_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+            GOOGLE_WORKSPACE_CLIENT_ID GOOGLE_WORKSPACE_CLIENT_SECRET
+            GOOGLE_WORKSPACE_REDIRECT_URI GOOGLE_WORKSPACE_HOSTED_DOMAINS
+          )
+          missing=()
+          for key in "${required[@]}"; do
+            if ! value="$(read_env "$key")" || [[ -z "$value" ]]; then
+              missing+=("$key")
+            fi
+          done
+
+          if ((${#missing[@]})); then
+            printf '::error::The Unraid .env is missing required keys: %s\n' "${missing[*]}"
+            exit 1
+          fi
+
+          app_origin="$(read_env APP_ORIGIN)"
+          redirect_uri="$(read_env GOOGLE_WORKSPACE_REDIRECT_URI)"
+          base_path="$(read_env FAIRBOORU_BASE_PATH)"
+          if [[ "$app_origin" != 'https://marefairdev.org' ||
+                "$base_path" != '/fairbooru' ||
+                "$redirect_uri" != 'https://marefairdev.org/fairbooru/auth/google/callback' ]]; then
+            echo "::error::APP_ORIGIN, FAIRBOORU_BASE_PATH and GOOGLE_WORKSPACE_REDIRECT_URI must match the approved development URL."
+            exit 1
+          fi
+
+          if [[ "$(docker info --format '{{.OSType}}')" != 'linux' ]]; then
+            echo "::error::The fairbooru-dev runner must use the Unraid Linux Docker engine."
+            exit 1
+          fi
+          docker compose version --short >/dev/null
+          printf 'base_path=%s\n' "$base_path" >> "$GITHUB_OUTPUT"
+
+  production-preflight:
+    name: Protected production configuration gate
+    if: inputs.target == 'production' && github.ref == 'refs/heads/master'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      deploy_dir: ${{ steps.preflight.outputs.deploy_dir }}
+      base_path: ${{ steps.preflight.outputs.base_path }}
+      enabled: ${{ steps.preflight.outputs.enabled }}
+      runner_ready: ${{ steps.preflight.outputs.runner_ready }}
+    steps:
+      - name: Fail closed until a production host and runner are configured
+        id: preflight
+        shell: bash
+        env:
+          ENABLED: ${{ vars.FAIRBOORU_PRODUCTION_ENABLED }}
+          RUNNER_READY: ${{ vars.FAIRBOORU_PRODUCTION_RUNNER_READY }}
+          DEPLOY_DIR: ${{ vars.FAIRBOORU_PRODUCTION_DEPLOY_DIR }}
+          BASE_PATH: ${{ vars.FAIRBOORU_PRODUCTION_BASE_PATH }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ "$ENABLED" == 'true' ]] || missing+=(FAIRBOORU_PRODUCTION_ENABLED)
+          [[ "$RUNNER_READY" == 'true' ]] || missing+=(FAIRBOORU_PRODUCTION_RUNNER_READY)
+          [[ -n "$DEPLOY_DIR" ]] || missing+=(FAIRBOORU_PRODUCTION_DEPLOY_DIR)
+          [[ -n "$BASE_PATH" ]] || missing+=(FAIRBOORU_PRODUCTION_BASE_PATH)
+
+          if ((${#missing[@]})); then
+            printf '::error::Production is not configured. After selecting a production host, set these production Environment variables: %s\n' "${missing[*]}"
+            exit 1
+          fi
+
+          if [[ ! "$DEPLOY_DIR" =~ ^/mnt/user/appdata/[a-zA-Z0-9_-][a-zA-Z0-9._-]*(/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$ ||
+                ! "$BASE_PATH" =~ ^/[a-zA-Z0-9_-][a-zA-Z0-9._~-]*(/[a-zA-Z0-9_-][a-zA-Z0-9._~-]*)*$ ]]; then
+            echo "::error::Production deploy directory or base path is invalid; no deployment was attempted."
+            exit 1
+          fi
+
+          printf 'deploy_dir=%s\n' "$DEPLOY_DIR" >> "$GITHUB_OUTPUT"
+          printf 'base_path=%s\n' "$BASE_PATH" >> "$GITHUB_OUTPUT"
+          printf 'enabled=%s\n' "$ENABLED" >> "$GITHUB_OUTPUT"
+          printf 'runner_ready=%s\n' "$RUNNER_READY" >> "$GITHUB_OUTPUT"
+
+  build-and-publish:
+    name: Build and publish immutable Fairbooru images
+    needs: [validate, development-preflight, production-preflight]
+    if: >-
+      always() &&
+      needs.validate.result == 'success' &&
+      (
+        (inputs.target == 'development' && needs.development-preflight.result == 'success') ||
+        (inputs.target == 'production' && needs.production-preflight.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      FAIRBOORU_BASE_PATH: ${{ inputs.target == 'development' && needs.development-preflight.outputs.base_path || needs.production-preflight.outputs.base_path }}
+    steps:
+      - name: Check out the exact dispatched commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          logout: true
+
+      - name: Build and push the Phoenix release
+        id: app
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/production/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-app:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          build-args: |
+            FAIRBOORU_BASE_PATH=${{ env.FAIRBOORU_BASE_PATH }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push the Caddy/static web image
+        id: web
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/production/web/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-web:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          build-args: |
+            FAIRBOORU_BASE_PATH=${{ env.FAIRBOORU_BASE_PATH }}
+            FAIRBOORU_CADDYFILE=docker/unraid/Caddyfile
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push the media processor
+        id: mediaproc
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/mediaproc/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-mediaproc:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Write the exact image digest manifest
+        shell: bash
+        env:
+          APP_DIGEST: ${{ steps.app.outputs.digest }}
+          WEB_DIGEST: ${{ steps.web.outputs.digest }}
+          MEDIAPROC_DIGEST: ${{ steps.mediaproc.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/fairbooru-release"
+          {
+            printf 'FAIRBOORU_APP_IMAGE=ghcr.io/%s/fairbooru-app@%s\n' "$GITHUB_REPOSITORY_OWNER" "$APP_DIGEST"
+            printf 'FAIRBOORU_WEB_IMAGE=ghcr.io/%s/fairbooru-web@%s\n' "$GITHUB_REPOSITORY_OWNER" "$WEB_DIGEST"
+            printf 'FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/%s/fairbooru-mediaproc@%s\n' "$GITHUB_REPOSITORY_OWNER" "$MEDIAPROC_DIGEST"
+            printf 'FAIRBOORU_RELEASE_REVISION=%s\n' "$GITHUB_SHA"
+            printf 'FAIRBOORU_BASE_PATH=%s\n' "$FAIRBOORU_BASE_PATH"
+          } > "$RUNNER_TEMP/fairbooru-release/release.env"
+
+      - name: Upload the digest manifest for this run
+        uses: actions/upload-artifact@v6
+        with:
+          name: fairbooru-release-${{ github.sha }}
+          path: ${{ runner.temp }}/fairbooru-release/release.env
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy-development:
+    name: Deploy exact commit to Unraid development
+    if: >-
+      inputs.target == 'development' &&
+      github.ref == 'refs/heads/master' &&
+      needs.build-and-publish.result == 'success' &&
+      needs.development-preflight.result == 'success'
+    needs: [build-and-publish, development-preflight]
+    runs-on: [self-hosted, fairbooru-dev]
+    environment: development
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    steps:
+      - name: Check out the exact dispatched commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download this run's digest manifest
+        uses: actions/download-artifact@v7
+        with:
+          name: fairbooru-release-${{ github.sha }}
+          path: ${{ runner.temp }}/fairbooru-release
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          logout: true
+
+      - name: Deploy under the persistent Unraid appdata path
+        shell: bash
+        run: sh scripts/unraid/deploy.sh development "$RUNNER_TEMP/fairbooru-release/release.env"
+
+  deploy-production:
+    name: Deploy exact commit to protected production
+    if: >-
+      inputs.target == 'production' &&
+      github.ref == 'refs/heads/master' &&
+      needs.build-and-publish.result == 'success' &&
+      needs.production-preflight.result == 'success'
+    needs: [build-and-publish, production-preflight]
+    runs-on: [self-hosted, fairbooru-production]
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+    env:
+      FAIRBOORU_PRODUCTION_ENABLED: ${{ needs.production-preflight.outputs.enabled }}
+      FAIRBOORU_PRODUCTION_RUNNER_READY: ${{ needs.production-preflight.outputs.runner_ready }}
+      FAIRBOORU_PRODUCTION_DEPLOY_DIR: ${{ needs.production-preflight.outputs.deploy_dir }}
+      FAIRBOORU_PRODUCTION_BASE_PATH: ${{ needs.production-preflight.outputs.base_path }}
+    steps:
+      - name: Check out the exact dispatched commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Download this run's digest manifest
+        uses: actions/download-artifact@v7
+        with:
+          name: fairbooru-release-${{ github.sha }}
+          path: ${{ runner.temp }}/fairbooru-release
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+          logout: true
+
+      - name: Deploy exact digest to the configured production appdata
+        shell: bash
+        run: sh scripts/unraid/deploy.sh production "$RUNNER_TEMP/fairbooru-release/release.env"
