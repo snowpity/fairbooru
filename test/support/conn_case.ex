@@ -21,11 +21,11 @@ defmodule PhilomenaWeb.ConnCase do
       import Phoenix.ConnTest
       import PhilomenaWeb.ConnCase
 
-      # Legacy controller behavior is exercised on a test-only endpoint. Tests
-      # for the public ArchiveRouter select the application endpoint explicitly.
-      @endpoint PhilomenaWeb.LegacyTestEndpoint
-
       use PhilomenaWeb, :verified_routes
+
+      # VerifiedRoutes sets @endpoint to the application endpoint. Override it
+      # afterward for legacy controller tests; archive tests opt back in.
+      @endpoint PhilomenaWeb.LegacyTestEndpoint
     end
   end
 
