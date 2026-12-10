@@ -33,7 +33,7 @@ defmodule PhilomenaWeb.ArchiveController do
              Map.merge(params, %{"per_page" => 1, "page" => 1}),
              collection
            ) do
-      redirect(conn, to: "/images/#{image.id}")
+      redirect(conn, to: PhilomenaWeb.ArchivePaths.path(conn, "/images/#{image.id}"))
     else
       {:ok, %{images: []}} -> failure(conn, {:error, :not_found})
       error -> failure(conn, error)

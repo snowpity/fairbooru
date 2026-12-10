@@ -61,7 +61,7 @@ config :philomena, :archive_media_req_options, plug: {Req.Test, PhilomenaMedia.A
 config :philomena, Philomena.Workspace,
   client_id: "synthetic-client",
   client_secret: "synthetic-secret",
-  redirect_uri: "https://archive.example.test/auth/google/callback",
+  redirect_uri: "https://marefairdev.org/fairbooru/auth/google/callback",
   hosted_domains: ["workspace.example.test"],
   http_options: [plug: {Req.Test, Philomena.Workspace}]
 

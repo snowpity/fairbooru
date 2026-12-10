@@ -46,12 +46,16 @@ defmodule PhilomenaWeb.Api.Json.ImageView do
   end
 
   def render("image.json", %{conn: conn, image: %{hidden_from_users: false} = image}) do
-    result = render_one(image, PhilomenaWeb.Api.Json.ImageView, "image.json", %{image: image})
-
-    Map.put(result, :spoilered, Images.filter_or_spoiler_hits?(image, conn.assigns.image_filter))
+    image
+    |> render_image(conn)
+    |> Map.put(:spoilered, Images.filter_or_spoiler_hits?(image, conn.assigns.image_filter))
   end
 
   def render("image.json", %{image: %{hidden_from_users: false} = image}) do
+    render_image(image, nil)
+  end
+
+  defp render_image(image, conn) do
     %{
       id: image.id,
       created_at: image.created_at,
@@ -86,8 +90,8 @@ defmodule PhilomenaWeb.Api.Json.ImageView do
       source_url:
         if(Enum.count(image.sources) > 0, do: Enum.at(image.sources, 0).source, else: ""),
       source_urls: Enum.map(image.sources, & &1.source),
-      view_url: ImageView.pretty_url(image, false, false),
-      representations: ImageView.thumb_urls(image, false),
+      view_url: ImageView.pretty_url(image, false, false, conn),
+      representations: ImageView.thumb_urls(image, false, conn),
       thumbnails_generated: image.thumbnails_generated,
       processed: image.processed,
       deletion_reason: nil,

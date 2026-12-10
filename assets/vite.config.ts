@@ -9,6 +9,7 @@ import type { ConfigEnv, ViteUserConfig } from 'vitest/config';
 
 export default defineConfig(({ command, mode }: ConfigEnv): ViteUserConfig => {
   const isDev = command !== 'build' && mode !== 'test';
+  const fairbooruBasePath = process.env.FAIRBOORU_BASE_PATH?.replace(/\/+$/, '') ?? '';
   const targets = new Map();
 
   fs.readdirSync(path.resolve(import.meta.dirname, 'css/themes/')).forEach(name => {
@@ -24,6 +25,7 @@ export default defineConfig(({ command, mode }: ConfigEnv): ViteUserConfig => {
   });
 
   return {
+    base: fairbooruBasePath ? `${fairbooruBasePath}/` : '/',
     publicDir: 'static',
     plugins: [],
     server: {

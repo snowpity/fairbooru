@@ -1,3 +1,3 @@
 import { setSesCookie } from './fp';
 
-setSesCookie();
+setSesCookie(document.body.dataset.basePath || '/');

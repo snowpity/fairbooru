@@ -1,6 +1,8 @@
 defmodule PhilomenaWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :philomena
 
+  plug PhilomenaWeb.ForwardedPrefixPlug
+
   # Overwrite remote_ip based on X-Forwarded-For
   plug Plug.RewriteOn, :x_forwarded_for
 
@@ -35,7 +37,7 @@ defmodule PhilomenaWeb.Endpoint do
   # The session will be stored in the cookie and signed,
   # this means its contents can be read but not tampered with.
   # Set :encryption_salt if you would also like to encrypt it.
-  plug Plug.Session,
+  plug PhilomenaWeb.WorkspaceSessionPlug,
     store: :cookie,
     extra: "SameSite=Lax",
     key: "_fairbooru_workspace",

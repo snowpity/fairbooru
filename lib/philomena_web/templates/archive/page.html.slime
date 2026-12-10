@@ -6,7 +6,9 @@
       .block__content
         p Browse published artwork and tags collected for Mare Fair.
         p Use your managed Google Workspace account to sign in. Staff permissions are assigned separately.
-        = link "View published images", to: "/images", class: "button button--state-primary"
+        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
+          = submit "Sign in with Google Workspace", class: "button button--state-primary"
+        = link "View published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: "button button--state-primary"
 
   - :listing ->
     section.block
@@ -21,9 +23,9 @@
           div.media-list
             = for image <- @data.images do
               article.media-box data-image-id=image.id
-                = link "##{image.id} - #{label_list(image)}", to: "/images/#{image.id}", class: "media-box__header media-box__header--link"
+                = link "##{image.id} - #{label_list(image)}", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}"), class: "media-box__header media-box__header--link"
                 .media-box__content.media-box__content--small
-                  = render PhilomenaWeb.ImageView, "_image_container.html", link: "/images/#{image.id}", image: image, size: :thumb_small, conn: @conn
+                  = render PhilomenaWeb.ImageView, "_image_container.html", link: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}"), image: image, size: :thumb_small, conn: @conn
 
     nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Image pages"
       = if previous = page_link(@conn, -1, @data.total) do
@@ -39,12 +41,12 @@
       .block__content
         = if preview?(@conn, @data.image) do
           .media-box.media-box__content.media-box__content--large
-            = render PhilomenaWeb.ImageView, "_image_container.html", link: "/images/#{@data.image.id}", image: @data.image, size: :large, conn: @conn
+            = render PhilomenaWeb.ImageView, "_image_container.html", link: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{@data.image.id}"), image: @data.image, size: :large, conn: @conn
         = if @data.image.description && @data.image.description != "" do
           p = @data.image.description
         .flex.flex--gap-normal
-          = link "View full size", to: display_url(@data.image), class: "button"
-          = link "Download", to: download_url(@data.image), class: "button"
+          = link "View full size", to: display_url(@conn, @data.image), class: "button"
+          = link "Download", to: download_url(@conn, @data.image), class: "button"
 
   - :galleries ->
     section.block
@@ -56,7 +58,7 @@
         - else
           ul.block__list
             = for gallery <- @data.galleries do
-              li = link "#{gallery.title} - #{gallery.image_count} visible images", to: "/galleries/#{gallery.id}?" <> URI.encode_query(%{"scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
+              li = link "#{gallery.title} - #{gallery.image_count} visible images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/galleries/#{gallery.id}") <> "?" <> URI.encode_query(%{"scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
     nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Gallery pages"
       = if previous = page_link(@conn, -1, @data.total) do
         => link "Previous page", to: previous
@@ -73,7 +75,7 @@
         - else
           ul.block__list
             = for tag <- @data.tags do
-              li = link "#{tag.name} - #{tag.images} visible images", to: "/search?" <> URI.encode_query(%{"q" => tag.name, "scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
+              li = link "#{tag.name} - #{tag.images} visible images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/search") <> "?" <> URI.encode_query(%{"q" => tag.name, "scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
     nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Tag pages"
       = if previous = page_link(@conn, -1, @data.total) do
         => link "Previous page", to: previous
@@ -86,7 +88,7 @@
         h1.block__header__title Submit a private asset
       .block__content
         p A successful submission is private by default. You will not receive access to it unless you are also granted private viewing.
-        = form_for @conn, "/images", [as: :image, multipart: true], fn form ->
+        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images"), [as: :image, multipart: true], fn form ->
           .field
             = label form, :image, "Art file"
             = file_input form, :image, required: true
@@ -104,7 +106,7 @@
         h1.block__header__title Asset actions
       .block__content
         p Private assets require both private viewing and the selected action permission. Knowing an ID or submitting the asset does not grant access.
-        = form_for @conn, "/archive/actions", [as: :change], fn form ->
+        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/archive/actions"), [as: :change], fn form ->
           .field
             = label form, :id, "Asset ID"
             = number_input form, :id, min: 1, required: true, class: "input"

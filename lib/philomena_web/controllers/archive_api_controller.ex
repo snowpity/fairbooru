@@ -58,13 +58,14 @@ defmodule PhilomenaWeb.ArchiveApiController do
   end
 
   def oembed(conn, %{"url" => url}) when is_binary(url) do
-    with {:ok, %URI{path: path} = uri} when is_binary(path) <- URI.new(url),
+    with {:ok, %URI{path: uri_path} = uri} when is_binary(uri_path) <- URI.new(url),
          true <- archive_origin?(uri),
+         {:ok, path} <- PhilomenaWeb.ArchivePaths.strip_prefix(conn, uri_path),
          [_, id] <-
            Regex.run(~r{^/(?:images/)?([0-9]+)/?$}, path) ||
              Regex.run(~r{^/img/(?:view/|download/)?[0-9]+/[0-9]+/[0-9]+/([0-9]+)(?:[./_])}, path),
          {:ok, image} <- Archive.fetch(reader(conn), id) do
-      doc = OembedView.render("show.json", %{image: image})
+      doc = OembedView.render("show.json", %{image: image, conn: conn})
 
       json(conn, %{
         doc
@@ -88,18 +89,25 @@ defmodule PhilomenaWeb.ArchiveApiController do
     with {:ok, %{images: images}} <-
            Archive.list(reader(conn), Map.put(params, "q", "my:watched")) do
       # Use only fixed markup, numeric database IDs and escaped endpoint URLs.
+      origin = PhilomenaWeb.Endpoint.url()
+
       root =
-        PhilomenaWeb.Endpoint.url() |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+        (origin <> PhilomenaWeb.ArchivePaths.path(conn, "/"))
+        |> Phoenix.HTML.html_escape()
+        |> Phoenix.HTML.safe_to_string()
 
       items =
         Enum.map(images, fn image ->
+          url =
+            (origin <> PhilomenaWeb.ArchivePaths.path(conn, "/images/#{image.id}"))
+            |> Phoenix.HTML.html_escape()
+            |> Phoenix.HTML.safe_to_string()
+
           [
             "<item><title>Image #",
             Integer.to_string(image.id),
             "</title><link>",
-            root,
-            "/images/",
-            Integer.to_string(image.id),
+            url,
             "</link></item>"
           ]
         end)

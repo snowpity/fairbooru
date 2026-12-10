@@ -57,7 +57,7 @@ article class="rule#{modifiers}" id="#{@rule.position}"
           span View Examples
 
     = unless @show_timestamp do
-      = link to: ~p"/rules/#{@rule}", class: "button button--state-primary" do
+      = link to: PhilomenaWeb.ArchivePaths.path(@conn, ~p"/rules/#{@rule}"), class: "button button--state-primary" do
         span.small-text
           i.fa.fa-circle-info>
           ' More Details

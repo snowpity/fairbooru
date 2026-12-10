@@ -45,7 +45,7 @@ defmodule PhilomenaWeb.UserAuth do
     |> put_session(:live_socket_id, "users_sessions:#{Base.url_encode64(token)}")
     |> maybe_write_remember_me_cookie(token, params)
     |> maybe_preserve_return_to(user, user_return_to)
-    |> redirect(to: user_return_to || signed_in_path(conn))
+    |> redirect(to: PhilomenaWeb.ArchivePaths.path(conn, user_return_to || signed_in_path(conn)))
   end
 
   @doc "Starts a fresh, non-renewable Workspace session; never writes a remember-me credential."
@@ -64,13 +64,19 @@ defmodule PhilomenaWeb.UserAuth do
     conn
     |> renew_session()
     |> put_session(:workspace_session, session)
-    |> redirect(to: if(user.otp_required_for_login, do: "/sessions/totp/new", else: "/"))
+    |> redirect(
+      to:
+        PhilomenaWeb.ArchivePaths.path(
+          conn,
+          if(user.otp_required_for_login, do: "/sessions/totp/new", else: "/")
+        )
+    )
   end
 
   defp maybe_write_remember_me_cookie(conn, token, %{"remember_me" => "true"}) do
     conn
     |> put_session(:user_remember_me, true)
-    |> put_resp_cookie(@remember_me_cookie, token, @remember_me_options)
+    |> put_resp_cookie(@remember_me_cookie, token, cookie_options(conn, @remember_me_options))
   end
 
   defp maybe_write_remember_me_cookie(conn, _token, _params) do
@@ -85,7 +91,7 @@ defmodule PhilomenaWeb.UserAuth do
   def totp_auth_user(%{private: %{workspace_auth: true}} = conn, user, _params) do
     conn
     |> put_session(:totp_token, Users.generate_user_totp_token(user))
-    |> redirect(to: "/")
+    |> redirect(to: PhilomenaWeb.ArchivePaths.path(conn, "/"))
   end
 
   def totp_auth_user(conn, user, params) do
@@ -102,7 +108,7 @@ defmodule PhilomenaWeb.UserAuth do
   defp maybe_write_totp_auth_cookie(conn, token, %{"remember_me" => "true"}) do
     conn
     |> put_session(:totp_remember_me, true)
-    |> put_resp_cookie(@totp_auth_cookie, token, @totp_auth_options)
+    |> put_resp_cookie(@totp_auth_cookie, token, cookie_options(conn, @totp_auth_options))
   end
 
   defp maybe_write_totp_auth_cookie(conn, _token, _params) do
@@ -138,7 +144,7 @@ defmodule PhilomenaWeb.UserAuth do
   It clears all session data for safety. See renew_session.
   """
   def log_out_user(conn) do
-    conn |> clear_login() |> redirect(to: "/")
+    conn |> clear_login() |> redirect(to: PhilomenaWeb.ArchivePaths.path(conn, "/"))
   end
 
   @doc "Revokes current credentials before logout or starting a new Workspace login."
@@ -162,8 +168,8 @@ defmodule PhilomenaWeb.UserAuth do
 
     conn
     |> renew_session()
-    |> delete_resp_cookie(@remember_me_cookie, @remember_me_options)
-    |> delete_resp_cookie(@totp_auth_cookie, @totp_auth_options)
+    |> delete_resp_cookie(@remember_me_cookie, cookie_options(conn, @remember_me_options))
+    |> delete_resp_cookie(@totp_auth_cookie, cookie_options(conn, @totp_auth_options))
   end
 
   @doc """
@@ -278,7 +284,12 @@ defmodule PhilomenaWeb.UserAuth do
 
   defp maybe_refresh_remember_me_cookie(conn, token) do
     if get_session(conn, :user_remember_me) do
-      put_resp_cookie(conn, @remember_me_cookie, token, @remember_me_options)
+      put_resp_cookie(
+        conn,
+        @remember_me_cookie,
+        token,
+        cookie_options(conn, @remember_me_options)
+      )
     else
       conn
     end
@@ -326,18 +337,21 @@ defmodule PhilomenaWeb.UserAuth do
         |> fetch_flash()
         |> put_flash(:error, "You must log in to access this page.")
         |> maybe_store_return_to()
-        |> redirect(to: ~p"/sessions/new")
+        |> redirect(to: PhilomenaWeb.ArchivePaths.path(conn, ~p"/sessions/new"))
         |> halt()
     end
   end
 
   defp maybe_store_return_to(%{method: "GET"} = conn) do
-    put_session(conn, :user_return_to, current_path(conn))
+    put_session(conn, :user_return_to, PhilomenaWeb.ArchivePaths.path(conn, current_path(conn)))
   end
 
   defp maybe_store_return_to(conn), do: conn
 
-  defp signed_in_path(_conn), do: "/"
+  defp signed_in_path(conn), do: PhilomenaWeb.ArchivePaths.path(conn, "/")
+
+  defp cookie_options(conn, options),
+    do: Keyword.put(options, :path, PhilomenaWeb.ArchivePaths.cookie_path(conn))
 
   @doc """
   Updates the user's IP address and fingerprint usage records asynchronously.

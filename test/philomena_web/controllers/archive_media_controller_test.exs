@@ -39,6 +39,18 @@ defmodule PhilomenaWeb.ArchiveMediaControllerTest do
     end
   end
 
+  test "media URLs carry one external prefix that the proxy strips before routing", %{
+    image: image
+  } do
+    conn = Map.put(Plug.Test.conn(:get, "/"), :script_name, ["fairbooru"])
+    url = ImageView.pretty_url(image, true, false, conn)
+    assert String.starts_with?(url, "/fairbooru/img/view/")
+
+    stub_origin(image, "full.png", @body)
+    internal_path = String.replace_prefix(url, "/fairbooru", "")
+    assert response(request("GET", internal_path), 200) == @body
+  end
+
   test "routed HEAD ignores Range and reads only object metadata", %{conn: conn, image: image} do
     stub_origin(image, "full.png", @body)
 

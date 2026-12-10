@@ -3,7 +3,7 @@ h1
   = @rule.name
 
 .block
-  a href=~p"/rules"
+  a href=PhilomenaWeb.ArchivePaths.path(@conn, ~p"/rules")
     i.fa.fa-chevron-left>
     ' Back to Rules List
 

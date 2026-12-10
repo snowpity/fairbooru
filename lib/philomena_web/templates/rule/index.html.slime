@@ -8,7 +8,7 @@ h1 Site Rules
 
 = if !assigns[:public_only] and can?(@conn, :create, Philomena.Rules.Rule) do
   .block
-    = link to: ~p"/rules/new", class: "button button--state-primary" do
+    = link to: PhilomenaWeb.ArchivePaths.path(@conn, ~p"/rules/new"), class: "button button--state-primary" do
       span.small-text
         i.fa.fa-plus>
         ' Create New Rule

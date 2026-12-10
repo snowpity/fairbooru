@@ -53,6 +53,27 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     assert response(get(signed_in, "/account/binding"), 401) == ""
   end
 
+  test "post-sign-in redirect remains under the configured prefix" do
+    user =
+      confirmed_user_fixture()
+      |> Ecto.Changeset.change(google_subject: @subject)
+      |> Repo.update!()
+
+    identity = %Workspace.Identity{
+      subject: @subject,
+      email: @email,
+      domain: @domain,
+      expires_at: System.system_time(:second) + 600
+    }
+
+    conn =
+      plain_browser(:get, %{})
+      |> Map.replace!(:script_name, ["fairbooru"])
+      |> UserAuth.log_in_workspace_user(user, identity)
+
+    assert redirected_to(conn) == "/fairbooru/"
+  end
+
   test "an unrostered member gets the same local ID and only their own binding reference", ctx do
     {session, params} = start_flow(ctx.key)
     stub_callback(ctx.key, session, %{})
@@ -292,6 +313,7 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     query = URI.decode_query(uri.query)
     flow = get_session(conn, :workspace_flow)
     assert query["scope"] == "openid email"
+    assert query["redirect_uri"] == "https://marefairdev.org/fairbooru/auth/google/callback"
     assert query["code_challenge_method"] == "S256"
     assert query["state"] == flow.state and query["nonce"] == flow.nonce
 
