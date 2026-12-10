@@ -1,8 +1,7 @@
 defmodule PhilomenaWeb.DuplicateReport.AcceptReverseControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
-  # Accepting in reverse rejects the original report and merges the
-  # *target* image into the source instead.
+  # Reverse duplicate merges have no archive grant and remain unavailable to website actors.
 
   import Philomena.ImagesFixtures
   import Philomena.DuplicateReportsFixtures
@@ -34,24 +33,23 @@ defmodule PhilomenaWeb.DuplicateReport.AcceptReverseControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
-    test "a moderator reverses the report and merges the target image", %{conn: conn} do
+    test "a moderator cannot reverse-merge without an archive grant", %{conn: conn} do
       %{conn: conn} = register_and_log_in_moderator(%{conn: conn})
-      source = image_fixture()
-      target = image_fixture()
+      source = image_fixture(visibility: "public")
+      target = image_fixture(visibility: "public")
       dr = duplicate_report_fixture(source, target)
 
       conn = post(conn, ~p"/duplicate_reports/#{dr}/accept_reverse")
 
-      assert html_response(conn, 200)
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
 
-      # The original report is rejected, and the *target* image becomes the
-      # duplicate that gets hidden (merged into the source).
       dr = Repo.get!(DuplicateReport, dr.id)
-      assert dr.state == "rejected"
+      assert dr.state == "open"
 
       target = Repo.get!(Image, target.id)
-      assert target.hidden_from_users == true
-      assert target.duplicate_id == source.id
+      refute target.hidden_from_users
+      assert is_nil(target.duplicate_id)
     end
 
     test "an unknown report id takes the not-found redirect", %{conn: conn} do

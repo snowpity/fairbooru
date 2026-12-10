@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.IpProfile.SourceChangeControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.ImagesFixtures
   import Philomena.SourceChangesFixtures

@@ -38,8 +38,24 @@ defmodule Philomena.AttributionFixtures do
       ip: Keyword.get(opts, :ip, attrs[:ip]),
       fingerprint: Keyword.get(opts, :fingerprint, attrs[:fingerprint]),
       user: attrs[:user],
-      ban: Keyword.get(opts, :ban)
+      ban: Keyword.get(opts, :ban),
+      workspace_subject: Keyword.get(opts, :workspace_subject)
     }
+  end
+
+  @doc "Returns an actor backed by a verified Workspace subject for grant tests."
+  def workspace_actor(%Philomena.Users.User{} = user, opts \\ []) do
+    subject = user.google_subject || "synthetic-workspace-subject-#{user.id}"
+
+    user =
+      if is_nil(user.google_subject) do
+        {:ok, bound_user} = Philomena.Users.bind_workspace_subject(user.id, subject)
+        bound_user
+      else
+        user
+      end
+
+    actor(user, Keyword.put(opts, :workspace_subject, subject))
   end
 
   @doc """
@@ -57,18 +73,12 @@ defmodule Philomena.AttributionFixtures do
   @doc """
   Clears the Valkey tag-change rate-limit counters for the given attribution.
 
-  Tag changes authored through `Philomena.Images.update_tags/3` bump the
-  `rltcn:`/`rltcr:` counters, which `Philomena.TagChanges.Limits` scopes to the
-  acting identity: `u:<user_id>` for a logged-in user, `i:<ip>` for an anonymous
-  visitor (50 tag changes / 1 rating change per 10 minutes for
-  anonymous/unverified users). The SQL sandbox does not roll Valkey back, so the
-  counters accumulate across test runs (10-minute TTL) and eventually trip the
-  limit. Tests that author tag changes with the shared `attribution/1` fixture
-  must reset it in setup.
+  Tag edits bump both the `rltcn:`/`rltcr:` counters and the image `rl:tag_update`
+  counter. The SQL sandbox does not roll Valkey back, so these counters persist
+  across tests and can trip limits in later tests unless reset.
 
-  When the attribution carries a user, both the `u:` (its actual scope) and the
-  `i:` variants are cleared defensively so the helper is useful regardless of
-  which path a test exercises; an anonymous attribution clears only `i:`.
+  When the attribution carries a user, both the user-scoped and IP-scoped
+  variants are cleared defensively.
   """
   def reset_tag_change_limits(attrs \\ attribution()) do
     ip = attrs[:ip]
@@ -76,10 +86,17 @@ defmodule Philomena.AttributionFixtures do
     keys =
       case attrs[:user] do
         nil ->
-          ["rltcn:i:#{ip}", "rltcr:i:#{ip}"]
+          ["rltcn:i:#{ip}", "rltcr:i:#{ip}", "rl:tag_update:i:#{ip}"]
 
         user ->
-          ["rltcn:u:#{user.id}", "rltcr:u:#{user.id}", "rltcn:i:#{ip}", "rltcr:i:#{ip}"]
+          [
+            "rltcn:u:#{user.id}",
+            "rltcr:u:#{user.id}",
+            "rltcn:i:#{ip}",
+            "rltcr:i:#{ip}",
+            "rl:tag_update:u:#{user.id}",
+            "rl:tag_update:i:#{ip}"
+          ]
       end
 
     Redix.command!(:redix, ["DEL" | keys])

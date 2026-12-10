@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Conversation.Message.ApproveControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.ConversationsFixtures
   import Philomena.RulesFixtures

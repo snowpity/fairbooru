@@ -9,36 +9,13 @@ defmodule PhilomenaWeb.Image.TagController do
   plug PhilomenaWeb.CaptchaPlug
   plug PhilomenaWeb.CheckCaptchaPlug
 
-  def update(conn, %{"image" => image_params} = params) do
-    case Images.update_image_tags(conn.assigns.actor, params["image_id"], image_params) do
-      {:ok,
-       %{
-         image: image,
-         tag_change_count: tag_change_count,
-         tag_change_tag_count: tag_change_tag_count
-       }} ->
-        changeset = Images.change_image(image)
+  def update(conn, params) do
+    case Images.update_image_tags(conn.assigns.actor, params["image_id"], params["image"]) do
+      {:ok, _id} ->
+        send_resp(conn, :no_content, "")
 
-        conn
-        |> put_view(PhilomenaWeb.ImageView)
-        |> render("_tags.html",
-          layout: false,
-          tag_change_count: tag_change_count,
-          tag_change_tag_count: tag_change_tag_count,
-          image: image,
-          changeset: changeset
-        )
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        conn
-        |> put_view(PhilomenaWeb.ImageView)
-        |> render("_tags.html",
-          layout: false,
-          tag_change_count: 0,
-          tag_change_tag_count: 0,
-          image: changeset.data,
-          changeset: changeset
-        )
+      {:error, :invalid} ->
+        send_resp(conn, :unprocessable_entity, "Invalid tag edit.")
 
       {:error, :rate_limited} ->
         RateLimitedResponse.call(

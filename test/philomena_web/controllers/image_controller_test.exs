@@ -6,7 +6,8 @@ defmodule PhilomenaWeb.ImageControllerTest do
   import Philomena.AsyncUpload
   import Philomena.AttributionFixtures
   import Philomena.CommentsFixtures
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
 
   alias PhilomenaQuery.Search
@@ -16,6 +17,15 @@ defmodule PhilomenaWeb.ImageControllerTest do
   alias Philomena.Tags.Tag
   alias Philomena.Repo
   alias Philomena.Roles.Role
+
+  # These legacy controller tests render visible assets; hidden assets are
+  # covered as unavailable by the archive access tests.
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   setup_all do
     allow_async_uploads()
@@ -163,7 +173,7 @@ defmodule PhilomenaWeb.ImageControllerTest do
       assert response =~ "Save tags"
     end
 
-    test "an Image assistant role map enables moderation and metadata controls", %{conn: conn} do
+    test "an Image assistant role map cannot expose an unapproved image", %{conn: conn} do
       image =
         image_fixture(
           approved: false,
@@ -176,32 +186,13 @@ defmodule PhilomenaWeb.ImageControllerTest do
 
       plain_assistant = Philomena.UsersFixtures.assistant_user_fixture()
 
-      plain_response =
-        html_response(get(log_in_user(conn, plain_assistant), ~p"/images/#{image}"), 200)
+      plain_conn = get(log_in_user(conn, plain_assistant), ~p"/images/#{image}")
+      assert redirected_to(plain_conn) == "/"
 
-      refute plain_response =~ "Manage"
-      refute plain_response =~ ~p"/images/#{image}/approve"
-      refute plain_response =~ "Save sources"
-      refute plain_response =~ "Save tags"
-      refute plain_response =~ ~s(id="edit-description")
-      refute plain_response =~ "192.0.2.50"
-      refute plain_response =~ "image-assistant-fingerprint"
-
-      role_response =
-        html_response(
-          get(log_in_user(conn, assistant_with_image_role()), ~p"/images/#{image}"),
-          200
-        )
-
-      assert role_response =~ "Manage"
-      assert role_response =~ "Replace"
-      assert role_response =~ "Approve image"
-      assert role_response =~ "Wipe"
-      assert role_response =~ ~s(id="edit-description")
-      assert role_response =~ "Save sources"
-      assert role_response =~ "Save tags"
-      refute role_response =~ "192.0.2.50"
-      refute role_response =~ "image-assistant-fingerprint"
+      role_conn = get(log_in_user(conn, assistant_with_image_role()), ~p"/images/#{image}")
+      assert redirected_to(role_conn) == "/"
+      refute role_conn.resp_body =~ "192.0.2.50"
+      refute role_conn.resp_body =~ "image-assistant-fingerprint"
     end
 
     test "does not render mutation controls for a banned viewer", %{conn: conn} do
@@ -262,73 +253,66 @@ defmodule PhilomenaWeb.ImageControllerTest do
       refute response =~ ~s(id="uploader-form")
     end
 
-    test "renders the deleted page for an anonymous viewer", %{conn: conn} do
+    test "does not reveal a hidden image to an anonymous viewer", %{conn: conn} do
       image = image_fixture(hidden_from_users: true)
 
       conn = get(conn, ~p"/images/#{image}")
 
-      response = html_response(conn, 200)
-      assert response =~ "This image has been deleted"
-      refute response =~ "Done by:"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
+      refute conn.resp_body =~ "This image has been deleted"
     end
 
-    test "renders the deleted page for a regular viewer", %{conn: conn} do
+    test "does not reveal a hidden image to a regular viewer", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
       image = image_fixture(hidden_from_users: true)
 
       conn = get(conn, ~p"/images/#{image}")
 
-      response = html_response(conn, 200)
-      assert response =~ "This image has been deleted"
-      refute response =~ "Done by:"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
+      refute conn.resp_body =~ "This image has been deleted"
     end
 
-    test "renders the deleted page for a moderator", %{conn: conn} do
+    test "does not reveal a hidden image to a moderator", %{conn: conn} do
       %{conn: conn} = register_and_log_in_moderator(%{conn: conn})
       image = image_fixture(hidden_from_users: true)
 
       conn = get(conn, ~p"/images/#{image}")
 
-      response = html_response(conn, 200)
-      assert response =~ "This image has been deleted"
-      assert response =~ "Done by:"
-      assert response =~ ~s(id="image_options_area")
-      assert response =~ "data-uris="
-      refute response =~ "Destroy image"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
+      refute conn.resp_body =~ "This image has been deleted"
     end
 
-    test "an Image-admin role map moderator gets the destroy affordance", %{conn: conn} do
+    test "an Image-admin role map moderator cannot view or destroy a hidden image", %{conn: conn} do
       image = image_fixture(hidden_from_users: true)
       conn = log_in_role_moderator(conn, "Image")
 
-      response = html_response(get(conn, ~p"/images/#{image}"), 200)
+      conn = get(conn, ~p"/images/#{image}")
 
-      assert response =~ "Done by:"
-      assert response =~ "Destroy image"
-      assert response =~ ~p"/images/#{image}/destroy"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
+      refute conn.resp_body =~ "Destroy image"
     end
 
     test "regular viewers do not receive hidden image media or moderation tools", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
       image = image_fixture(hidden_from_users: true)
 
-      response = html_response(get(conn, ~p"/images/#{image}"), 200)
+      response = conn |> get(~p"/images/#{image}") |> redirected_to()
 
-      refute response =~ "Done by:"
-      refute response =~ ~s(id="image_options_area")
-      refute response =~ "data-uris="
+      assert response == "/"
     end
 
-    test "redirects a merged duplicate to its target", %{conn: conn} do
-      target = image_fixture()
+    test "does not pivot a hidden duplicate request to its target", %{conn: conn} do
+      target = image_fixture(visibility: "public")
       duplicate = image_fixture(hidden_from_users: true, duplicate_id: target.id)
 
       conn = get(conn, ~p"/images/#{duplicate}")
 
-      assert redirected_to(conn) == ~p"/images/#{target}"
-
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~
-               "has been marked a duplicate of the image below"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
     end
 
     test "redirects to / for an unknown id", %{conn: conn} do
@@ -361,24 +345,27 @@ defmodule PhilomenaWeb.ImageControllerTest do
   end
 
   describe "GET /images/new" do
-    test "renders the upload form for anonymous users", %{conn: conn} do
+    test "anonymous requests cannot access the Workspace upload form", %{conn: conn} do
       conn = get(conn, ~p"/images/new")
 
-      assert html_response(conn, 200) =~ "New Image - Derpibooru"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     end
 
-    test "renders the upload form for logged-in users", %{conn: conn} do
+    test "a local session does not grant the Workspace upload form", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
 
       conn = get(conn, ~p"/images/new")
 
-      assert html_response(conn, 200) =~ "New Image - Derpibooru"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     end
 
-    test "renders the upload form on a first request with no fingerprint", %{conn: conn} do
+    test "a request without a fingerprint cannot access the upload form", %{conn: conn} do
       conn = get(without_fingerprint(conn), ~p"/images/new")
 
-      assert html_response(conn, 200) =~ "New Image - Derpibooru"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     end
 
     test "redirects banned users back", %{conn: conn} do
@@ -392,8 +379,8 @@ defmodule PhilomenaWeb.ImageControllerTest do
   end
 
   describe "POST /images" do
-    test "creates an image from a logged-in upload", %{conn: conn} do
-      %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
+    test "a local session cannot upload through the inherited route", %{conn: conn} do
+      %{conn: conn} = register_and_log_in_user(%{conn: conn})
 
       conn =
         post(conn, ~p"/images", %{
@@ -404,15 +391,12 @@ defmodule PhilomenaWeb.ImageControllerTest do
           }
         })
 
-      image = Repo.get_by!(Image, description: "An uploaded image")
-      assert image.user_id == user.id
-      assert redirected_to(conn) == ~p"/images/#{image}"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Image created successfully."
-
-      await_async_upload()
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+      refute Repo.get_by(Image, description: "An uploaded image")
     end
 
-    test "creates an image from an anonymous upload", %{conn: conn} do
+    test "an anonymous visitor cannot upload through the inherited route", %{conn: conn} do
       conn =
         conn
         |> put_unique_ip()
@@ -424,14 +408,12 @@ defmodule PhilomenaWeb.ImageControllerTest do
           }
         })
 
-      image = Repo.get_by!(Image, description: "An anonymously uploaded image")
-      assert image.user_id == nil
-      assert redirected_to(conn) == ~p"/images/#{image}"
-
-      await_async_upload()
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+      refute Repo.get_by(Image, description: "An anonymously uploaded image")
     end
 
-    test "re-renders the upload form on a validation failure", %{conn: conn} do
+    test "a local session cannot reach upload validation", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
 
       conn =
@@ -442,14 +424,12 @@ defmodule PhilomenaWeb.ImageControllerTest do
           }
         })
 
-      # NOTE: the failure branch re-renders new.html without the :title
-      # assign, so pin page content rather than the title.
-      response = html_response(conn, 200)
-      assert response =~ "Upload a file from your computer"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
       assert Repo.aggregate(Image, :count) == 0
     end
 
-    test "re-renders the upload form without a file", %{conn: conn} do
+    test "a local session cannot submit without a file", %{conn: conn} do
       %{conn: conn} = register_and_log_in_user(%{conn: conn})
 
       conn =
@@ -457,7 +437,8 @@ defmodule PhilomenaWeb.ImageControllerTest do
           "image" => %{"tag_input" => "safe, solo, pony"}
         })
 
-      assert html_response(conn, 200) =~ "Upload a file from your computer"
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
       assert Repo.aggregate(Image, :count) == 0
     end
 

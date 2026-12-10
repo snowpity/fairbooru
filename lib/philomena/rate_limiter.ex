@@ -13,8 +13,8 @@ defmodule Philomena.RateLimiter do
   cannot all pass a separate check before any of them are recorded. With the
   inclusive limit of 1, two writes are allowed in a window and the third is
   refused. A reservation is decremented only when its transaction rolls back.
-  Staff (admins, moderators, assistants) and users with `bypass_rate_limits`
-  set are never limited and record no counters; see `considered_for_limit?/1`.
+  Archive submission and tagging have no local-role exemptions. Other, inherited
+  workflows may exempt staff and users with `bypass_rate_limits` set.
   """
 
   alias Philomena.Attribution.Actor
@@ -39,7 +39,7 @@ defmodule Philomena.RateLimiter do
   @spec record_action(Actor.t(), atom(), pos_integer()) ::
           :ok | {:error, :rate_limited}
   def record_action(%Actor{} = actor, operation, window) do
-    if considered_for_limit?(actor.user) do
+    if considered_for_limit?(actor.user, operation) do
       key = key(actor, operation)
       count = Redix.command!(redix_connection(), ["INCR", key])
 
@@ -68,7 +68,7 @@ defmodule Philomena.RateLimiter do
   """
   @spec rollback_action(Actor.t(), atom()) :: :ok
   def rollback_action(%Actor{} = actor, operation) do
-    if considered_for_limit?(actor.user) do
+    if considered_for_limit?(actor.user, operation) do
       rollback_counter(key(actor, operation), 1)
     end
 
@@ -100,15 +100,17 @@ defmodule Philomena.RateLimiter do
     :ok
   end
 
-  # Staff and rate-limit-bypassing users are never limited; everyone else,
-  # anonymous or signed in, is.
-  defp considered_for_limit?(nil), do: true
+  defp considered_for_limit?(_user, operation) when operation in [:image_create, :tag_update],
+    do: true
 
-  defp considered_for_limit?(%User{role: role}) when role in ~w(admin moderator assistant),
-    do: false
+  defp considered_for_limit?(nil, _operation), do: true
 
-  defp considered_for_limit?(%User{bypass_rate_limits: true}), do: false
-  defp considered_for_limit?(%User{}), do: true
+  defp considered_for_limit?(%User{role: role}, _operation)
+       when role in ~w(admin moderator assistant),
+       do: false
+
+  defp considered_for_limit?(%User{bypass_rate_limits: true}, _operation), do: false
+  defp considered_for_limit?(%User{}, _operation), do: true
 
   defp key(%Actor{} = actor, operation), do: "#{@key_prefix}#{operation}:#{scope(actor)}"
 

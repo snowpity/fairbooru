@@ -3,9 +3,11 @@ defmodule PhilomenaWeb.Api.Json.OembedView do
 
   alias PhilomenaWeb.ImageView
 
-  def render("show.json", %{image: image}) do
+  def render("show.json", %{image: image} = assigns) do
+    conn = Map.get(assigns, :conn)
+
     {thumbnail_url, {thumbnail_width, thumbnail_height}} =
-      ImageView.thumb_url_size(image, false, :large)
+      ImageView.thumb_url_size(image, false, :large, conn)
 
     %{
       type: "photo",
@@ -14,13 +16,13 @@ defmodule PhilomenaWeb.Api.Json.OembedView do
       author_name: artist_tags(image.tags),
       author_url: image_first_source(image),
       provider_name: "Derpibooru",
-      provider_url: PhilomenaWeb.Endpoint.url(),
+      provider_url: PhilomenaWeb.Endpoint.url() <> PhilomenaWeb.ArchivePaths.path(conn, "/"),
       # 2 hours
       cache_age: 7200,
       thumbnail_url: thumbnail_url,
       thumbnail_width: thumbnail_width,
       thumbnail_height: thumbnail_height,
-      url: ImageView.pretty_url(image, true, false),
+      url: ImageView.pretty_url(image, true, false, conn),
       width: image.image_width,
       height: image.image_height,
       derpibooru_id: image.id,

@@ -6,12 +6,21 @@ defmodule Philomena.TagChangesConcurrencyTest do
   import Philomena.TagChangesFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Repo
   alias Philomena.TagChanges
   alias Philomena.TagChanges.TagChange
   alias Philomena.Tags
 
   @base_tags "safe, base one, base two"
+
+  setup do
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
+    :ok
+  end
 
   defp image_tag_ids(image) do
     image
@@ -20,7 +29,7 @@ defmodule Philomena.TagChangesConcurrencyTest do
     |> Enum.map(& &1.id)
   end
 
-  test "reversion removes an alias whether migration wins or loses the image lock" do
+  test "a denied reversion cannot undo a concurrent alias migration" do
     user = confirmed_user_fixture()
     source = tag_fixture(name: unique_tag_name())
     target = tag_fixture(name: unique_tag_name())
@@ -40,17 +49,17 @@ defmodule Philomena.TagChangesConcurrencyTest do
         fn -> TagChanges.revert_for_worker([tag_change.id], attributes) end
       ])
 
-    assert Enum.any?(results, &(&1 == :ok))
-    assert Enum.any?(results, &match?({:ok, [_]}, &1))
+    assert Enum.count(results, &(&1 == :ok)) == 1
+    assert Enum.count(results, &(&1 == {:error, :unauthorized})) == 1
 
     ids = image_tag_ids(image)
     refute source.id in ids
-    refute target.id in ids
+    assert target.id in ids
     assert Repo.reload!(source).images_count == 0
-    assert Repo.reload!(target).images_count == 0
+    assert Repo.reload!(target).images_count == 1
   end
 
-  test "reversion does not duplicate a source tagging while it is migrating" do
+  test "a denied reversion leaves the migrated source tagging intact" do
     user = confirmed_user_fixture()
     source = tag_fixture(name: unique_tag_name())
     target = tag_fixture(name: unique_tag_name())
@@ -72,8 +81,8 @@ defmodule Philomena.TagChangesConcurrencyTest do
         fn -> TagChanges.revert_for_worker([removed_change.id], attributes) end
       ])
 
-    assert Enum.any?(results, &(&1 == :ok))
-    assert Enum.any?(results, &match?({:ok, [_]}, &1))
+    assert Enum.count(results, &(&1 == :ok)) == 1
+    assert Enum.count(results, &(&1 == {:error, :unauthorized})) == 1
 
     ids = image_tag_ids(image)
     refute source.id in ids
@@ -83,7 +92,7 @@ defmodule Philomena.TagChangesConcurrencyTest do
     assert Repo.aggregate(TagChange, :count) == initial_change_count
   end
 
-  test "reversion self-cancels edits that straddle an alias migration" do
+  test "a denied reversion does not change edits after alias migration" do
     user = confirmed_user_fixture()
     source = tag_fixture(name: unique_tag_name())
     target = tag_fixture(name: unique_tag_name())
@@ -99,7 +108,7 @@ defmodule Philomena.TagChangesConcurrencyTest do
     removed_change = create_tag_change!(image, target, user, false)
     initial_change_count = Repo.aggregate(TagChange, :count)
 
-    assert {:ok, [_first, _second]} =
+    assert {:error, :unauthorized} =
              TagChanges.revert_for_worker(
                [added_change.id, removed_change.id],
                tag_change_attributes(user)

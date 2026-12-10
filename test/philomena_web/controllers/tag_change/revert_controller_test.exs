@@ -5,6 +5,7 @@ defmodule PhilomenaWeb.TagChange.RevertControllerTest do
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Images
   alias Philomena.Repo
   alias Philomena.TagChanges.TagChange
@@ -15,6 +16,11 @@ defmodule PhilomenaWeb.TagChange.RevertControllerTest do
     # Valkey rate-limit counters are not rolled back by the SQL sandbox; reset
     # the tag-change limit so accumulated counts don't trip check_limits.
     reset_tag_change_limits()
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     :ok
   end
 
@@ -24,7 +30,7 @@ defmodule PhilomenaWeb.TagChange.RevertControllerTest do
     image = image_fixture()
 
     {:ok, _} =
-      Images.update_image_tags(actor(user), image.id, %{
+      Images.update_image_tags(workspace_actor(user), image.id, %{
         "old_tag_input" => "safe",
         "tag_input" => "safe, added test tag, other added tag"
       })
@@ -55,7 +61,7 @@ defmodule PhilomenaWeb.TagChange.RevertControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
-    test "a moderator reverts the listed tag changes", %{conn: conn} do
+    test "a local moderator cannot use the inherited bulk-revert route", %{conn: conn} do
       author = confirmed_user_fixture()
       {image, tc} = tag_change!(author)
 
@@ -65,34 +71,26 @@ defmodule PhilomenaWeb.TagChange.RevertControllerTest do
       conn = post(conn, ~p"/tag_changes/revert", %{"ids" => ["#{tc.id}"]})
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Successfully reverted 1 tag changes"
-
-      # Reverting the change removes the two tags it had added.
-      names = image_tag_names(image)
-      refute "added test tag" in names
-      refute "other added tag" in names
-      assert "safe" in names
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+      assert "added test tag" in image_tag_names(image)
+      assert "other added tag" in image_tag_names(image)
     end
 
-    test "an empty id list reverts nothing and reports zero", %{conn: conn} do
-      # NOTE: the controller reduces over the loaded tag changes, so an empty
-      # list is a clean success that reports "0 tag changes".
+    test "an empty id list does not bypass the Workspace grant", %{conn: conn} do
       conn = log_in_user(conn, moderator_user_fixture())
       conn = post(conn, ~p"/tag_changes/revert", %{"ids" => []})
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Successfully reverted 0 tag changes"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     end
 
-    test "a non-list ids param redirects with the failure flash", %{conn: conn} do
-      # NOTE: a scalar "ids" now takes the fallback create/2 clause and redirects
-      # to the referrer with the failure flash rather than raising.
+    test "a malformed ids value does not reveal the disabled operation", %{conn: conn} do
       conn = log_in_user(conn, moderator_user_fixture())
 
       conn = post(conn, ~p"/tag_changes/revert", %{"ids" => "42"})
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "Couldn't revert those tag changes!"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     end
   end
 end

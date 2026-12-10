@@ -4,7 +4,7 @@ This file provides guidance to coding assistants when working with code in this 
 
 For Fairbooru feature work, start with the [team workflow](docs/spec-kit.md) and
 [constitution](.specify/memory/constitution.md). The [architecture map](docs/architecture.md)
-separates inherited behavior from undecided Mare Fair policies.
+distinguishes upstream behavior from the [Fairbooru archive policy](docs/archive-access.md).
 
 ## Development Environment
 
@@ -16,7 +16,7 @@ philomena down          # stop the stack
 philomena test          # run the full Elixir test/lint suite in the app container
 ```
 
-The app serves at http://localhost:8080 (login: `admin@example.com` / `philomena123`). Vite dev server runs on port 5173.
+The app serves at http://localhost:8080; Vite runs on port 5173. The mounted archive uses managed Workspace sign-in, not seed passwords.
 
 Elixir commands (`mix ...`) must run inside the `app` container (or the devcontainer terminal) — config points at compose hostnames like `postgres` and `opensearch`, so they fail on the host.
 

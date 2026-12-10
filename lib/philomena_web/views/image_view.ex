@@ -18,7 +18,7 @@ defmodule PhilomenaWeb.ImageView do
   def render_intent(_conn, %{thumbnails_generated: false}, _size), do: :not_rendered
 
   def render_intent(conn, image, size) do
-    uris = thumb_urls(image, can?(conn, :show, image))
+    uris = thumb_urls(image, can?(conn, :show, image), conn)
     vid? = image.image_mime_type == "video/webm"
     gif? = image.image_mime_type == "image/gif"
     alt = title_text(image)
@@ -46,17 +46,17 @@ defmodule PhilomenaWeb.ImageView do
     end
   end
 
-  def thumb_urls(image, show_hidden) do
+  def thumb_urls(image, show_hidden, conn \\ nil) do
     Thumbnailer.thumbnail_versions()
     |> Map.new(fn {name, {width, height}} ->
       if image.image_width > width or image.image_height > height do
-        {name, thumb_url(image, show_hidden, name)}
+        {name, thumb_url(image, show_hidden, name, conn)}
       else
-        {name, thumb_url(image, show_hidden, :full)}
+        {name, thumb_url(image, show_hidden, :full, conn)}
       end
     end)
-    |> append_full_url(image, show_hidden)
-    |> append_gif_urls(image, show_hidden)
+    |> append_full_url(image, show_hidden, conn)
+    |> append_gif_urls(image, show_hidden, conn)
   end
 
   def select_version(image, version_name) do
@@ -71,17 +71,17 @@ defmodule PhilomenaWeb.ImageView do
     |> Map.get(version_name, :full)
   end
 
-  defp append_full_url(urls, %{hidden_from_users: false} = image, _show_hidden),
-    do: Map.put(urls, :full, pretty_url(image, true, false))
+  defp append_full_url(urls, %{hidden_from_users: false} = image, _show_hidden, conn),
+    do: Map.put(urls, :full, pretty_url(image, true, false, conn))
 
-  defp append_full_url(urls, %{hidden_from_users: true} = image, true),
-    do: Map.put(urls, :full, thumb_url(image, true, :full))
+  defp append_full_url(urls, %{hidden_from_users: true} = image, true, conn),
+    do: Map.put(urls, :full, thumb_url(image, true, :full, conn))
 
-  defp append_full_url(urls, _image, _show_hidden),
+  defp append_full_url(urls, _image, _show_hidden, _conn),
     do: urls
 
-  defp append_gif_urls(urls, %{image_mime_type: "image/gif"} = image, show_hidden) do
-    full_url = thumb_url(image, show_hidden, :full)
+  defp append_gif_urls(urls, %{image_mime_type: "image/gif"} = image, show_hidden, conn) do
+    full_url = thumb_url(image, show_hidden, :full, conn)
 
     Map.merge(
       urls,
@@ -92,19 +92,20 @@ defmodule PhilomenaWeb.ImageView do
     )
   end
 
-  defp append_gif_urls(urls, _image, _show_hidden), do: urls
+  defp append_gif_urls(urls, _image, _show_hidden, _conn), do: urls
 
   def thumb_url_size(
         %{image_aspect_ratio: ar, image_width: w, image_height: h} = image,
         show_hidden,
-        name
+        name,
+        conn \\ nil
       ) do
     {max_w, max_h} = Thumbnailer.thumbnail_versions()[name]
 
     if w > max_w or h > max_h do
-      {thumb_url(image, show_hidden, name), thumb_dimensions(ar, max_w, max_h)}
+      {thumb_url(image, show_hidden, name, conn), thumb_dimensions(ar, max_w, max_h)}
     else
-      {thumb_url(image, show_hidden, :full), {w, h}}
+      {thumb_url(image, show_hidden, :full, conn), {w, h}}
     end
   end
 
@@ -114,10 +115,9 @@ defmodule PhilomenaWeb.ImageView do
   defp thumb_dimensions(ar, _w, h),
     do: {floor(h * ar), h}
 
-  def thumb_url(image, show_hidden, name) do
+  def thumb_url(image, _show_hidden, name, conn \\ nil) do
     %{year: year, month: month, day: day} = image.created_at
-    deleted = image.hidden_from_users
-    root = image_url_root()
+    root = image_url_root(conn)
 
     format =
       image.image_format
@@ -125,19 +125,12 @@ defmodule PhilomenaWeb.ImageView do
       |> String.downcase()
       |> thumb_format(name, false)
 
-    id_fragment =
-      if deleted and show_hidden do
-        "#{image.id}-#{image.hidden_image_key}"
-      else
-        "#{image.id}"
-      end
-
-    "#{root}/#{year}/#{month}/#{day}/#{id_fragment}/#{name}.#{format}"
+    "#{root}/#{year}/#{month}/#{day}/#{image.id}/#{name}.#{format}"
   end
 
-  def pretty_url(image, short, download) do
+  def pretty_url(image, short, download, conn \\ nil) do
     %{year: year, month: month, day: day} = image.created_at
-    root = image_url_root()
+    root = image_url_root(conn)
 
     view = if download, do: "download", else: "view"
     filename = if short, do: image.id, else: verbose_file_name(image)
@@ -166,9 +159,7 @@ defmodule PhilomenaWeb.ImageView do
     "#{image.id}__#{file_name_slug_fragment}"
   end
 
-  def image_url_root do
-    Application.get_env(:philomena, :image_url_root)
-  end
+  def image_url_root(conn \\ nil), do: PhilomenaWeb.ArchivePaths.path(conn, "/img")
 
   def image_container_data(conn, image, size) do
     [
@@ -186,7 +177,7 @@ defmodule PhilomenaWeb.ImageView do
       source_url:
         if(Enum.count(image.sources) > 0, do: Enum.at(image.sources, 0).source, else: ""),
       source_urls: JSON.encode!(Enum.map(image.sources, & &1.source)),
-      uris: JSON.encode!(thumb_urls(image, can?(conn, :show, image))),
+      uris: JSON.encode!(thumb_urls(image, can?(conn, :show, image), conn)),
       width: image.image_width,
       height: image.image_height,
       aspect_ratio: image.image_aspect_ratio,

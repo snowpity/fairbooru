@@ -89,13 +89,13 @@ defmodule PhilomenaWeb.LayoutView do
 
   def stylesheet_path(conn, %{settings: %{theme: theme}})
       when theme in @themes,
-      do: static_path(conn, "/css/#{theme}.css")
+      do: PhilomenaWeb.ArchivePaths.path(conn, static_path(conn, "/css/#{theme}.css"))
 
-  def stylesheet_path(_conn, _user),
-    do: ~p"/css/dark-blue.css"
+  def stylesheet_path(conn, _user),
+    do: PhilomenaWeb.ArchivePaths.path(conn, static_path(conn, "/css/dark-blue.css"))
 
-  def light_stylesheet_path(_conn),
-    do: ~p"/css/light-blue.css"
+  def light_stylesheet_path(conn),
+    do: PhilomenaWeb.ArchivePaths.path(conn, static_path(conn, "/css/light-blue.css"))
 
   def theme_name(%{settings: %{theme: theme}}), do: theme
   def theme_name(_user), do: "dark-blue"

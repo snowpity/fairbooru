@@ -8,10 +8,18 @@ defmodule Philomena.SourceChangesTest do
   alias Philomena.SourceChanges.QueryForm
   alias Philomena.SourceChanges.SourceChangePage
   alias Philomena.Repo
+  alias Philomena.ImagesFixtures
   alias Scrivener.Page
 
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
+
   import Philomena.AttributionFixtures, only: [actor: 0, actor: 1]
-  import Philomena.ImagesFixtures
+
   import Philomena.SourceChangesFixtures
   import Philomena.UsersFixtures
 
@@ -160,26 +168,23 @@ defmodule Philomena.SourceChangesTest do
              ) == {:error, :not_found}
     end
 
-    test "a hidden image is forbidden to a regular user and visible to a moderator" do
+    test "a hidden image is unavailable to both regular users and moderators" do
       image = image_fixture(hidden_from_users: true)
-      change = source_change_fixture(image)
+      _change = source_change_fixture(image)
 
       assert SourceChanges.list_image_source_changes(
                actor(confirmed_user_fixture()),
                image.id,
                %{},
                @pagination
-             ) == {:error, :unauthorized}
+             ) == {:error, :not_found}
 
-      assert {:ok, %SourceChangePage{source_changes: page}, _} =
-               SourceChanges.list_image_source_changes(
-                 actor(moderator_user_fixture()),
-                 image.id,
-                 %{},
-                 @pagination
-               )
-
-      assert Enum.map(page.entries, & &1.id) == [change.id]
+      assert SourceChanges.list_image_source_changes(
+               actor(moderator_user_fixture()),
+               image.id,
+               %{},
+               @pagination
+             ) == {:error, :not_found}
     end
 
     test "a non-castable id is not found" do

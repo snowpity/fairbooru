@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Tag.DetailControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.FiltersFixtures
   import Philomena.TagsFixtures

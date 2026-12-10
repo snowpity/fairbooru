@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.NotificationControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.CommentsFixtures
   import Philomena.ForumsFixtures

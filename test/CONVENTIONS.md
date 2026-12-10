@@ -2,6 +2,8 @@
 
 Operational reference for writing the characterization tests.
 
+The original route inventory below describes the inherited `PhilomenaWeb.Router`, not the live `PhilomenaWeb.ArchiveRouter`. Password fixtures and local roles cannot authorize archive requests. For the mounted surface, use the [Workspace and asset acceptance matrix](../specs/001-workspace-asset-access/quickstart.md); synthetic Google identities, a request-scoped Janny stub and explicit SQL publication are necessary to test staff or public access.
+
 ## Ground rules
 
 - These are characterization tests: assert what the code does **today**, not

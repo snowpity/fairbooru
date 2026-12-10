@@ -8,7 +8,7 @@ defmodule PhilomenaWeb.Image.TagChange.SquashControllerTest do
       setup :"register_and_log_in_#{role}"
 
       test "squash authorization", %{conn: conn} do
-        image = image_fixture()
+        image = image_fixture(visibility: "public")
         conn = post(conn, ~p"/images/#{image}/tag_changes/squash")
 
         expected =

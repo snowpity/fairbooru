@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.ConfirmationControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   alias Philomena.Users
   alias Philomena.Repo

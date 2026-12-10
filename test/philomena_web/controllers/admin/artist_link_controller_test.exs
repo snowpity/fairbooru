@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Admin.ArtistLinkControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.ArtistLinksFixtures
   import Philomena.TagsFixtures

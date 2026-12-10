@@ -3,11 +3,19 @@ defmodule PhilomenaWeb.Image.RandomControllerTest do
 
   @moduletag :search
 
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
 
   alias PhilomenaQuery.Search
   alias PhilomenaQuery.SearchHelpers
   alias Philomena.Images.Image
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   setup do
     Search.clear_index!(Image)

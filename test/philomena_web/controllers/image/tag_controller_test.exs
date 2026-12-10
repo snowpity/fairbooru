@@ -9,7 +9,6 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
   import Philomena.TagsFixtures
 
   alias PhilomenaQuery.Search
-  alias Philomena.TagChanges.Limits
   alias Philomena.TagChanges.TagChange
   alias Philomena.Tags.Tag
   alias Philomena.Repo
@@ -35,18 +34,8 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
     image |> Repo.preload(:tags, force: true) |> Map.fetch!(:tags) |> Enum.map(& &1.name)
   end
 
-  # Fills the user's Valkey tag bucket to the 50-change limit so the next
-  # multi-tag update trips Images.update_image_tags' check_limits step and takes the
-  # controller's rate-limited error branch. Registers cleanup of the counters
-  # (they carry a 10-minute TTL and the SQL sandbox does not roll them back).
-  defp fill_tag_bucket!(user) do
-    ip = %Postgrex.INET{address: {127, 0, 0, 1}, netmask: 32}
-    :ok = Limits.record_action(user, ip, 50, 0)
-    on_exit(fn -> reset_tag_change_limits(user: user, ip: ip) end)
-  end
-
-  test "PATCH as a logged-in user updates the tags and renders the partial", %{conn: conn} do
-    %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
+  test "a local session cannot edit tags through the inherited route", %{conn: conn} do
+    %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
 
     conn =
@@ -57,20 +46,13 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    response = html_response(conn, 200)
-
-    assert response =~ "added test tag"
-    refute response =~ "Derpibooru"
-
-    assert Enum.sort(tag_names(image)) == ["added test tag", "other added tag", "safe"]
-
-    assert Repo.exists?(
-             from tc in TagChange,
-               where: tc.image_id == ^image.id and tc.user_id == ^user.id
-           )
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+    assert tag_names(image) == ["safe"]
+    refute Repo.exists?(from tc in TagChange, where: tc.image_id == ^image.id)
   end
 
-  test "PATCH can remove an implied tag listed in old_tag_input", %{conn: conn} do
+  test "a local session cannot remove an implied tag through the inherited route", %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
     implied_tag = tag_fixture(name: "implied tag")
     source_tag = tag_fixture(name: "source tag")
@@ -92,11 +74,12 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert html_response(conn, 200)
-    assert Enum.sort(tag_names(image)) == ["replacement tag", "safe", source_tag.name]
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+    assert Enum.sort(tag_names(image)) == ["implied tag", "safe", source_tag.name]
   end
 
-  test "PATCH adds the oc tag for an oc-namespaced tag", %{conn: conn} do
+  test "a local session cannot add an oc tag through the inherited route", %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
     oc_tag = tag_fixture(name: "oc")
     image = image_fixture()
@@ -109,11 +92,13 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert html_response(conn, 200)
-    assert Enum.sort(tag_names(image)) == ["oc", "oc:test character", "safe"]
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+    assert tag_names(image) == ["safe"]
+    refute Repo.exists?(from tag in Tag, where: tag.name == "oc:test character")
   end
 
-  test "PUT behaves like PATCH", %{conn: conn} do
+  test "PUT does not provide a local-login tag-edit bypass", %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
 
@@ -125,10 +110,12 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert html_response(conn, 200) =~ "added test tag"
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+    assert tag_names(image) == ["safe"]
   end
 
-  test "PATCH anonymously updates the tags", %{conn: conn} do
+  test "anonymous requests cannot edit tags", %{conn: conn} do
     image = image_fixture()
 
     conn =
@@ -141,15 +128,13 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert html_response(conn, 200) =~ "added test tag"
-
-    assert Repo.exists?(
-             from tc in TagChange,
-               where: tc.image_id == ^image.id and is_nil(tc.user_id)
-           )
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+    assert tag_names(image) == ["safe"]
+    refute Repo.exists?(from tc in TagChange, where: tc.image_id == ^image.id)
   end
 
-  test "PATCH without any tag change renders the partial", %{conn: conn} do
+  test "a no-op tag request still requires the Workspace edit grant", %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
 
@@ -158,12 +143,13 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         "image" => %{"old_tag_input" => "safe", "tag_input" => "safe"}
       })
 
-    assert html_response(conn, 200) =~ "safe"
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     assert tag_names(image) == ["safe"]
     refute Repo.exists?(from tc in TagChange, where: tc.image_id == ^image.id)
   end
 
-  test "PATCH reducing the image below 3 tags renders the partial without changing tags",
+  test "a local session cannot use validation errors to probe tag state",
        %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
@@ -173,7 +159,8 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         "image" => %{"old_tag_input" => "safe", "tag_input" => "safe, one more"}
       })
 
-    assert html_response(conn, 200)
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
     assert tag_names(image) == ["safe"]
     refute Repo.exists?(from tc in TagChange, where: tc.image_id == ^image.id)
   end
@@ -192,10 +179,9 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
     assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
   end
 
-  test "a rate-limited non-AJAX PATCH redirects to the referrer with a flash", %{conn: conn} do
-    %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
+  test "a local session is denied before rate-limit details are exposed", %{conn: conn} do
+    %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
-    fill_tag_bucket!(user)
 
     conn =
       conn
@@ -207,19 +193,16 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert redirected_to(conn) == ~p"/images/#{image}"
-
-    assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-             "Too many tags changed. Change fewer tags or try again later."
+    assert redirected_to(conn) == "/"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
 
     # check_limits rolls the whole transaction back, so no tags were changed.
     assert tag_names(image) == ["safe"]
   end
 
-  test "a rate-limited AJAX PATCH responds 300 with an empty body and the flash", %{conn: conn} do
-    %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
+  test "an AJAX local session is forbidden from editing tags", %{conn: conn} do
+    %{conn: conn} = register_and_log_in_user(%{conn: conn})
     image = image_fixture()
-    fill_tag_bucket!(user)
 
     conn =
       conn
@@ -231,10 +214,7 @@ defmodule PhilomenaWeb.Image.TagControllerTest do
         }
       })
 
-    assert response(conn, 300) == ""
-
-    assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-             "Too many tags changed. Change fewer tags or try again later."
+    assert response(conn, 403) == "You can't access that page."
 
     assert tag_names(image) == ["safe"]
   end

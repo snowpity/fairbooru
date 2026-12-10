@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Image.VoteControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
   use PhilomenaWeb.SingletonToggleTests
 
   import Ecto.Query

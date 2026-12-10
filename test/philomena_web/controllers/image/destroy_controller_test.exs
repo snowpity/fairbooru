@@ -1,8 +1,7 @@
 defmodule PhilomenaWeb.Image.DestroyControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
-  # This is the hard-delete (content destruction) tool, gated on the
-  # `:destroy` ability, which plain moderators lack.
+  # This inherited hard-delete route is not an archive action.
 
   import Philomena.ImagesFixtures
 
@@ -46,29 +45,26 @@ defmodule PhilomenaWeb.Image.DestroyControllerTest do
       assert Repo.reload!(image).image != nil
     end
 
-    test "as an Image-admin role_map moderator destroys the image contents", %{conn: conn} do
+    test "an Image-admin role cannot hard-delete image contents", %{conn: conn} do
       conn = log_in_role_moderator(conn, "Image")
       image = deleted_image()
 
       conn = post(conn, ~p"/images/#{image}/destroy")
 
-      assert redirected_to(conn) == ~p"/images/#{image}"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Image contents destroyed."
-
-      # NOTE: removed_image is a virtual field, so only the image column being
-      # nulled is observable after reload.
-      assert Repo.reload!(image).image == nil
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+      assert Repo.reload!(image).image == image.image
     end
 
-    test "as an admin destroys the image contents", %{conn: conn} do
+    test "an admin cannot hard-delete image contents", %{conn: conn} do
       %{conn: conn} = register_and_log_in_admin(%{conn: conn})
       image = deleted_image()
 
       conn = post(conn, ~p"/images/#{image}/destroy")
 
-      assert redirected_to(conn) == ~p"/images/#{image}"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) == "Image contents destroyed."
-      assert Repo.reload!(image).image == nil
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
+      assert Repo.reload!(image).image == image.image
     end
 
     test "on a non-deleted image redirects with an error flash", %{conn: conn} do
@@ -77,17 +73,13 @@ defmodule PhilomenaWeb.Image.DestroyControllerTest do
 
       conn = post(conn, ~p"/images/#{image}/destroy")
 
-      assert redirected_to(conn) == ~p"/images/#{image}"
-
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-               "Failed to destroy image."
+      assert redirected_to(conn) == "/"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) == "You can't access that page."
 
       assert Repo.reload!(image).image != nil
     end
 
-    # Missing image locators resolve to not-found before authorization.
-    # for which the role_map moderator has no matching rule.
-    test "for an unknown image_id redirects with the not-found flash", %{conn: conn} do
+    test "an unknown image id does not reveal the hard-delete operation", %{conn: conn} do
       conn = log_in_role_moderator(conn, "Image")
 
       conn = post(conn, ~p"/images/999999999/destroy")
@@ -95,12 +87,10 @@ defmodule PhilomenaWeb.Image.DestroyControllerTest do
       assert redirected_to(conn) == "/"
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-               "Couldn't find what you were looking for!"
+               "You can't access that page."
     end
 
-    # NOTE: a non-integer image_id short-circuits to NotFoundPlug via the central
-    # IntegerId guard before authorization runs.
-    test "for a non-integer image_id redirects with the not-found flash", %{conn: conn} do
+    test "a malformed image id does not reveal the hard-delete operation", %{conn: conn} do
       conn = log_in_role_moderator(conn, "Image")
 
       conn = post(conn, ~p"/images/not-a-number/destroy")
@@ -108,7 +98,7 @@ defmodule PhilomenaWeb.Image.DestroyControllerTest do
       assert redirected_to(conn) == "/"
 
       assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-               "Couldn't find what you were looking for!"
+               "You can't access that page."
     end
   end
 end

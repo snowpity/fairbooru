@@ -79,6 +79,8 @@ defmodule Philomena.Images.Image do
     field :thumbnails_generated, :boolean, default: false
     field :duplication_checked, :boolean, default: false
     field :hidden_from_users, :boolean, default: false
+    field :visibility, :string, default: "private"
+    field :archive_deleted_at, :utc_datetime
     field :tag_editing_allowed, :boolean, default: true
     field :description_editing_allowed, :boolean, default: true
     field :commenting_allowed, :boolean, default: true
@@ -126,7 +128,7 @@ defmodule Philomena.Images.Image do
 
   def creation_changeset(image, attrs, %Actor{} = actor) do
     image
-    |> cast(attrs, [:anonymous, :source_url, :description])
+    |> cast(attrs, [:source_url, :description])
     |> change(first_seen_at: DateTime.utc_now(:second))
     |> change(Actor.to_changes(actor))
     |> validate_length(:description, max: 50_000, count: :bytes)
@@ -181,7 +183,7 @@ defmodule Philomena.Images.Image do
     # This is to give a nicer validation failure error message within Ecto.
     # TODO: add a real database-level unique constraint
     if image_id do
-      add_error(changeset, :image, "has already been uploaded: it's image #{image_id}")
+      add_error(changeset, :image, "has already been uploaded")
     else
       changeset
     end
@@ -205,14 +207,6 @@ defmodule Philomena.Images.Image do
       true ->
         changeset
     end
-  end
-
-  def remove_image_changeset(image) do
-    image
-    |> change()
-    |> validate_hidden()
-    |> validate_not_destroyed()
-    |> change(destroyed_content: true, removed_image: image.image, image: nil)
   end
 
   def source_changeset(image, added_sources, removed_sources) do
@@ -398,6 +392,23 @@ defmodule Philomena.Images.Image do
     |> put_change(:first_seen_at, DateTime.utc_now(:second))
   end
 
+  def archive_changeset(image, action, %Actor{}) when action in [:publish, :unpublish] do
+    visibility = if action == :publish, do: "public", else: "private"
+    change(image, visibility: visibility)
+  end
+
+  def archive_changeset(image, :delete, %Actor{user: user}) do
+    change(image,
+      hidden_from_users: true,
+      archive_deleted_at: DateTime.utc_now(:second),
+      deleter_id: user.id
+    )
+  end
+
+  def archive_changeset(image, :restore, %Actor{}) do
+    change(image, hidden_from_users: false, archive_deleted_at: nil, deleter_id: nil)
+  end
+
   defp create_key do
     Base.encode16(:crypto.strong_rand_bytes(6), case: :lower)
   end
@@ -427,14 +438,6 @@ defmodule Philomena.Images.Image do
   defp validate_not_approved(changeset) do
     if get_field(changeset, :approved) do
       add_error(changeset, :approved, "must be false")
-    else
-      changeset
-    end
-  end
-
-  defp validate_not_destroyed(changeset) do
-    if get_field(changeset, :destroyed_content) do
-      add_error(changeset, :destroyed_content, "must be false")
     else
       changeset
     end

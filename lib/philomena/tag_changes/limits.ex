@@ -1,10 +1,7 @@
 defmodule Philomena.TagChanges.Limits do
   @moduledoc """
-  Tag change limits for anonymous and unverified users.
-
-  Verified users are exempt entirely, as are staff (admins, moderators,
-  assistants) and users with `bypass_rate_limits` set; see
-  `considered_for_limit?/1`.
+  Per-identity archive tag change limits. A local role or verification flag
+  cannot exempt a website editor.
   """
 
   alias Philomena.Users.User
@@ -26,7 +23,6 @@ defmodule Philomena.TagChanges.Limits do
           :ok | {:error, :rate_limited}
   def record_action(user, ip, tag_amount, rating_amount) do
     case increment_counter(
-           user,
            tag_count_key(user, ip),
            tag_amount,
            @tag_changes_per_ten_minutes
@@ -36,7 +32,6 @@ defmodule Philomena.TagChanges.Limits do
 
       {:ok, nil} ->
         case increment_counter(
-               user,
                rating_count_key(user, ip),
                rating_amount,
                @rating_changes_per_ten_minutes
@@ -57,31 +52,23 @@ defmodule Philomena.TagChanges.Limits do
   @spec rollback_action(User.t() | nil, Postgrex.INET.t(), non_neg_integer(), non_neg_integer()) ::
           :ok
   def rollback_action(user, ip, tag_amount, rating_amount) do
-    if considered_for_limit?(user) do
-      decrement_counter(tag_count_key(user, ip), tag_amount)
-      decrement_counter(rating_count_key(user, ip), rating_amount)
-    else
-      :ok
-    end
+    decrement_counter(tag_count_key(user, ip), tag_amount)
+    decrement_counter(rating_count_key(user, ip), rating_amount)
 
     :ok
   end
 
-  defp increment_counter(_user, _key, 0, _limit), do: {:ok, nil}
+  defp increment_counter(_key, 0, _limit), do: {:ok, nil}
 
-  defp increment_counter(user, key, amount, limit) do
-    if considered_for_limit?(user) do
-      count = Redix.command!(:redix, ["INCRBY", key, amount])
+  defp increment_counter(key, amount, limit) do
+    count = Redix.command!(:redix, ["INCRBY", key, amount])
 
-      if count <= limit do
-        Redix.command!(:redix, ["EXPIRE", key, @ten_minutes_in_seconds])
-        {:ok, nil}
-      else
-        decrement_counter(key, amount)
-        {:error, :rate_limited}
-      end
-    else
+    if count <= limit do
+      Redix.command!(:redix, ["EXPIRE", key, @ten_minutes_in_seconds])
       {:ok, nil}
+    else
+      decrement_counter(key, amount)
+      {:error, :rate_limited}
     end
   end
 
@@ -91,13 +78,6 @@ defmodule Philomena.TagChanges.Limits do
     Redix.command!(:redix, ["DECRBY", key, amount])
     :ok
   end
-
-  # Staff and rate-limit-bypassing users are never limited; anonymous and
-  # unverified users are.
-  defp considered_for_limit?(nil), do: true
-  defp considered_for_limit?(%{role: role}) when role in ~W(admin moderator assistant), do: false
-  defp considered_for_limit?(%{bypass_rate_limits: true}), do: false
-  defp considered_for_limit?(user), do: not user.verified
 
   defp tag_count_key(user, ip) do
     "rltcn:#{scope(user, ip)}"

@@ -12,10 +12,15 @@ defmodule Philomena.Images.TagDifferTest do
   import Philomena.TagsFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Images
 
   setup do
-    %{actor: actor(confirmed_user_fixture())}
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
+    %{actor: workspace_actor(confirmed_user_fixture())}
   end
 
   defp tag_names(image) do

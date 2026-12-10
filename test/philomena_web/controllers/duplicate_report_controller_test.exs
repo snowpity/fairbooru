@@ -172,8 +172,8 @@ defmodule PhilomenaWeb.DuplicateReportControllerTest do
 
   describe "POST /duplicate_reports" do
     test "an anonymous visitor can create a report", %{conn: conn} do
-      source = image_fixture()
-      target = image_fixture()
+      source = image_fixture(visibility: "public")
+      target = image_fixture(visibility: "public")
 
       conn =
         post(conn, ~p"/duplicate_reports", %{
@@ -195,8 +195,8 @@ defmodule PhilomenaWeb.DuplicateReportControllerTest do
     test "a logged-in user is recorded as the reporter", %{conn: conn} do
       user = confirmed_user_fixture()
       conn = log_in_user(conn, user)
-      source = image_fixture()
-      target = image_fixture()
+      source = image_fixture(visibility: "public")
+      target = image_fixture(visibility: "public")
 
       conn =
         post(conn, ~p"/duplicate_reports", %{
@@ -231,7 +231,7 @@ defmodule PhilomenaWeb.DuplicateReportControllerTest do
     end
 
     test "reporting an image as a duplicate of itself fails validation", %{conn: conn} do
-      source = image_fixture()
+      source = image_fixture(visibility: "public")
 
       conn =
         post(conn, ~p"/duplicate_reports", %{
@@ -266,7 +266,7 @@ defmodule PhilomenaWeb.DuplicateReportControllerTest do
 
     test "an unknown target image id redirects with the not-found flash",
          %{conn: conn} do
-      source = image_fixture()
+      source = image_fixture(visibility: "public")
 
       conn =
         post(conn, ~p"/duplicate_reports", %{
@@ -291,13 +291,13 @@ defmodule PhilomenaWeb.DuplicateReportControllerTest do
     end
 
     test "without a fingerprint redirects to / with the authorization flash", %{conn: conn} do
-      source = image_fixture()
+      source = image_fixture(visibility: "public")
 
       conn =
         post(without_fingerprint(conn), ~p"/duplicate_reports", %{
           "duplicate_report" => %{
             "image_id" => source.id,
-            "duplicate_of_image_id" => image_fixture().id
+            "duplicate_of_image_id" => image_fixture(visibility: "public").id
           }
         })
 

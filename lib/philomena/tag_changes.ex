@@ -5,7 +5,6 @@ defmodule Philomena.TagChanges do
 
   import Ecto.Query, warn: false
   import Philomena.Query.Unnest
-  import Philomena.Authorization, only: [authorize: 3]
 
   alias Philomena.Attribution.Actor
   alias Philomena.Images
@@ -21,7 +20,6 @@ defmodule Philomena.TagChanges do
   alias Philomena.TagChanges.Query
   alias Philomena.TagChanges.QueryBuilder
   alias Philomena.TagChanges.QueryForm
-  alias Philomena.TagChanges.RevertForm
   alias Philomena.TagChanges.SearchIndex
   alias Philomena.TagChanges.TagChangeTag
   alias Philomena.TagChanges.TagChange
@@ -39,6 +37,12 @@ defmodule Philomena.TagChanges do
     image: [:user, :sources, tags: :aliases],
     tag_change_tags: [:tag]
   ]
+
+  # Ordinary archive tag editing is not the inherited bulk-reversion power.
+  defp authorize(_actor, :revert, TagChange), do: {:error, :unauthorized}
+
+  defp authorize(actor, action, resource),
+    do: Philomena.Authorization.authorize(actor, action, resource)
 
   defp tag_change_tag_rows(_tag_change, nil, _added), do: []
 
@@ -106,43 +110,6 @@ defmodule Philomena.TagChanges do
 
   defp added_removed_queries(_target) do
     {"added_tag_count.gt:0", "removed_tag_count.gt:0"}
-  end
-
-  defp revert_tag_change_ids(ids, attributes) do
-    tag_change_query =
-      from tag_change in TagChange,
-        inner_join: image in assoc(tag_change, :image),
-        where: tag_change.id in ^ids and image.hidden_from_users == false,
-        order_by: [desc: tag_change.created_at, desc: tag_change.id],
-        preload: [tag_change_tags: [:tag, :tag_change]]
-
-    tag_changes = Repo.all(tag_change_query)
-
-    with {:ok, _result} <-
-           tag_changes
-           |> Enum.flat_map(& &1.tag_change_tags)
-           |> revert_tag_change_tags(attributes) do
-      {:ok, tag_changes}
-    end
-  end
-
-  defp revert_tag_change_tags(tag_change_tags, attributes) do
-    tag_change_tags
-    |> Enum.group_by(& &1.tag_change.image_id)
-    |> Enum.map(fn {image_id, instances} ->
-      changed_tags =
-        instances
-        |> Enum.sort_by(&{DateTime.to_unix(&1.tag_change.created_at), &1.tag_change_id})
-        |> Enum.map(fn %{tag_id: tag_id, added: added} ->
-          %{tag_id: tag_id, added: added}
-        end)
-
-      %{
-        image_id: image_id,
-        tag_changes: changed_tags
-      }
-    end)
-    |> Images.batch_revert(attributes)
   end
 
   defp put_enqueue_full_revert(%Multi{} = multi, actor, target) do
@@ -477,70 +444,13 @@ defmodule Philomena.TagChanges do
     end)
   end
 
-  @doc """
-  Reverts the valid tag-change IDs in `ids` on behalf of `actor`.
+  @doc "Legacy bulk history reversion is disabled because no website grant permits it."
+  @spec create_tag_change_revert(Actor.t(), map()) :: {:error, :unauthorized}
+  def create_tag_change_revert(%Actor{}, _params), do: {:error, :unauthorized}
 
-  Malformed ID lists return `{:error, changeset}`. Missing IDs and changes on
-  hidden images are skipped, making stale or repeated batch submissions safe.
-  The selected edits are inverted as one net edit per affected image, so a
-  successful reversion creates at most one new tag-change row per image. The
-  successful moderation log records the number of loaded changes reverted.
-
-  ## Examples
-
-      iex> create_tag_change_revert(moderator, %{"ids" => ["12", "13"]})
-      {:ok, [%TagChange{}, %TagChange{}]}
-
-  """
-  @spec create_tag_change_revert(Actor.t(), map()) ::
-          {:ok, [TagChange.t()]} | {:error, :unauthorized | Ecto.Changeset.t()}
-  def create_tag_change_revert(%Actor{} = actor, params) do
-    with :ok <- authorize(actor, :revert, TagChange),
-         {:ok, revert_form} <-
-           %RevertForm{}
-           |> RevertForm.changeset(params)
-           |> Ecto.Changeset.apply_action(:create),
-         {:ok, tag_changes} <-
-           revert_tag_change_ids(revert_form.ids, %{
-             ip: actor.ip,
-             fingerprint: actor.fingerprint,
-             user_id: actor.user.id
-           }) do
-      ModerationLogs.create_moderation_log(
-        actor,
-        "TagChange.Revert:create",
-        Paths.profile_path(actor.user),
-        "Reverted #{length(tag_changes)} tag changes"
-      )
-
-      {:ok, tag_changes}
-    end
-  end
-
-  @doc """
-  Reverts a validated worker batch without request authorization or logging.
-
-  The worker owns batching by image ID. All selected edits for an image are
-  inverted as one net edit; self-canceling edits produce no new tag-change row.
-  Missing IDs and hidden-image changes are skipped; database failures are
-  returned to the worker.
-
-  ## Examples
-
-      iex> revert_for_worker([12, 13], attributes)
-      {:ok, [%TagChange{}, %TagChange{}]}
-
-  """
-  @spec revert_for_worker([IntegerId.integer_id()], map()) ::
-          {:ok, [TagChange.t()]} | {:error, Ecto.Changeset.t()}
-  def revert_for_worker(ids, attributes) do
-    with {:ok, revert_form} <-
-           %RevertForm{}
-           |> RevertForm.changeset(%{ids: ids})
-           |> Ecto.Changeset.apply_action(:create) do
-      revert_tag_change_ids(revert_form.ids, attributes)
-    end
-  end
+  @doc "Legacy worker batches are disabled; no website grant authorizes bulk history reversion."
+  @spec revert_for_worker([IntegerId.integer_id()], map()) :: {:error, :unauthorized}
+  def revert_for_worker(_ids, _attributes), do: {:error, :unauthorized}
 
   @doc """
   Deletes the tag change named by `id` and its moderation audit atomically.
@@ -675,37 +585,9 @@ defmodule Philomena.TagChanges do
     })
   end
 
-  @doc """
-  Worker service that reverts every tag change selected by `queryable`, batching
-  only on image IDs so one image's history cannot straddle a batch boundary.
-
-  ## Examples
-
-      iex> revert_all_for_worker(query, %{batch_size: 100})
-      :ok
-
-  """
-  @spec revert_all_for_worker(Ecto.Queryable.t(), map()) :: :ok | {:error, term()}
-  def revert_all_for_worker(queryable, attributes) do
-    batch_size = attributes[:batch_size] || 100
-    attributes = Map.delete(attributes, :batch_size)
-
-    queryable
-    |> Batch.query_batches(batch_size: batch_size, id_field: :image_id)
-    |> Enum.reduce_while(:ok, fn queryable, :ok ->
-      queryable
-      |> select([tag_change], tag_change.id)
-      |> Repo.all()
-      |> revert_for_worker(attributes)
-      |> case do
-        {:ok, _tag_changes} ->
-          {:cont, :ok}
-
-        {:error, reason} ->
-          {:halt, {:error, reason}}
-      end
-    end)
-  end
+  @doc "Rejects legacy queued reversions; their serialized attribution is not a website grant."
+  @spec revert_all_for_worker(Ecto.Queryable.t(), map()) :: {:error, :unauthorized}
+  def revert_all_for_worker(_queryable, _attributes), do: {:error, :unauthorized}
 
   @doc """
   Replaces attribution data on a user's tag change history in batches and

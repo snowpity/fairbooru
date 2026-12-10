@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Admin.User.ApiKeyControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   # Postgres-only.
 

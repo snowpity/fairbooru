@@ -1,6 +1,7 @@
 defmodule Philomena.ImagesConcurrencyTest do
   use Philomena.ConcurrentDataCase
 
+  alias Philomena.Archive.Grants
   alias Philomena.Images
   alias Philomena.Images.Image
   alias Philomena.ImageFaves.ImageFave
@@ -16,6 +17,32 @@ defmodule Philomena.ImagesConcurrencyTest do
   import Philomena.ImagesFixtures
   import Philomena.TagsFixtures
   import Philomena.UsersFixtures
+
+  defp allow_edit_tags do
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+  end
+
+  test "competing archive deletions decrement tag counts exactly once" do
+    filter = Philomena.FiltersFixtures.system_filter_fixture()
+    user = confirmed_user_fixture() |> change(current_filter_id: filter.id) |> Repo.update!()
+    {:ok, user} = Philomena.Users.bind_workspace_subject(user.id, "synthetic-#{user.id}")
+    actor = %{actor(user) | workspace_subject: user.google_subject}
+    image = image_fixture(tags: "safe")
+    [tag] = image.tags
+    tag |> change(images_count: 1) |> Repo.update!()
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["delete_asset", "view_private"]})
+    end)
+
+    delete = fn -> Images.delete_image(actor, image.id) end
+    results = concurrently_with_req_test([delete, delete], [Grants])
+    assert Enum.sort(results) == [{:error, :not_found}, {:ok, image.id}]
+    assert Repo.reload!(tag).images_count == 0
+    assert Repo.reload!(image).hidden_from_users
+  end
 
   for interaction <- [:hide, :fave, :upvote, :downvote] do
     @interaction interaction
@@ -236,12 +263,13 @@ defmodule Philomena.ImagesConcurrencyTest do
 
   test "concurrent tag additions merge against the locked image and update counts" do
     image = image_fixture(tags: "safe, initial one, initial two")
-    actors = for _ <- 1..2, do: actor(admin_user_fixture())
+    actors = for _ <- 1..2, do: workspace_actor(admin_user_fixture())
+    allow_edit_tags()
     added_names = [unique_tag_name(), unique_tag_name()]
     old_input = "safe, initial one, initial two"
 
     results =
-      concurrently(
+      concurrently_with_req_test(
         Enum.zip(actors, added_names)
         |> Enum.map(fn {actor, tag_name} ->
           fn ->
@@ -254,10 +282,11 @@ defmodule Philomena.ImagesConcurrencyTest do
               }
             )
           end
-        end)
+        end),
+        [Grants]
       )
 
-    assert Enum.all?(results, &match?({:ok, %{}}, &1))
+    assert Enum.all?(results, &match?({:ok, _}, &1)), inspect(results)
     assert tag_names(image) == Enum.sort(["safe", "initial one", "initial two" | added_names])
 
     added_tags = Repo.all(from(tag in Tag, where: tag.name in ^added_names))
@@ -280,7 +309,8 @@ defmodule Philomena.ImagesConcurrencyTest do
     |> change(images_count: 1)
     |> Repo.update!()
 
-    actors = for _ <- 1..2, do: actor(admin_user_fixture())
+    actors = for _ <- 1..2, do: workspace_actor(admin_user_fixture())
+    allow_edit_tags()
 
     add = fn ->
       Images.update_image_tags(
@@ -298,9 +328,9 @@ defmodule Philomena.ImagesConcurrencyTest do
       )
     end
 
-    results = concurrently([add, remove])
+    results = concurrently_with_req_test([add, remove], [Grants])
 
-    assert Enum.all?(results, &match?({:ok, %{}}, &1))
+    assert Enum.all?(results, &match?({:ok, _}, &1)), inspect(results)
     assert tag_names(image) == ["keep", "other", "safe", added_name]
 
     assert Repo.get_by!(Tag, name: removed_name).images_count == 0
@@ -317,12 +347,13 @@ defmodule Philomena.ImagesConcurrencyTest do
 
     images = for _ <- 1..3, do: image_fixture(tags: "safe, initial one, initial two")
 
-    actor = actor(user)
+    actor = workspace_actor(user)
+    allow_edit_tags()
     tag_names = for _ <- 1..3, do: unique_tag_name()
     old_input = "safe, initial one, initial two"
 
     results =
-      concurrently(
+      concurrently_with_req_test(
         for {image, tag_name} <- Enum.zip(images, tag_names) do
           fn ->
             Images.update_image_tags(
@@ -334,16 +365,18 @@ defmodule Philomena.ImagesConcurrencyTest do
               }
             )
           end
-        end
+        end,
+        [Grants]
       )
 
-    assert Enum.count(results, &match?({:ok, %{}}, &1)) == 2
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 2, inspect(results)
     assert Enum.count(results, &(&1 == {:error, :rate_limited})) == 1
   end
 
   test "concurrent tag additions resolve an alias and its implications once" do
     image = image_fixture(tags: "safe, initial one, initial two")
-    actors = for _ <- 1..2, do: actor(admin_user_fixture())
+    actors = for _ <- 1..2, do: workspace_actor(admin_user_fixture())
+    allow_edit_tags()
     alias_tag = tag_fixture(name: unique_tag_name())
     canonical_tag = tag_fixture(name: unique_tag_name())
     implied_tag = tag_fixture(name: unique_tag_name())
@@ -363,7 +396,7 @@ defmodule Philomena.ImagesConcurrencyTest do
     old_input = "safe, initial one, initial two"
 
     results =
-      concurrently(
+      concurrently_with_req_test(
         for actor <- actors do
           fn ->
             Images.update_image_tags(
@@ -375,10 +408,11 @@ defmodule Philomena.ImagesConcurrencyTest do
               }
             )
           end
-        end
+        end,
+        [Grants]
       )
 
-    assert Enum.count(results, &match?({:ok, %{}}, &1)) == 2
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 2, inspect(results)
 
     assert tag_names(image) ==
              Enum.sort([

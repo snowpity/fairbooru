@@ -32,6 +32,10 @@ defmodule Philomena.DataCase do
       Ecto.Adapters.SQL.Sandbox.mode(Philomena.Repo, {:shared, self()})
     end
 
+    %Philomena.Filters.Filter{name: "Default", system: true}
+    |> Philomena.Filters.Filter.changeset(nil)
+    |> Philomena.Repo.insert!()
+
     :ok
   end
 

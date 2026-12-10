@@ -1,5 +1,10 @@
 import Config
 
+config :philomena, Philomena.Archive.Grants,
+  origin: "https://janny.invalid",
+  credential: "synthetic-test-credential",
+  http_options: [plug: {Req.Test, Philomena.Archive.Grants}]
+
 # Configure your database
 config :philomena, Philomena.Repo,
   hostname: "postgres",
@@ -51,11 +56,26 @@ config :philomena, Philomena.Mailer, adapter: Swoosh.Adapters.Test
 config :ex_aws, http_client: Philomena.ExAwsHttpClientStub
 
 config :philomena, :req_options, plug: {Req.Test, PhilomenaProxy.Http}
+config :philomena, :archive_media_req_options, plug: {Req.Test, PhilomenaMedia.ArchiveObject}
+
+config :philomena, Philomena.Workspace,
+  client_id: "synthetic-client",
+  client_secret: "synthetic-secret",
+  redirect_uri: "https://marefairdev.org/fairbooru/auth/google/callback",
+  hosted_domains: ["workspace.example.test"],
+  http_options: [plug: {Req.Test, Philomena.Workspace}]
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
 config :philomena, PhilomenaWeb.Endpoint,
   http: [port: 4002],
+  server: false
+
+config :philomena, PhilomenaWeb.LegacyTestEndpoint,
+  url: [host: "localhost"],
+  secret_key_base: String.duplicate("test-legacy-endpoint-key", 3),
+  render_errors: [view: PhilomenaWeb.ErrorView, accepts: ~w(html json)],
+  pubsub_server: Philomena.PubSub,
   server: false
 
 # Print only warnings and errors during test

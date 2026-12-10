@@ -77,6 +77,13 @@ defmodule Philomena.Tags do
     |> lock("FOR NO KEY UPDATE")
   end
 
+  # Workspace grants to edit asset taggings do not authorize global taxonomy
+  # changes. Preserve inherited role checks only for trusted internal callers;
+  # the application endpoint never mounts these staff routes.
+  defp load_tag_for_action(%Actor{workspace_subject: subject}, action, _slug, _preloads)
+       when is_binary(subject) and action != :show,
+       do: {:error, :unauthorized}
+
   defp load_tag_for_action(actor, action, slug, preloads) when is_binary(slug) do
     Tag
     |> where(slug: ^slug)
@@ -350,6 +357,14 @@ defmodule Philomena.Tags do
       |> Enum.flat_map(fn {_set, names, _options} -> names end)
       |> Enum.uniq()
 
+    if Enum.any?(tag_names, &Tag.reserved_name?/1) do
+      Multi.error(multi, :canonical_tags, :reserved_visibility_label)
+    else
+      canonicalize_names(multi, name_sets, tag_names)
+    end
+  end
+
+  defp canonicalize_names(multi, name_sets, tag_names) do
     insertable_tag_names =
       name_sets
       |> Enum.filter(fn {_set, _names, options} -> Keyword.get(options, :allow_insert_new?) end)
@@ -380,7 +395,9 @@ defmodule Philomena.Tags do
            |> Enum.uniq_by(& &1.id)}
         end)
 
-      {:ok, buckets}
+      if Enum.any?(buckets, fn {_set, tags} -> Enum.any?(tags, &Tag.reserved_name?(&1.name)) end),
+        do: {:error, :reserved_visibility_label},
+        else: {:ok, buckets}
     end)
     |> Multi.lock_all(:locked_tags, fn %{unlocked_tags: tags, canonical_tags: buckets} ->
       tag_ids =

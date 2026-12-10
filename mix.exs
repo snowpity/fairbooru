@@ -57,6 +57,7 @@ defmodule Philomena.MixProject do
       {:phoenix_pubsub_redis, "~> 3.0"},
       {:ecto_network, "~> 1.6"},
       {:bcrypt_elixir, "~> 3.3"},
+      {:assent, "~> 0.4.0"},
       {:nimble_totp, "~> 1.0"},
       {:nimble_parsec, "~> 1.4"},
       {:scrivener_ecto,

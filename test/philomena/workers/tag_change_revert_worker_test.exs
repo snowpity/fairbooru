@@ -8,6 +8,7 @@ defmodule Philomena.TagChangeRevertWorkerTest do
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Images
   alias Philomena.TagChangeRevertWorker
   alias Philomena.TagChanges.TagChange
@@ -18,23 +19,28 @@ defmodule Philomena.TagChangeRevertWorkerTest do
 
   setup do
     reset_tag_change_limits()
-    user = confirmed_user_fixture()
+    user = workspace_actor(confirmed_user_fixture()).user
     reset_tag_change_limits(attribution(user))
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     {:ok, user: user}
   end
 
   defp change_tags!(image, user, old_input, new_input) do
-    # These tests arrange history rather than exercise the write rate limits.
-    arrangement_actor = actor(%{user | bypass_rate_limits: true})
+    reset_tag_change_limits(attribution(user))
+    arrangement_actor = workspace_actor(user)
 
-    assert {:ok, result} =
+    assert {:ok, id} =
              Images.update_image_tags(
                arrangement_actor,
                image.id,
                %{"old_tag_input" => old_input, "tag_input" => new_input}
              )
 
-    assert result.image.id == image.id
+    assert id == image.id
   end
 
   defp full_revert!(user, batch_size) do
@@ -49,6 +55,10 @@ defmodule Philomena.TagChangeRevertWorkerTest do
     })
   end
 
+  defp assert_revert_denied!(user, batch_size) do
+    assert full_revert!(user, batch_size) == {:error, :unauthorized}
+  end
+
   defp image_tag_names(image) do
     image
     |> Repo.preload(:tags, force: true)
@@ -60,7 +70,7 @@ defmodule Philomena.TagChangeRevertWorkerTest do
     Repo.aggregate(from(tag_change in TagChange, where: tag_change.image_id == ^image.id), :count)
   end
 
-  test "a full revert removes tags the user added", %{user: user} do
+  test "a full revert cannot remove tags the user added", %{user: user} do
     image_a = image_fixture(tags: @base_tags)
     image_b = image_fixture(tags: @base_tags)
     change_tags!(image_a, user, @base_tags, "#{@base_tags}, vandal tag")
@@ -69,47 +79,48 @@ defmodule Philomena.TagChangeRevertWorkerTest do
     assert tag_change_count(image_a) == 1
     assert tag_change_count(image_b) == 1
 
-    # batch_size 1 forces the two images into separate batches.
-    full_revert!(user, 1)
+    assert_revert_denied!(user, 1)
 
-    refute "vandal tag" in image_tag_names(image_a)
-    refute "vandal tag" in image_tag_names(image_b)
-    assert tag_change_count(image_a) == 2
-    assert tag_change_count(image_b) == 2
+    assert "vandal tag" in image_tag_names(image_a)
+    assert "vandal tag" in image_tag_names(image_b)
+    assert tag_change_count(image_a) == 1
+    assert tag_change_count(image_b) == 1
   end
 
-  test "a full revert restores tags the user removed", %{user: user} do
+  test "a full revert cannot restore tags the user removed", %{user: user} do
     image = image_fixture(tags: "#{@base_tags}, original tag")
     change_tags!(image, user, "#{@base_tags}, original tag", @base_tags)
 
-    full_revert!(user, 1)
+    assert_revert_denied!(user, 1)
 
-    assert "original tag" in image_tag_names(image)
+    refute "original tag" in image_tag_names(image)
+    assert tag_change_count(image) == 1
   end
 
-  test "a self-canceled add/remove pair reverts to a noop", %{user: user} do
+  test "a self-canceled add/remove pair remains unchanged when reversion is denied",
+       %{user: user} do
     image = image_fixture(tags: @base_tags)
     change_tags!(image, user, @base_tags, "#{@base_tags}, vandal tag")
     change_tags!(image, user, "#{@base_tags}, vandal tag", @base_tags)
 
-    full_revert!(user, 100)
+    assert_revert_denied!(user, 100)
 
     refute "vandal tag" in image_tag_names(image)
+    assert tag_change_count(image) == 2
   end
 
-  test "a self-canceled pair stays a noop when the revert is batched", %{user: user} do
+  test "a self-canceled pair is not changed by a denied batched reversion", %{user: user} do
     image = image_fixture(tags: @base_tags)
     change_tags!(image, user, @base_tags, "#{@base_tags}, vandal tag")
     change_tags!(image, user, "#{@base_tags}, vandal tag", @base_tags)
 
-    # batch_size 1 would split the two tag changes if batching ran over tag
-    # change ids; batching over image ids must keep them together.
-    full_revert!(user, 1)
+    assert_revert_denied!(user, 1)
 
     refute "vandal tag" in image_tag_names(image)
+    assert tag_change_count(image) == 2
   end
 
-  test "an image with more tag changes than the batch size is fully reverted", %{user: user} do
+  test "denied reversion does not mutate images with more changes than a batch", %{user: user} do
     image_a = image_fixture(tags: @base_tags)
     image_b = image_fixture(tags: @base_tags)
     change_tags!(image_a, user, @base_tags, "#{@base_tags}, vandal tag")
@@ -129,28 +140,26 @@ defmodule Philomena.TagChangeRevertWorkerTest do
       "#{@base_tags}, vandal two"
     )
 
-    # image_b carries three tag changes, exceeding the batch size of 2; the
-    # emitted batch queries select by image_id value, so all three must land
-    # in one mass_revert call anyway.
-    full_revert!(user, 2)
+    assert_revert_denied!(user, 2)
 
-    refute "vandal tag" in image_tag_names(image_a)
+    assert "vandal tag" in image_tag_names(image_a)
 
     names_b = image_tag_names(image_b)
-    refute "vandal one" in names_b
-    refute "vandal two" in names_b
+    assert "vandal one" not in names_b
+    assert "vandal two" in names_b
     assert "safe" in names_b
-    assert tag_change_count(image_a) == 2
-    assert tag_change_count(image_b) == 4
+    assert tag_change_count(image_a) == 1
+    assert tag_change_count(image_b) == 3
   end
 
-  test "a self-canceled remove/add pair does not strip the tag", %{user: user} do
+  test "a self-canceled remove/add pair is unchanged by denied reversion", %{user: user} do
     image = image_fixture(tags: "#{@base_tags}, original tag")
     change_tags!(image, user, "#{@base_tags}, original tag", @base_tags)
     change_tags!(image, user, @base_tags, "#{@base_tags}, original tag")
 
-    full_revert!(user, 1)
+    assert_revert_denied!(user, 1)
 
     assert "original tag" in image_tag_names(image)
+    assert tag_change_count(image) == 2
   end
 end

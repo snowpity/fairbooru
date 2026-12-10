@@ -10,6 +10,7 @@ defmodule Philomena.ReportsFixtures do
   alias Philomena.Comments.Comment
   alias Philomena.Commissions.Commission
   alias Philomena.Conversations.Conversation
+  alias Philomena.Images.Image
   alias Philomena.Posts.Post
   alias Philomena.Repo
   alias Philomena.Users.User
@@ -20,7 +21,8 @@ defmodule Philomena.ReportsFixtures do
   reported by `user` (anonymous attribution when `nil`).
 
   Reports require a non-internal rule; when `"rule_id"` is not given, a
-  fresh `Philomena.RulesFixtures.rule_fixture/1` is created for it.
+  fresh `Philomena.RulesFixtures.rule_fixture/1` is created for it. Image
+  targets are made public because report submission requires a visible asset.
   """
   def report_fixture(user \\ nil, attrs \\ %{}, target) do
     attrs =
@@ -36,7 +38,18 @@ defmodule Philomena.ReportsFixtures do
     report
   end
 
-  defp target_locator(image_id: id), do: {:image, id}
+  defp target_locator(image_id: id) do
+    image = Repo.get!(Image, id)
+
+    if image.visibility != "public" do
+      image
+      |> Ecto.Changeset.change(visibility: "public")
+      |> Repo.update!()
+    end
+
+    {:image, id}
+  end
+
   defp target_locator(gallery_id: id), do: {:gallery, id}
 
   defp target_locator(reported_user_id: id) do

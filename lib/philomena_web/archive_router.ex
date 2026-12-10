@@ -1,0 +1,141 @@
+defmodule PhilomenaWeb.ArchiveRouter do
+  @moduledoc """
+  Externally mounted archive routes. Do not forward unmatched requests to the
+  inherited router: its metadata, socket events and staff tools assumed a public booru.
+  """
+  use PhilomenaWeb, :router
+  import PhilomenaWeb.Fingerprint
+  import PhilomenaWeb.UserAuth
+
+  pipeline :browser do
+    plug :fetch_session
+    plug :fetch_flash
+    plug :protect_from_forgery
+    plug :put_secure_browser_headers
+    plug :private_headers
+    plug :fetch_fingerprint
+    plug :fetch_current_user, :workspace
+    plug PhilomenaWeb.EnsureUserEnabledPlug
+  end
+
+  pipeline :member_state do
+    plug PhilomenaWeb.TotpPlug
+    plug PhilomenaWeb.TorPlug
+  end
+
+  pipeline :api do
+    plug :private_headers
+    plug :fetch_fingerprint
+    plug PhilomenaWeb.ApiTokenPlug
+    plug PhilomenaWeb.EnsureUserEnabledPlug
+    plug PhilomenaWeb.TorPlug
+  end
+
+  pipeline :attributed do
+    plug PhilomenaWeb.UserAttributionPlug
+    plug PhilomenaWeb.CurrentFilterPlug
+  end
+
+  pipeline :api_filter do
+    plug PhilomenaWeb.FilterIdPlug
+  end
+
+  pipeline :viewer do
+    plug PhilomenaWeb.ImageFilterPlug
+    plug :archive_actor
+  end
+
+  pipeline :media_state do
+    plug :check_media_state
+  end
+
+  scope "/", PhilomenaWeb do
+    pipe_through :browser
+    get "/sessions/new", ArchiveController, :login
+    post "/auth/google", WorkspaceController, :request
+    get "/auth/google/callback", WorkspaceController, :callback
+    delete "/sessions", SessionController, :delete
+  end
+
+  scope "/", PhilomenaWeb do
+    pipe_through [:browser, :require_authenticated_user]
+    get "/sessions/totp/new", Session.TotpController, :new
+    post "/sessions/totp", Session.TotpController, :create
+  end
+
+  scope "/", PhilomenaWeb do
+    pipe_through [:browser, :media_state, :attributed, :viewer]
+    get "/img/*path", ArchiveMediaController, :show
+  end
+
+  scope "/", PhilomenaWeb do
+    pipe_through [:browser, :member_state]
+    get "/themes", ThemeController, :index
+    get "/rules", ArchiveRuleController, :index
+    get "/rules/:id", ArchiveRuleController, :show
+  end
+
+  scope "/", PhilomenaWeb do
+    pipe_through [:browser, :member_state, :attributed, :viewer]
+    get "/account/binding", WorkspaceController, :reference
+    get "/", ArchiveController, :index
+    get "/images", ArchiveController, :index
+    get "/search", ArchiveController, :index
+    get "/images/random", ArchiveController, :random
+    get "/images/featured", ArchiveController, :featured
+    get "/images/new", ArchiveController, :new
+    post "/images", ArchiveController, :create
+    get "/images/:id", ArchiveController, :show
+    put "/images/:id/tags", ArchiveController, :edit_tags
+    patch "/images/:id/tags", ArchiveController, :edit_tags
+    get "/archive/actions", ArchiveController, :tools
+    post "/archive/actions", ArchiveController, :transition
+    get "/galleries", ArchiveController, :galleries
+    get "/galleries/:id", ArchiveController, :gallery
+    get "/tags", ArchiveController, :tags
+    get "/tags/:slug", ArchiveController, :tags
+    get "/:id", ArchiveController, :show
+  end
+
+  scope "/api/v1", PhilomenaWeb do
+    pipe_through [:api, :attributed, :api_filter, :viewer]
+    get "/json/images/featured", ArchiveApiController, :featured
+    get "/json/images/:id", ArchiveApiController, :show
+    get "/json/search/images", ArchiveApiController, :index
+    get "/json/search", ArchiveApiController, :index
+    get "/json/search/tags", ArchiveApiController, :tags
+    get "/json/tags/:slug", ArchiveApiController, :tag
+    get "/json/search/galleries", ArchiveApiController, :galleries
+    get "/json/oembed", ArchiveApiController, :oembed
+    get "/rss/watched", ArchiveApiController, :watched
+  end
+
+  match :*, "/*path", PhilomenaWeb.ArchiveController, :unavailable
+
+  defp private_headers(conn, _opts) do
+    conn
+    |> put_resp_header("cache-control", "private, no-store")
+    |> put_resp_header("referrer-policy", "no-referrer")
+    |> put_resp_header("cross-origin-resource-policy", "same-origin")
+  end
+
+  defp archive_actor(conn, _opts) do
+    actor = conn.assigns.actor
+    subject = if conn.assigns[:workspace_authenticated?] == true, do: actor.user.google_subject
+
+    assign(conn, :actor, %{
+      actor
+      | workspace_subject: subject,
+        image_filter: conn.assigns.image_filter
+    })
+  end
+
+  defp check_media_state(conn, _opts) do
+    if (conn.assigns.current_user && !conn.assigns.workspace_authenticated?) ||
+         (is_nil(conn.assigns.current_user) && PhilomenaWeb.TorPlug.onion?(conn.host)) do
+      conn |> send_resp(404, "") |> halt()
+    else
+      conn
+    end
+  end
+end

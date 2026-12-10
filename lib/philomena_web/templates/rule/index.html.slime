@@ -6,12 +6,12 @@ h1 Site Rules
     ' The rules were last updated
     strong = pretty_time @last_updated_at
 
-= if can?(@conn, :create, Philomena.Rules.Rule) do
+= if !assigns[:public_only] and can?(@conn, :create, Philomena.Rules.Rule) do
   .block
-    = link to: ~p"/rules/new", class: "button button--state-primary" do
+    = link to: PhilomenaWeb.ArchivePaths.path(@conn, ~p"/rules/new"), class: "button button--state-primary" do
       span.small-text
         i.fa.fa-plus>
         ' Create New Rule
 
 = for rule <- @rules do
-  = render PhilomenaWeb.RuleView, "_rule.html", conn: @conn, rule: rule, show_timestamp: false
+  = render PhilomenaWeb.RuleView, "_rule.html", conn: @conn, rule: rule, show_timestamp: false, public_only: assigns[:public_only]

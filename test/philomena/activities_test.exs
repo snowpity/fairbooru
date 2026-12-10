@@ -94,7 +94,7 @@ defmodule Philomena.ActivitiesTest do
     end
 
     test "returns a FrontPage struct with every key populated" do
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       comment = comment_fixture(image, confirmed_user_fixture())
       topic = topic_fixture(forum_fixture())
 
@@ -145,7 +145,7 @@ defmodule Philomena.ActivitiesTest do
     end
 
     test "the recent listing preloads each image's tags" do
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       SearchHelpers.reindex_all!(Image)
 
       assert {:ok, front} = Activities.show_activity(actor(), scope(), filter(), false)
@@ -155,7 +155,7 @@ defmodule Philomena.ActivitiesTest do
     end
 
     test "the featured image is set when an image feature exists" do
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       {:ok, _feature} = Images.create_image_feature(actor(moderator_user_fixture()), image.id)
 
       SearchHelpers.reindex_all!(Image)
@@ -192,7 +192,7 @@ defmodule Philomena.ActivitiesTest do
 
     test "image strips carry the actor's interactions" do
       user = confirmed_user_fixture()
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       {:ok, _image} = Images.create_image_fave(actor(user), image.id)
       SearchHelpers.reindex_all!(Image)
 
@@ -204,9 +204,9 @@ defmodule Philomena.ActivitiesTest do
              end)
     end
 
-    test "a personal hide controls the featured image unless hidden results are requested" do
+    test "a personal hide keeps the featured image unavailable even when hidden is requested" do
       user = confirmed_user_fixture()
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       {:ok, _feature} = Images.create_image_feature(actor(moderator_user_fixture()), image.id)
       {:ok, _image} = Images.create_image_user_hide(actor(user), image.id)
 
@@ -220,7 +220,7 @@ defmodule Philomena.ActivitiesTest do
       assert {:ok, visible_front} =
                Activities.show_activity(actor(user), include_hidden_scope, filter(), false)
 
-      assert visible_front.featured_image.id == image.id
+      assert visible_front.featured_image == nil
     end
   end
 

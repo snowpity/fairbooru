@@ -18,7 +18,9 @@ defmodule Philomena.TagChangesTest do
   @moduletag :search
 
   import Philomena.AttributionFixtures
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
   import Philomena.TagsFixtures
   import Philomena.TagChangesFixtures
@@ -26,6 +28,7 @@ defmodule Philomena.TagChangesTest do
   import Ecto.Query
 
   alias Philomena.Images
+  alias Philomena.Archive.Grants
   alias Philomena.ModerationLogs.ModerationLog
   alias Philomena.ModerationLogs.Paths
   alias Philomena.Repo
@@ -40,8 +43,20 @@ defmodule Philomena.TagChangesTest do
 
   @pagination %{page_number: 1, page_size: 25}
 
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
+
   setup do
     Search.clear_index!(TagChange)
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     # Valkey rate-limit counters are not rolled back by the SQL sandbox; reset
     # the tag-change limit so accumulated counts don't trip check_limits.
     reset_tag_change_limits()
@@ -52,18 +67,10 @@ defmodule Philomena.TagChangesTest do
   # image plus the single TagChange row that recorded the two adds.
   defp tag_change!(user) do
     image = image_fixture()
+    reset_tag_change_limits(attribution(user))
+    arrangement_actor = workspace_actor(user)
 
-    # These tests arrange history rather than exercise the write rate limits.
-    arrangement_actor =
-      case user do
-        nil ->
-          actor(nil, ip: random_ip())
-
-        user ->
-          actor(%{user | bypass_rate_limits: true})
-      end
-
-    {:ok, result} =
+    {:ok, id} =
       Images.update_image_tags(
         arrangement_actor,
         image.id,
@@ -73,7 +80,7 @@ defmodule Philomena.TagChangesTest do
         }
       )
 
-    assert result.image.id == image.id
+    assert id == image.id
     {image, Repo.one!(from tc in TagChange, where: tc.image_id == ^image.id)}
   end
 
@@ -95,8 +102,10 @@ defmodule Philomena.TagChangesTest do
   # Applies a tag edit through the real tag-input path, creating any new tag
   # names, and returns the TagChange row it recorded.
   defp update_tags!(image, user, old_tag_input, tag_input) do
+    reset_tag_change_limits(attribution(user))
+
     {:ok, _result} =
-      Images.update_image_tags(actor(%{user | bypass_rate_limits: true}), image.id, %{
+      Images.update_image_tags(workspace_actor(user), image.id, %{
         "old_tag_input" => old_tag_input,
         "tag_input" => tag_input
       })
@@ -208,7 +217,7 @@ defmodule Philomena.TagChangesTest do
       image = image_fixture()
 
       {:ok, _result} =
-        Images.update_image_tags(actor(nil, ip: random_ip()), image.id, %{
+        Images.update_image_tags(workspace_actor(confirmed_user_fixture()), image.id, %{
           "old_tag_input" => "safe",
           "tag_input" => "safe, former added test tag, other former tag"
         })
@@ -273,7 +282,7 @@ defmodule Philomena.TagChangesTest do
                {:error, :not_found}
     end
 
-    test "hidden image changes ignore image visibility in global listings but not image listings" do
+    test "image-scoped listings conceal hidden images from regular users and moderators" do
       {image, tag_change} = tag_change!(confirmed_user_fixture())
 
       image
@@ -288,7 +297,7 @@ defmodule Philomena.TagChangesTest do
       assert Enum.map(global_page.entries, & &1.id) == [tag_change.id]
 
       assert TagChanges.list_image_tag_changes(actor(), image.id, %{}, @pagination) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
 
       moderator = actor(moderator_user_fixture())
 
@@ -297,10 +306,8 @@ defmodule Philomena.TagChangesTest do
 
       assert Enum.map(global_page.entries, & &1.id) == [tag_change.id]
 
-      assert {:ok, %TagChangePage{tag_changes: image_page}, _} =
-               TagChanges.list_image_tag_changes(moderator, image.id, %{}, @pagination)
-
-      assert Enum.map(image_page.entries, & &1.id) == [tag_change.id]
+      assert TagChanges.list_image_tag_changes(moderator, image.id, %{}, @pagination) ==
+               {:error, :not_found}
     end
 
     test "IP and fingerprint locators validate before their sensitive gate" do
@@ -629,7 +636,9 @@ defmodule Philomena.TagChangesTest do
 
     test "a moderator deletes an anonymous change without crashing" do
       moderator = moderator_user_fixture()
-      {image, tag_change} = tag_change!(nil)
+      image = image_fixture(tags: "safe, base one, base two")
+      tag = tag_fixture()
+      tag_change = create_tag_change!(image, tag, nil, true)
 
       assert {:ok, %TagChange{}} =
                TagChanges.delete_tag_change(actor(moderator), tag_change.id)
@@ -658,194 +667,65 @@ defmodule Philomena.TagChangesTest do
   end
 
   describe "create_tag_change_revert/2" do
-    test "denies an anonymous actor" do
-      assert TagChanges.create_tag_change_revert(actor(), ["1"]) == {:error, :unauthorized}
-    end
-
-    test "denies a regular user before looking at the ids" do
-      # Authorization comes first, as it did when it was a plug: a bad ids
-      # shape from an unprivileged user is still unauthorized.
-      user_actor = actor(confirmed_user_fixture())
-
-      assert TagChanges.create_tag_change_revert(user_actor, ["1"]) == {:error, :unauthorized}
-      assert TagChanges.create_tag_change_revert(user_actor, "42") == {:error, :unauthorized}
-    end
-
-    test "a moderator reverts the listed changes and a moderation log is written" do
-      moderator = moderator_user_fixture()
-      {image, tc} = tag_change!(confirmed_user_fixture())
-
-      assert "added test tag" in image_tag_names(image)
-
-      assert {:ok, [%TagChange{}]} =
-               TagChanges.create_tag_change_revert(actor(moderator), %{"ids" => ["#{tc.id}"]})
-
-      # Reverting the change removes the two tags it had added.
-      names = image_tag_names(image)
-      refute "added test tag" in names
-      refute "other added tag" in names
-      assert "safe" in names
-
-      log = only_moderation_log!()
-      assert log.user_id == moderator.id
-      assert log.type == "TagChange.Revert:create"
-      # Slug encoding (e.g. `@` → `%40`) is pinned in the Paths tests.
-      assert log.subject_path == Paths.profile_path(moderator)
-      assert log.body == "Reverted 1 tag changes"
-    end
-
-    test "an empty list is a successful reversion of zero changes" do
-      assert {:ok, []} =
-               TagChanges.create_tag_change_revert(actor(moderator_user_fixture()), %{ids: []})
-
-      assert only_moderation_log!().body == "Reverted 0 tag changes"
-    end
-
-    test "reverting an already-reverted change is safe" do
-      moderator = actor(moderator_user_fixture())
+    test "bulk history reversion is unavailable regardless of roles or locator shape" do
       {image, tag_change} = tag_change!(confirmed_user_fixture())
+      initial_names = image_tag_names(image)
 
-      assert {:ok, [%TagChange{}]} =
-               TagChanges.create_tag_change_revert(moderator, %{ids: [tag_change.id]})
+      actors = [
+        actor(),
+        actor(confirmed_user_fixture()),
+        actor(moderator_user_fixture()),
+        actor(admin_user_fixture()),
+        workspace_actor(admin_user_fixture())
+      ]
 
-      assert {:ok, [%TagChange{}]} =
-               TagChanges.create_tag_change_revert(moderator, %{ids: [tag_change.id]})
+      requests = [
+        %{"ids" => ["#{tag_change.id}"]},
+        %{ids: []},
+        %{"ids" => ["not-an-id"]},
+        "42"
+      ]
 
-      names = image_tag_names(image)
-      refute "added test tag" in names
-      refute "other added tag" in names
-      assert "safe" in names
-    end
+      for actor <- actors, request <- requests do
+        assert TagChanges.create_tag_change_revert(actor, request) == {:error, :unauthorized}
+      end
 
-    test "a non-list ids value from a moderator is invalid" do
-      assert {:error, %Ecto.Changeset{} = changeset} =
-               TagChanges.create_tag_change_revert(actor(moderator_user_fixture()), %{
-                 "ids" => "42"
-               })
-
-      assert changeset.errors[:ids]
-
+      assert image_tag_names(image) == initial_names
       assert Repo.aggregate(ModerationLog, :count) == 0
-    end
-
-    test "a list containing a malformed id is invalid before reversion" do
-      assert {:error, %Ecto.Changeset{} = changeset} =
-               TagChanges.create_tag_change_revert(actor(moderator_user_fixture()), %{
-                 "ids" => ["not-an-id"]
-               })
-
-      assert changeset.errors[:ids]
-
-      assert Repo.aggregate(ModerationLog, :count) == 0
-    end
-
-    test "reversion does not duplicate a source tagging" do
-      user = admin_user_fixture()
-      source = tag_fixture(name: unique_tag_name())
-      target = tag_fixture(name: unique_tag_name())
-      image = image_fixture(tags: "safe, base one, base two, #{source.name}")
-      removed_change = create_tag_change!(image, source, user, false)
-      _later_add = create_tag_change!(image, source, user, true)
-
-      source
-      |> Ecto.Changeset.change(aliased_tag_id: target.id, images_count: 1)
-      |> Repo.update!()
-
-      initial_change_count = Repo.aggregate(TagChange, :count)
-
-      assert {:ok, [_]} =
-               TagChanges.create_tag_change_revert(actor(user), %{ids: [removed_change.id]})
-
-      assert Repo.aggregate(TagChange, :count) == initial_change_count
     end
   end
 
   describe "full_revert_*_tag_changes/2" do
-    test "denies an anonymous actor" do
-      assert TagChanges.create_user_tag_change_revert(actor(), "user") == {:error, :unauthorized}
+    test "full history reverts are unavailable regardless of roles or target shape" do
+      user = confirmed_user_fixture()
 
-      assert TagChanges.create_ip_tag_change_revert(actor(), "203.0.113.1") ==
-               {:error, :unauthorized}
+      actors = [
+        actor(),
+        actor(confirmed_user_fixture()),
+        actor(moderator_user_fixture()),
+        actor(admin_user_fixture()),
+        workspace_actor(admin_user_fixture())
+      ]
 
-      assert TagChanges.create_fingerprint_tag_change_revert(actor(), "c1774") ==
-               {:error, :unauthorized}
-    end
+      for actor <- actors do
+        assert TagChanges.create_user_tag_change_revert(actor, user.slug) ==
+                 {:error, :unauthorized}
 
-    test "denies a regular user before looking at the target" do
-      user_actor = actor(confirmed_user_fixture())
+        assert TagChanges.create_ip_tag_change_revert(actor, "203.0.113.1") ==
+                 {:error, :unauthorized}
 
-      assert TagChanges.create_user_tag_change_revert(user_actor, "user") ==
-               {:error, :unauthorized}
+        assert TagChanges.create_fingerprint_tag_change_revert(actor, "d015c342859dde3") ==
+                 {:error, :unauthorized}
 
-      assert TagChanges.create_ip_tag_change_revert(user_actor, "203.0.113.1") ==
-               {:error, :unauthorized}
+        assert TagChanges.create_user_tag_change_revert(actor, "missing") ==
+                 {:error, :unauthorized}
 
-      assert TagChanges.create_fingerprint_tag_change_revert(user_actor, "c1774") ==
-               {:error, :unauthorized}
-    end
+        assert TagChanges.create_ip_tag_change_revert(actor, "not-an-ip") ==
+                 {:error, :unauthorized}
 
-    test "a moderator enqueues a reversion for a user and the log names them" do
-      moderator = moderator_user_fixture()
-      target = confirmed_user_fixture()
-
-      assert {:ok, result} =
-               TagChanges.create_user_tag_change_revert(actor(moderator), target.slug)
-
-      assert result.id == target.id
-
-      log = only_moderation_log!()
-      assert log.user_id == moderator.id
-      assert log.type == "TagChange.FullRevert:create"
-      assert log.subject_path == Paths.profile_path(target)
-      assert log.body == "Reverted all tag changes for user #{target.name}"
-    end
-
-    test "a missing user profile is not found" do
-      assert TagChanges.create_user_tag_change_revert(
-               actor(moderator_user_fixture()),
-               "missing"
-             ) == {:error, :not_found}
-    end
-
-    test "a moderator enqueues a reversion for an ip" do
-      assert {:ok, "203.0.113.9"} =
-               TagChanges.create_ip_tag_change_revert(
-                 actor(moderator_user_fixture()),
-                 "203.0.113.9"
-               )
-
-      log = only_moderation_log!()
-      assert log.type == "TagChange.FullRevert:create"
-      assert log.subject_path == "/ip_profiles/203.0.113.9"
-      assert log.body == "Reverted all tag changes for ip 203.0.113.9"
-    end
-
-    test "a moderator enqueues a reversion for a fingerprint" do
-      assert {:ok, "c1774"} =
-               TagChanges.create_fingerprint_tag_change_revert(
-                 actor(moderator_user_fixture()),
-                 "c1774"
-               )
-
-      log = only_moderation_log!()
-      assert log.subject_path == "/fingerprint_profiles/c1774"
-      assert log.body == "Reverted all tag changes for fingerprint c1774"
-    end
-
-    test "invalid targets are not found" do
-      assert TagChanges.create_user_tag_change_revert(
-               actor(moderator_user_fixture()),
-               "not-a-user"
-             ) ==
-               {:error, :not_found}
-
-      assert TagChanges.create_ip_tag_change_revert(actor(moderator_user_fixture()), "not-an-ip") ==
-               {:error, :not_found}
-
-      assert TagChanges.create_fingerprint_tag_change_revert(
-               actor(moderator_user_fixture()),
-               "invalid"
-             ) == {:error, :not_found}
+        assert TagChanges.create_fingerprint_tag_change_revert(actor, "invalid") ==
+                 {:error, :unauthorized}
+      end
 
       assert Repo.aggregate(ModerationLog, :count) == 0
     end

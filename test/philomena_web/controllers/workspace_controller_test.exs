@@ -1,0 +1,378 @@
+defmodule PhilomenaWeb.WorkspaceControllerTest do
+  use PhilomenaWeb.ConnCase, async: true
+
+  import Ecto.Query
+  import Philomena.UsersFixtures
+
+  alias Philomena.{Repo, Users, Workspace}
+  alias Philomena.Users.{User, UserToken}
+  alias PhilomenaWeb.{UserAuth, WorkspaceController}
+
+  @endpoint PhilomenaWeb.Endpoint
+  @issuer "https://accounts.google.com"
+  @subject "synthetic-google-subject"
+  @domain "workspace.example.test"
+  @email "synthetic-member@alias.example.test"
+
+  setup_all do
+    %{key: :public_key.generate_key({:rsa, 2048, 65_537})}
+  end
+
+  test "mounted archive routes enforce CSRF, authenticate the actor and revoke copied sessions",
+       ctx do
+    stub_provider(ctx.key, nil, nil)
+
+    Req.Test.stub(Philomena.Archive.Grants, fn _ ->
+      flunk("sign-in and self-service binding must never contact Janny")
+    end)
+
+    assert html_response(get(ctx.conn, "/sessions/new"), 200) =~ "/auth/google"
+
+    assert_error_sent 403, fn ->
+      ctx.conn |> put_private(:plug_skip_csrf_protection, false) |> post("/auth/google")
+    end
+
+    assert response(get(ctx.conn, "/auth/google"), 404) == ""
+    assert response(post(ctx.conn, "/sessions", %{"user" => %{}}), 404) == ""
+    started = post(ctx.conn, "/auth/google")
+    session = get_session(started)
+    stub_callback(ctx.key, session, %{})
+
+    signed_in =
+      get(started, "/auth/google/callback", %{
+        "state" => session["workspace_flow"].state,
+        "code" => "synthetic-code"
+      })
+
+    assert redirected_to(signed_in) == "/"
+    reference = get(signed_in, "/account/binding", %{"subject" => "other"})
+    assert json_response(reference, 200) == %{"issuer" => @issuer, "subject" => @subject}
+    assert reference.assigns.actor.workspace_subject == @subject
+    assert reference.assigns.actor.user.id == reference.assigns.current_user.id
+    assert redirected_to(delete(reference, "/sessions")) == "/"
+    assert response(get(signed_in, "/account/binding"), 401) == ""
+  end
+
+  test "post-sign-in redirect remains under the configured prefix" do
+    user =
+      confirmed_user_fixture()
+      |> Ecto.Changeset.change(google_subject: @subject)
+      |> Repo.update!()
+
+    identity = %Workspace.Identity{
+      subject: @subject,
+      email: @email,
+      domain: @domain,
+      expires_at: System.system_time(:second) + 600
+    }
+
+    conn =
+      plain_browser(:get, %{})
+      |> Map.replace!(:script_name, ["fairbooru"])
+      |> UserAuth.log_in_workspace_user(user, identity)
+
+    assert redirected_to(conn) == "/fairbooru/"
+  end
+
+  test "an unrostered member gets the same local ID and only their own binding reference", ctx do
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    signed_in = action(:callback, :get, params, session)
+    assert redirected_to(signed_in) == "/"
+    refute get_session(signed_in, :user_token)
+    refute get_session(signed_in, :workspace_flow)
+
+    conn = browser(:get, get_session(signed_in))
+    user = conn.assigns.current_user
+    assert conn.assigns.workspace_authenticated?
+    assert user.google_subject == @subject and user.role == "user"
+    assert user.confirmed_at
+    assert user.email == @email
+
+    reference =
+      action(
+        :reference,
+        :get,
+        %{"subject" => "someone-else", "id" => "42"},
+        get_session(signed_in)
+      )
+
+    assert json_response(reference, 200) == %{"issuer" => @issuer, "subject" => @subject}
+    assert ["private, no-store"] == get_resp_header(reference, "cache-control")
+    assert response(action(:reference, :get, %{}, %{}), 401) == ""
+
+    # Even replaying the old encrypted cookie alongside a valid provider response fails.
+    assert response(action(:callback, :get, params, session), 403)
+    assert Repo.aggregate(from(t in UserToken, where: t.context == "workspace"), :count) == 1
+
+    {new_session, new_params} = start_flow(ctx.key)
+    stub_callback(ctx.key, new_session, %{"email" => "renamed@alias.example.test"})
+    again = action(:callback, :get, new_params, new_session)
+    assert browser(:get, get_session(again)).assigns.current_user.id == user.id
+
+    UserAuth.log_out_user(conn)
+    refute browser(:get, get_session(signed_in)).assigns.current_user
+  end
+
+  test "request requires POST and creates independent state, nonce and S256 challenges", ctx do
+    assert response(action(:request, :get, %{}, %{}), 405) == ""
+    {first, _params} = start_flow(ctx.key)
+    {second, _params} = start_flow(ctx.key)
+    assert first["workspace_flow"].state != second["workspace_flow"].state
+    assert first["workspace_flow"].nonce != second["workspace_flow"].nonce
+    assert first["workspace_flow"].code_verifier != second["workspace_flow"].code_verifier
+  end
+
+  test "missing, mismatched and expired challenges cannot exchange a code", ctx do
+    {session, params} = start_flow(ctx.key)
+    assert response(action(:callback, :get, params, %{}), 403)
+    assert response(action(:callback, :get, %{params | "state" => "other"}, session), 403)
+    assert response(action(:callback, :get, params, session), 403)
+
+    {session, params} = start_flow(ctx.key)
+    Repo.update_all(Workspace.LoginState, set: [expires_at: System.system_time(:second) - 1])
+    assert response(action(:callback, :get, params, session), 403)
+    refute Repo.get_by(User, google_subject: @subject)
+  end
+
+  test "untrusted tokens and unmanaged identities cannot create a user or session", ctx do
+    now = System.system_time(:second)
+
+    for {changes, sign?} <- [
+          {%{}, false},
+          {%{"iss" => "https://issuer.example.test"}, true},
+          {%{"aud" => "another-client"}, true},
+          {%{"azp" => "another-client"}, true},
+          {%{"exp" => now - 1}, true},
+          {%{"exp" => "not a timestamp"}, true},
+          {%{"iat" => now - 600}, true},
+          {%{"nonce" => "another-nonce"}, true},
+          {%{"nonce" => nil}, true},
+          {%{"email_verified" => false}, true},
+          {%{"email" => "allowed@#{@domain}", "hd" => nil}, true},
+          {%{"email" => "allowed@#{@domain}", "hd" => "sub.#{@domain}"}, true},
+          {%{"hd" => "#{@domain}.elsewhere.test"}, true}
+        ] do
+      {session, params} = start_flow(ctx.key)
+      stub_callback(ctx.key, session, changes, sign?)
+      conn = action(:callback, :get, params, session)
+      assert response(conn, 403)
+      refute get_session(conn, :workspace_session)
+      refute get_session(conn, :workspace_flow)
+    end
+
+    refute Repo.get_by(User, google_subject: @subject)
+  end
+
+  test "only an explicit operator binding can claim a legacy administrator", ctx do
+    legacy = admin_user_fixture(%{email: @email})
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    assert response(action(:callback, :get, params, session), 403)
+    refute Repo.reload!(legacy).google_subject
+
+    assert {:ok, _} = Users.bind_workspace_subject(legacy.id, @subject)
+    assert {:error, %Ecto.Changeset{}} = Users.bind_workspace_subject(legacy.id, "someone-else")
+    other = confirmed_user_fixture()
+    assert {:error, %Ecto.Changeset{}} = Users.bind_workspace_subject(other.id, @subject)
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{"email" => "new-alias@example.test"})
+    conn = action(:callback, :get, params, session)
+    assert browser(:get, get_session(conn)).assigns.current_user.id == legacy.id
+  end
+
+  test "local account state is checked before issuing a session and on subsequent requests",
+       ctx do
+    for field <- [:deleted_at, :locked_at, :confirmed_at] do
+      user = confirmed_user_fixture()
+      sub = "synthetic-#{field}"
+      assert {:ok, _} = Users.bind_workspace_subject(user.id, sub)
+      {session, params} = start_flow(ctx.key)
+      stub_callback(ctx.key, session, %{"sub" => sub})
+      conn = action(:callback, :get, params, session)
+      assert browser(:get, get_session(conn)).assigns.current_user.id == user.id
+
+      disabled = if field == :confirmed_at, do: nil, else: DateTime.utc_now(:second)
+      user |> Ecto.Changeset.change([{field, disabled}]) |> Repo.update!()
+      refute browser(:get, get_session(conn)).assigns.current_user
+      {session, params} = start_flow(ctx.key)
+      stub_callback(ctx.key, session, %{"sub" => sub})
+      assert response(action(:callback, :get, params, session), 403)
+    end
+  end
+
+  test "neither activity nor legacy credentials extend expired Workspace membership", ctx do
+    user = confirmed_user_fixture()
+    old = UserAuth.log_in_user(plain_browser(:post, %{}), user, %{"remember_me" => "true"})
+    cookie = old.resp_cookies["user_remember_me"].value
+
+    conn =
+      plain_browser(:get, get_session(old))
+      |> put_req_cookie("user_remember_me", cookie)
+      |> UserAuth.fetch_current_user(:workspace)
+
+    refute conn.assigns.current_user
+    refute conn.assigns.workspace_authenticated?
+    assert UserAuth.log_in_user(conn, user).status == 403
+
+    remembered_only =
+      plain_browser(:get, %{})
+      |> put_req_cookie("user_remember_me", cookie)
+      |> UserAuth.fetch_current_user(:workspace)
+
+    refute remembered_only.assigns.current_user
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    conn = action(:callback, :get, params, session)
+    signed = get_session(conn)
+    expires_at = System.system_time(:second) - 1
+    stale = put_in(signed, ["workspace_session", :expires_at], expires_at)
+    refute browser(:get, stale).assigns.workspace_authenticated?
+
+    too_old = DateTime.add(DateTime.utc_now(:second), -2, :hour)
+
+    Repo.update_all(from(t in UserToken, where: t.context == "workspace"),
+      set: [created_at: too_old]
+    )
+
+    refute browser(:get, signed).assigns.workspace_authenticated?
+  end
+
+  test "a pre-bound TOTP account requires a fresh second factor, not a remembered device", ctx do
+    user = totp_user_fixture()
+    assert {:ok, _} = Users.bind_workspace_subject(user.id, @subject)
+    old = UserAuth.totp_auth_user(plain_browser(:post, %{}), user, %{"remember_me" => "true"})
+    {session, params} = start_flow(ctx.key, %{totp_token: Users.generate_user_totp_token(user)})
+    refute session["totp_token"]
+    assert Users.user_totp_token_valid?(user, get_session(old, :totp_token))
+    stub_callback(ctx.key, session, %{})
+    conn = action(:callback, :get, params, session)
+    assert redirected_to(conn) == "/sessions/totp/new"
+    pending = get_session(conn)
+
+    conn =
+      plain_browser(:post, pending)
+      |> put_req_cookie("user_totp_auth", old.resp_cookies["user_totp_auth"].value)
+      |> UserAuth.fetch_current_user(:workspace)
+
+    assert conn.assigns.current_user.id == user.id
+    refute conn.assigns.workspace_authenticated?
+    assert response(action(:reference, :get, %{}, pending), 401) == ""
+
+    params = %{
+      "user" => %{
+        "twofactor_token" => Philomena.TotpHelpers.valid_totp_code(user),
+        "remember_me" => "true"
+      }
+    }
+
+    done =
+      conn |> Map.replace!(:params, params) |> PhilomenaWeb.Session.TotpController.call(:create)
+
+    refute done.resp_cookies["user_totp_auth"]
+    assert browser(:get, get_session(done)).assigns.workspace_authenticated?
+    reference = action(:reference, :get, %{}, get_session(done))
+    assert json_response(reference, 200)["subject"] == @subject
+
+    failed =
+      browser(:post, pending)
+      |> fetch_flash()
+      |> Map.replace!(:params, %{"user" => %{"twofactor_token" => %{"malformed" => true}}})
+      |> PhilomenaWeb.Session.TotpController.call(:create)
+
+    assert redirected_to(failed) == "/"
+    refute get_session(failed, :workspace_session)
+    refute browser(:get, get_session(done)).assigns.workspace_authenticated?
+  end
+
+  defp plain_browser(method, session) do
+    build_conn(method, "/")
+    |> Map.replace!(:secret_key_base, @endpoint.config(:secret_key_base))
+    |> put_private(:phoenix_endpoint, @endpoint)
+    |> assign(:fingerprint, "d0123456789abcd")
+    |> init_test_session(session)
+  end
+
+  defp browser(method, session),
+    do: method |> plain_browser(session) |> UserAuth.fetch_current_user(:workspace)
+
+  defp action(action, method, params, session) do
+    method
+    |> browser(session)
+    |> Map.replace!(:params, params)
+    |> WorkspaceController.call(action)
+  end
+
+  defp start_flow(key, session \\ %{}) do
+    stub_provider(key, nil, nil)
+    conn = action(:request, :post, %{}, session)
+    uri = conn |> redirected_to() |> URI.parse()
+    assert uri.host == "accounts.google.com"
+    query = URI.decode_query(uri.query)
+    flow = get_session(conn, :workspace_flow)
+    assert query["scope"] == "openid email"
+    assert query["redirect_uri"] == "https://marefairdev.org/fairbooru/auth/google/callback"
+    assert query["code_challenge_method"] == "S256"
+    assert query["state"] == flow.state and query["nonce"] == flow.nonce
+
+    assert query["code_challenge"] ==
+             Base.url_encode64(:crypto.hash(:sha256, flow.code_verifier), padding: false)
+
+    {get_session(conn), %{"code" => "synthetic-code", "state" => flow.state}}
+  end
+
+  defp stub_callback(key, session, changes, valid_signature? \\ true) do
+    flow = session["workspace_flow"]
+    now = System.system_time(:second)
+
+    claims =
+      Map.merge(
+        %{
+          "iss" => @issuer,
+          "aud" => "synthetic-client",
+          "sub" => @subject,
+          "email" => @email,
+          "email_verified" => true,
+          "hd" => @domain,
+          "nonce" => flow.nonce,
+          "iat" => now,
+          "exp" => now + 2400
+        },
+        changes
+      )
+
+    header = encode(%{"alg" => "RS256", "kid" => "test"})
+    signed = header <> "." <> encode(claims)
+    signature = if valid_signature?, do: :public_key.sign(signed, :sha256, key), else: <<0::2048>>
+    jwt = signed <> "." <> Base.url_encode64(signature, padding: false)
+    stub_provider(key, jwt, flow.code_verifier)
+  end
+
+  defp encode(data), do: data |> JSON.encode!() |> Base.url_encode64(padding: false)
+
+  defp stub_provider(key, jwt, verifier) do
+    Req.Test.stub(Workspace, fn conn ->
+      case {conn.method, conn.host, conn.request_path} do
+        {"GET", "accounts.google.com", "/.well-known/openid-configuration"} ->
+          Req.Test.json(conn, %{
+            issuer: @issuer,
+            authorization_endpoint: @issuer <> "/authorize",
+            token_endpoint: "https://provider.example.test/token",
+            jwks_uri: "https://provider.example.test/keys"
+          })
+
+        {"POST", "provider.example.test", "/token"} when not is_nil(jwt) ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          assert URI.decode_query(body)["code_verifier"] == verifier
+          Req.Test.json(conn, %{access_token: "unused", id_token: jwt})
+
+        {"GET", "provider.example.test", "/keys"} when not is_nil(jwt) ->
+          n = key |> elem(2) |> :binary.encode_unsigned() |> Base.url_encode64(padding: false)
+          e = key |> elem(3) |> :binary.encode_unsigned() |> Base.url_encode64(padding: false)
+          Req.Test.json(conn, %{keys: [%{kty: "RSA", kid: "test", n: n, e: e}]})
+      end
+    end)
+  end
+end

@@ -14,6 +14,7 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
   alias Philomena.Repo
   alias Philomena.TagChanges.TagChange
   alias Philomena.Tags.Tag
+  alias Philomena.Archive.Grants
   alias PhilomenaQuery.Search
   alias PhilomenaQuery.SearchHelpers
 
@@ -21,6 +22,11 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
 
   setup do
     Search.clear_index!(TagChange)
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     # Valkey rate-limit counters are not rolled back by the SQL sandbox; reset
     # the tag-change limit so accumulated counts don't trip check_limits.
     reset_tag_change_limits()
@@ -32,12 +38,15 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
          added_tags \\ "added test tag, other added tag",
          actor_opts \\ []
        ) do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     # The tag changeset requires at least 3 tags, so the update keeps the
     # fixture's "safe" tag and adds two more.
+    reset_tag_change_limits(attribution(user))
+    tag_actor = workspace_actor(user, actor_opts)
+
     {:ok, _} =
-      Images.update_image_tags(actor(user, actor_opts), image.id, %{
+      Images.update_image_tags(tag_actor, image.id, %{
         "old_tag_input" => "safe",
         "tag_input" => "safe, #{added_tags}"
       })
@@ -176,23 +185,21 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
 
       conn = get(conn, ~p"/images/#{image}/tag_changes")
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
 
       moderator_conn = log_in_user(recycle(conn), moderator_user_fixture())
 
       response = html_response(get(moderator_conn, ~p"/tag_changes"), 200)
       assert response =~ "hidden marker tag"
 
-      response =
-        html_response(
-          get(
-            moderator_conn,
-            ~p"/images/#{image}/tag_changes"
-          ),
-          200
+      hidden_history =
+        get(
+          moderator_conn,
+          ~p"/images/#{image}/tag_changes"
         )
 
-      assert response =~ "hidden marker tag"
+      assert redirected_to(hidden_history) == "/"
+      assert Phoenix.Flash.get(hidden_history.assigns.flash, :error) =~ "Couldn't find"
     end
 
     test "a profile route filters the listing to that user's changes", %{conn: conn} do
@@ -230,7 +237,7 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
     test "tcq composes with an image route as AND", %{conn: conn} do
       user = confirmed_user_fixture()
       image = tag_change_fixture!(user)
-      other_image = image_fixture()
+      other_image = image_fixture(visibility: "public")
 
       # tcq matching + resource filter pointing at the same image: listed.
       conn1 =
@@ -390,8 +397,10 @@ defmodule PhilomenaWeb.TagChangeControllerTest do
       tag = Repo.get_by!(Tag, name: name)
       removing_image = image_fixture(tags: "safe, base one, base two, #{name}")
 
+      reset_tag_change_limits(attribution(user))
+
       {:ok, _} =
-        Images.update_image_tags(actor(user), removing_image.id, %{
+        Images.update_image_tags(workspace_actor(user), removing_image.id, %{
           "old_tag_input" => "safe, base one, base two, #{name}",
           "tag_input" => "safe, base one, base two"
         })

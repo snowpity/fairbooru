@@ -10,7 +10,8 @@ defmodule PhilomenaWeb.FrontendAssets do
 
   @spec vite_asset_url(Plug.Conn.t(), String.t()) :: String.t()
   def vite_asset_url(conn, path) when is_binary(path) do
-    vite_origin(conn) <> "/" <> String.trim_leading(path, "/")
+    vite_origin(conn) <>
+      PhilomenaWeb.ArchivePaths.path(conn, "/" <> String.trim_leading(path, "/"))
   end
 
   @spec vite_websocket_origin(Plug.Conn.t()) :: String.t()

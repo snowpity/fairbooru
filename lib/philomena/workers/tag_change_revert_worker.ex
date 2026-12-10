@@ -1,7 +1,7 @@
 defmodule Philomena.TagChangeRevertWorker do
   @moduledoc """
-  Reverts every tag change made by a user, IP, or fingerprint, batching by
-  image so each image's tag history is reverted in a single operation.
+  Legacy bulk reversion worker. Requests fail closed because serialized
+  attribution is not a website grant for archive tag edits.
   """
 
   alias Philomena.TagChanges
@@ -28,11 +28,7 @@ defmodule Philomena.TagChangeRevertWorker do
 
   defp revert_all(queryable, attributes) do
     attributes = cast_ip(atomify_keys(attributes))
-
-    case TagChanges.revert_all_for_worker(queryable, attributes) do
-      :ok -> :ok
-      {:error, reason} -> raise "tag change batch revert failed: #{inspect(reason)}"
-    end
+    TagChanges.revert_all_for_worker(queryable, attributes)
   end
 
   defp atomify_keys(map) do

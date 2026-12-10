@@ -5,6 +5,7 @@
 **Developing Fairbooru for Mare Fair?** Start with the [architecture and asset lifecycle](docs/architecture.md)
 to see where data lives and which access checks apply. Use the [team's Spec Kit guide](docs/spec-kit.md)
 to take a proposed change from requirements to implementation. The instructions below describe the inherited Philomena stack.
+For the manual Unraid deployment, use the [deployment runbook](docs/unraid-deployment.md).
 
 ## Getting Started
 
@@ -25,12 +26,8 @@ philomena up
 philomena down
 ```
 
-Once the application has started, navigate to http://localhost:8080 and log in with
-
-| Credential | Value               |
-| ---------- | ------------------- |
-| Email      | `admin@example.com` |
-| Password   | `philomena123`      |
+Open http://localhost:8080 to browse eligible published assets. The archive has no password login or seeded-admin bypass.
+For managed Google sign-in, Janny grants and a safe cutover, see [Archive access](docs/archive-access.md).
 
 > [!TIP]
 > See the source code of `scripts/philomena.sh` for details on the additional parameters and other subcommands.
@@ -72,17 +69,10 @@ If you are using a platform which uses cgroups v2 by default (Fedora 31+), use `
 
 ## Deployment
 
-You need a key installed on the server you target, and the git remote installed in your ssh configuration.
-
-    git remote add production philomena@<serverip>:philomena/
-
-The general syntax is:
-
-    git push production master
-
-And if everything goes wrong:
-
-    git reset HEAD^ --hard
-    git push -f production master
-
-(to be repeated until it works again)
+The `git push production master` instructions inherited from upstream Philomena
+are not the Fairbooru Unraid release path. Fairbooru's development deployment is
+manual through GitHub Actions, uses the dedicated `fairbooru-dev` runner and
+digest-pinned images, and requires an explicit `workflow_dispatch` from
+`master`. Follow the [Unraid deployment runbook](docs/unraid-deployment.md).
+Production is a separate protected target and remains fail-closed until
+deliberately configured.

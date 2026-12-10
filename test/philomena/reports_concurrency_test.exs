@@ -17,7 +17,7 @@ defmodule Philomena.ReportsConcurrencyTest do
 
   setup do
     Search.clear_index!(Report)
-    %{report: report_fixture(image_id: image_fixture().id)}
+    %{report: report_fixture(image_id: image_fixture(visibility: "public").id)}
   end
 
   test "a second or racing claim cannot reassign the report", %{report: report} do
@@ -34,7 +34,7 @@ defmodule Philomena.ReportsConcurrencyTest do
   end
 
   test "racing anonymous report creation cannot exceed the open report limit" do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     # The setup report uses the shared fixture IP, so leave one slot for the
     # racing requests after accounting for it.
@@ -62,7 +62,7 @@ defmodule Philomena.ReportsConcurrencyTest do
   test "racing authenticated report creation cannot exceed the user limit" do
     user = confirmed_user_fixture()
     ip = random_ip()
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     for _ <- 1..(Reports.max_open_reports() - 1) do
       {:ok, _report} =

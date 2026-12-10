@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Session.TotpControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.UsersFixtures
   import Philomena.TotpHelpers
@@ -24,30 +25,43 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
     {user, codes}
   end
 
+  defp workspace_login(conn, user) do
+    subject = "synthetic-totp-#{user.id}"
+    {:ok, user} = Users.bind_workspace_subject(user.id, subject)
+
+    session = %{
+      token: Users.generate_workspace_session_token(user),
+      subject: subject,
+      domain: "workspace.example.test",
+      expires_at: System.system_time(:second) + 600
+    }
+
+    Phoenix.ConnTest.init_test_session(conn, %{workspace_session: session})
+  end
+
   describe "GET /sessions/totp/new" do
-    test "redirects anonymous users to the login page", %{conn: conn} do
+    test "rejects anonymous users", %{conn: conn} do
       conn = get(conn, ~p"/sessions/totp/new")
-      assert redirected_to(conn) == ~p"/sessions/new"
+      assert conn.status == 401
     end
 
     test "renders the second-factor form for a logged-in TOTP user", %{conn: conn} do
       user = totp_user_fixture()
-      conn = conn |> log_in_user(user) |> get(~p"/sessions/totp/new")
+      conn = conn |> workspace_login(user) |> get(~p"/sessions/totp/new")
       assert html_response(conn, 200) =~ "Two Factor Authentication"
     end
 
-    test "renders even for a user without TOTP enabled", %{conn: conn} do
-      # NOTE: there is no guard against non-TOTP users reaching the form.
+    test "does not expose the second-factor form to a user without TOTP enabled", %{conn: conn} do
       user = confirmed_user_fixture()
-      conn = conn |> log_in_user(user) |> get(~p"/sessions/totp/new")
-      assert html_response(conn, 200) =~ "Two Factor Authentication"
+      conn = conn |> workspace_login(user) |> get(~p"/sessions/totp/new")
+      assert response(conn, 403) == ""
     end
   end
 
   describe "POST /sessions/totp" do
-    test "redirects anonymous users to the login page", %{conn: conn} do
+    test "rejects anonymous users", %{conn: conn} do
       conn = post(conn, ~p"/sessions/totp", %{"user" => %{"twofactor_token" => "000000"}})
-      assert redirected_to(conn) == ~p"/sessions/new"
+      assert conn.status == 401
     end
 
     test "accepts a valid TOTP code and marks the session TOTP-authenticated", %{conn: conn} do
@@ -56,30 +70,34 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
 
       conn =
         conn
-        |> log_in_user(user)
+        |> workspace_login(user)
         |> post(~p"/sessions/totp", %{"user" => %{"twofactor_token" => token}})
 
       assert redirected_to(conn) == "/"
       assert get_session(conn, :totp_token)
       assert Users.fetch_user_for_worker!(user.id).consumed_timestep == String.to_integer(token)
 
-      # The session now passes :ensure_totp routes.
-      conn = get(conn, ~p"/registrations/edit")
-      html_response(conn, 200)
+      binding = get(conn, "/account/binding")
+
+      assert json_response(binding, 200)["subject"] ==
+               binding.assigns.current_user.google_subject
+
+      assert binding.assigns.workspace_authenticated?
     end
 
-    test "writes the TOTP remember cookie with remember_me", %{conn: conn} do
+    test "does not persist a TOTP cookie for a Workspace session", %{conn: conn} do
       user = totp_user_fixture()
 
       conn =
         conn
-        |> log_in_user(user)
+        |> workspace_login(user)
         |> post(~p"/sessions/totp", %{
           "user" => %{"twofactor_token" => valid_totp_code(user), "remember_me" => "true"}
         })
 
       assert redirected_to(conn) == "/"
-      assert conn.resp_cookies["user_totp_auth"]
+      assert get_session(conn, :totp_token)
+      refute conn.resp_cookies["user_totp_auth"]
     end
 
     test "accepts a backup code and consumes it", %{conn: conn} do
@@ -87,7 +105,7 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
 
       conn =
         conn
-        |> log_in_user(user)
+        |> workspace_login(user)
         |> post(~p"/sessions/totp", %{"user" => %{"twofactor_token" => code}})
 
       assert redirected_to(conn) == "/"
@@ -100,29 +118,26 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
 
       conn =
         conn
-        |> log_in_user(user)
+        |> workspace_login(user)
         |> post(~p"/sessions/totp", %{"user" => %{"twofactor_token" => "not a code"}})
 
       assert redirected_to(conn) == "/"
       assert Flash.get(conn.assigns.flash, :error) =~ "Invalid TOTP token entered"
       refute get_session(conn, :user_token)
       refute get_session(conn, :totp_token)
+      refute get_session(conn, :workspace_session)
     end
 
     test "a numeric token from a user without TOTP enabled is rejected", %{conn: conn} do
-      # NOTE: a non-TOTP user (no secret, no backup codes) now takes the
-      # invalid-token branch cleanly - totp_valid?/backup_code_valid? guard the
-      # nil fields - rather than crashing in the encryptor.
       user = confirmed_user_fixture()
 
       conn =
         conn
-        |> log_in_user(user)
+        |> workspace_login(user)
         |> post(~p"/sessions/totp", %{"user" => %{"twofactor_token" => "123456"}})
 
-      assert redirected_to(conn) == "/"
-      assert Flash.get(conn.assigns.flash, :error) =~ "Invalid TOTP token entered"
-      refute get_session(conn, :user_token)
+      assert response(conn, 403) == ""
+      assert get_session(conn, :workspace_session)
       refute get_session(conn, :totp_token)
     end
 
@@ -131,12 +146,13 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
       # invalid-token branch, rather than raising MatchError.
       user = totp_user_fixture()
 
-      conn = conn |> log_in_user(user) |> post(~p"/sessions/totp", %{})
+      conn = conn |> workspace_login(user) |> post(~p"/sessions/totp", %{})
 
       assert redirected_to(conn) == "/"
       assert Flash.get(conn.assigns.flash, :error) =~ "Invalid TOTP token entered"
       refute get_session(conn, :user_token)
       refute get_session(conn, :totp_token)
+      refute get_session(conn, :workspace_session)
     end
   end
 end

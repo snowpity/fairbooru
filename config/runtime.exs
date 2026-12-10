@@ -1,5 +1,54 @@
 import Config
 
+fairbooru_base_path = System.get_env("FAIRBOORU_BASE_PATH", "")
+
+valid_base_path? =
+  fairbooru_base_path == "" or
+    (String.starts_with?(fairbooru_base_path, "/") and
+       not String.ends_with?(fairbooru_base_path, "/") and
+       fairbooru_base_path
+       |> String.split("/", trim: true)
+       |> Enum.all?(fn segment ->
+         segment not in [".", ".."] and Regex.match?(~r/\A[a-zA-Z0-9._~-]+\z/, segment)
+       end))
+
+unless valid_base_path? do
+  raise "FAIRBOORU_BASE_PATH must be empty or a normalized absolute path prefix."
+end
+
+fairbooru_trusted_proxy_ip =
+  if fairbooru_base_path == "" do
+    nil
+  else
+    case :inet.parse_address(
+           System.fetch_env!("FAIRBOORU_TRUSTED_PROXY_IP")
+           |> String.to_charlist()
+         ) do
+      {:ok, ip} -> ip
+      {:error, _} -> raise "FAIRBOORU_TRUSTED_PROXY_IP must be a valid IP address."
+    end
+  end
+
+config :philomena,
+  fairbooru_base_path: fairbooru_base_path,
+  fairbooru_trusted_proxy_ip: fairbooru_trusted_proxy_ip
+
+if config_env() != :test do
+  config :philomena, Philomena.Archive.Grants,
+    origin: System.get_env("FAIRBOORU_JANNY_ORIGIN"),
+    credential: System.get_env("FAIRBOORU_JANNY_TOKEN")
+end
+
+config :phoenix, :filter_parameters, ~w(password token secret code state nonce subject key)
+
+if config_env() != :test do
+  config :philomena, Philomena.Workspace,
+    client_id: System.get_env("GOOGLE_WORKSPACE_CLIENT_ID"),
+    client_secret: System.get_env("GOOGLE_WORKSPACE_CLIENT_SECRET"),
+    redirect_uri: System.get_env("GOOGLE_WORKSPACE_REDIRECT_URI"),
+    hosted_domains: String.split(System.get_env("GOOGLE_WORKSPACE_HOSTED_DOMAINS", ""), ",")
+end
+
 # ## Using releases (Elixir v1.9+)
 #
 # If you are doing OTP releases, you can assemble a release
@@ -16,8 +65,8 @@ config :bcrypt_elixir,
 
 config :philomena,
   anonymous_name_salt: System.fetch_env!("ANONYMOUS_NAME_SALT"),
-  hcaptcha_secret_key: System.fetch_env!("HCAPTCHA_SECRET_KEY"),
-  hcaptcha_site_key: System.fetch_env!("HCAPTCHA_SITE_KEY"),
+  hcaptcha_secret_key: System.get_env("HCAPTCHA_SECRET_KEY"),
+  hcaptcha_site_key: System.get_env("HCAPTCHA_SITE_KEY"),
   opensearch_url: System.get_env("OPENSEARCH_URL", "https://admin:admin@localhost:9200"),
   advert_file_root: System.fetch_env!("ADVERT_FILE_ROOT"),
   avatar_file_root: System.fetch_env!("AVATAR_FILE_ROOT"),
@@ -26,9 +75,9 @@ config :philomena,
   avatar_url_root: System.fetch_env!("AVATAR_URL_ROOT"),
   advert_url_root: System.fetch_env!("ADVERT_URL_ROOT"),
   image_file_root: System.fetch_env!("IMAGE_FILE_ROOT"),
-  tumblr_api_key: System.fetch_env!("TUMBLR_API_KEY"),
+  tumblr_api_key: System.get_env("TUMBLR_API_KEY"),
   otp_secret_key: System.fetch_env!("OTP_SECRET_KEY"),
-  image_url_root: System.fetch_env!("IMAGE_URL_ROOT"),
+  image_url_root: fairbooru_base_path <> "/img",
   badge_url_root: System.fetch_env!("BADGE_URL_ROOT"),
   mailer_address: System.fetch_env!("MAILER_ADDRESS"),
   mediaproc_addr: System.fetch_env!("MEDIAPROC_ADDR"),
@@ -129,7 +178,34 @@ if config_env() == :prod do
   # Production endpoint config
   {:ok, ip} = :inet.parse_address(System.get_env("APP_IP", "127.0.0.1") |> String.to_charlist())
 
-  %URI{scheme: scheme, host: host, port: port} = URI.parse(System.fetch_env!("APP_ORIGIN"))
+  %URI{scheme: scheme, host: host, port: port, path: app_origin_path} =
+    URI.parse(System.fetch_env!("APP_ORIGIN"))
+
+  if scheme != "https" or is_nil(host) or host == "" or app_origin_path not in [nil, "", "/"] do
+    raise "APP_ORIGIN must contain only the external origin; configure FAIRBOORU_BASE_PATH separately."
+  end
+
+  google_redirect_uri = System.get_env("GOOGLE_WORKSPACE_REDIRECT_URI")
+  expected_callback_path = fairbooru_base_path <> "/auth/google/callback"
+
+  if is_binary(google_redirect_uri) and google_redirect_uri != "" do
+    case URI.parse(google_redirect_uri) do
+      %URI{
+        scheme: "https",
+        host: ^host,
+        port: ^port,
+        path: ^expected_callback_path,
+        userinfo: nil,
+        query: nil,
+        fragment: nil
+      }
+      when is_binary(host) and host != "" ->
+        :ok
+
+      _ ->
+        raise "GOOGLE_WORKSPACE_REDIRECT_URI must be HTTPS and include the configured base path."
+    end
+  end
 
   config :philomena, PhilomenaWeb.Endpoint,
     http: [ip: ip, port: System.fetch_env!("PORT")],

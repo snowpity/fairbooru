@@ -195,7 +195,7 @@ function getSesValue(): string | null {
  * various browser attributes.
  * Failing all previous methods, sets the `_ses` cookie to a fallback value.
  */
-export async function setSesCookie() {
+export async function setSesCookie(path = '/') {
   let sesValue = getSesValue();
 
   if (!sesValue || sesValue.charAt(0) !== 'd' || sesValue.length !== 15) {
@@ -204,5 +204,6 @@ export async function setSesCookie() {
     store.set(storageKey, sesValue);
   }
 
-  document.cookie = `_ses=${sesValue}; path=/; SameSite=Lax`;
+  const cookiePath = path.startsWith('/') ? path.replace(/\/+$/, '') || '/' : '/';
+  document.cookie = `_ses=${sesValue}; path=${cookiePath}; SameSite=Lax`;
 }

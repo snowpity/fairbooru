@@ -1,8 +1,7 @@
 defmodule PhilomenaWeb.Profile.TagChange.RevertControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
-  # full_revert only enqueues a (dead) TagChangeRevertWorker, so there is
-  # nothing to observe beyond the flash and redirect.
+  # Full history reversion has no website grant and must not enqueue a worker.
 
   import Philomena.UsersFixtures
 
@@ -23,29 +22,29 @@ defmodule PhilomenaWeb.Profile.TagChange.RevertControllerTest do
       assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
-    test "a moderator enqueues a reversion for a user", %{conn: conn} do
+    test "a moderator cannot enqueue a reversion for a user", %{conn: conn} do
       target = confirmed_user_fixture()
       conn = log_in_user(conn, moderator_user_fixture())
       conn = post(conn, ~p"/profiles/#{target}/tag_changes/revert")
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Reversion of tag changes enqueued"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
-    test "a moderator enqueues a reversion for an ip", %{conn: conn} do
+    test "a moderator cannot enqueue a reversion for an ip", %{conn: conn} do
       conn = log_in_user(conn, moderator_user_fixture())
       conn = post(conn, ~p"/ip_profiles/203.0.113.5/tag_changes/revert")
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Reversion of tag changes enqueued"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
-    test "a moderator enqueues a reversion for a fingerprint", %{conn: conn} do
+    test "a moderator cannot enqueue a reversion for a fingerprint", %{conn: conn} do
       conn = log_in_user(conn, moderator_user_fixture())
       conn = post(conn, ~p"/fingerprint_profiles/c1774/tag_changes/revert")
 
       assert redirected_to(conn) == "/"
-      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Reversion of tag changes enqueued"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
 
     test "a malformed target redirects with the failure flash", %{conn: conn} do
@@ -55,8 +54,7 @@ defmodule PhilomenaWeb.Profile.TagChange.RevertControllerTest do
 
       assert redirected_to(conn) == "/"
 
-      assert Phoenix.Flash.get(conn.assigns.flash, :error) ==
-               "Couldn't find what you were looking for!"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "can't access"
     end
   end
 end

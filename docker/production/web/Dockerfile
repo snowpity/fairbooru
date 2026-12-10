@@ -11,6 +11,8 @@ WORKDIR /tmp/philomena
 
 ENV MIX_ENV=prod
 ENV NODE_ENV=production
+ARG FAIRBOORU_BASE_PATH=
+ENV FAIRBOORU_BASE_PATH=$FAIRBOORU_BASE_PATH
 
 # Install dependencies and build tools
 RUN apk update --allow-untrusted \
@@ -48,6 +50,8 @@ RUN xcaddy build \
 
 FROM caddy:$CADDY_VERSION-alpine
 
+ARG FAIRBOORU_CADDYFILE=docker/production/web/Caddyfile
+
 LABEL org.opencontainers.image.authors="liamwhite <liamwhite@users.noreply.github.com>, Nighty <luna@nighty.cloud>, and contributors"
 LABEL org.opencontainers.image.description="The official Philomena Web Server image intended for production use."
 LABEL org.opencontainers.image.source="https://github.com/philomena-dev/philomena"
@@ -55,7 +59,7 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 
 COPY --from=philomena /tmp/philomena/priv/static /var/www
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-COPY docker/production/web/Caddyfile /etc/caddy/Caddyfile
+COPY ${FAIRBOORU_CADDYFILE} /etc/caddy/Caddyfile
 COPY docker/production/web/downtime.html /var/www/downtime.html
 COPY docker/production/web/error_50x.html /var/www/error_50x.html
 

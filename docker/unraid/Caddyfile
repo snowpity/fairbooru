@@ -1,0 +1,84 @@
+{
+	auto_https off
+
+	filesystem philomena s3 {
+		bucket {$S3_BUCKET}
+		endpoint {$S3_ENDPOINT}
+		region auto
+		use_path_style
+	}
+
+	servers {
+		trusted_proxies static {$FAIRBOORU_CADDY_TRUSTED_IP}
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+(s3path) {
+	handle {args[0]} {
+		rewrite {args[0]} {args[1]}
+		file_server {
+			fs philomena
+		}
+		header Cache-Control "public, max-age=2147483647"
+	}
+}
+
+:80 {
+	@archive_media path /img /img/*
+	header @archive_media Cache-Control "private, no-store"
+
+	@archive_routes {
+		path /img /img/* /images /images/*
+		not path_regexp ^/images/(no_avatar|phoenix|tagblocked)(-[a-f0-9]+)?\.svg$
+	}
+	handle @archive_routes {
+		@object_tree path_regexp ^/+images/+[0-9]+/+[0-9]+(/|$)
+		@object_file {
+			path /images/*
+			not path_regexp ^/images(/[a-zA-Z0-9_-]+)*/?$
+		}
+		header @object_tree Cache-Control "private, no-store"
+		respond @object_tree 404
+		header @object_file Cache-Control "private, no-store"
+		respond @object_file 404
+
+		reverse_proxy app:4000 {
+			header_up -X-Forwarded-Prefix
+			header_up X-Forwarded-Prefix {$FAIRBOORU_BASE_PATH}
+			header_up X-Real-Ip {client_ip}
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Ssl on
+		}
+	}
+
+	@avatars path_regexp ^/avatars/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@adverts path_regexp ^/spns/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@badges path_regexp ^/badge-img/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+	@tags path_regexp ^/tag-img/(([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+)$
+
+	import s3path @avatars /avatars/{re.avatars.1}
+	import s3path @adverts /adverts/{re.adverts.1}
+	import s3path @badges /badges/{re.badges.1}
+	import s3path @tags /tags/{re.tags.1}
+
+	@json path_regexp ^/.+\.json$
+	handle @json {
+		respond 400
+	}
+
+	route {
+		file_server {
+			root /var/www
+			pass_thru
+		}
+
+		reverse_proxy app:4000 {
+			header_up -X-Forwarded-Prefix
+			header_up X-Forwarded-Prefix {$FAIRBOORU_BASE_PATH}
+			header_up X-Real-Ip {client_ip}
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Ssl on
+		}
+	}
+}

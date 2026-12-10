@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.ThemeControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   alias Philomena.Users.Settings
 

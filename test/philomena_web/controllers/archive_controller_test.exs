@@ -1,0 +1,215 @@
+defmodule PhilomenaWeb.ArchiveControllerTest do
+  use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
+
+  import Ecto.Query
+  import Philomena.ImagesFixtures
+  import Philomena.UsersFixtures
+
+  alias Philomena.{Archive, Repo}
+  alias Philomena.Archive.Grants
+  alias Philomena.Attribution.Actor
+  alias Philomena.Filters.Filter
+  alias Philomena.Galleries.{Gallery, Interaction}
+  alias Philomena.ImageFeatures.ImageFeature
+  alias Philomena.Images.Image
+  alias Philomena.Users.User
+
+  test "archive routes use the established themed shell and only mounted navigation", %{
+    conn: conn
+  } do
+    response = get(conn, "/sessions/new")
+    body = html_response(response, 200)
+    assert get_resp_header(response, "content-type") == ["text/html; charset=utf-8"]
+    assert body =~ ~s(id="container")
+    assert body =~ ~s(class="header")
+    assert body =~ ~s(class="header header--secondary")
+    assert body =~ ~s(class="header__navigation)
+    assert body =~ ~s(id="content")
+    assert body =~ ~s(id="footer")
+    assert body =~ ~s(/css/application.css)
+    assert body =~ ~s(/css/light-blue.css)
+    assert body =~ ~s(aria-label="Archive sections")
+
+    for path <- ["/images", "/tags", "/galleries", "/rules", "/sessions/new"] do
+      assert String.contains?(body, "href=" <> <<34>> <> path)
+    end
+
+    for closed <- [
+          "/activity",
+          "/forums",
+          "/channels",
+          "/commissions",
+          "/notifications",
+          "/admin",
+          "/passwords",
+          "/registrations",
+          "/filters"
+        ] do
+      refute String.contains?(body, "href=" <> <<34>> <> closed)
+    end
+  end
+
+  test "archive listings use the established image-box components and render empty states", %{
+    conn: conn
+  } do
+    images = get(conn, "/images") |> html_response(200)
+    assert images =~ "Images"
+    assert images =~ "0 matching images"
+    assert images =~ "No published images match this search."
+    assert images =~ "class=\"block__header"
+
+    galleries = get(conn, "/galleries") |> html_response(200)
+    assert galleries =~ "No galleries contain matching published images."
+
+    tags = get(conn, "/tags") |> html_response(200)
+    assert tags =~ "No tags occur on matching published images."
+  end
+
+  test "public API, counts, HTML, random, featured, gallery and embeds use current SQL rows", %{
+    conn: conn
+  } do
+    pub = image_fixture(visibility: "public", tags: "shown")
+    priv = image_fixture(tags: "secret-only")
+    hidden = image_fixture(visibility: "public", hidden_from_users: true)
+    unapproved = image_fixture(visibility: "public", approved: false)
+    user = confirmed_user_fixture()
+    gallery = Repo.insert!(%Gallery{user_id: user.id, title: "Mixed", thumbnail_id: priv.id})
+
+    for {image, pos} <- [{priv, 0}, {pub, 1}] do
+      Repo.insert!(%Interaction{gallery_id: gallery.id, image_id: image.id, position: pos})
+    end
+
+    Repo.insert!(%ImageFeature{user_id: user.id, image_id: pub.id})
+    pub_id = pub.id
+
+    Repo.update_all(
+      where(ImageFeature, image_id: ^pub_id),
+      set: [created_at: DateTime.add(DateTime.utc_now(:second), -3600)]
+    )
+
+    Repo.insert!(%ImageFeature{user_id: user.id, image_id: priv.id})
+
+    assert %{"total" => 1, "images" => [%{"id" => id, "tags" => labels}]} =
+             json_response(get(conn, "/api/v1/json/search/images"), 200)
+
+    assert id == pub.id and labels == ["[public]", "shown"]
+
+    assert %{"provider_name" => "Fairbooru", "derpibooru_tags" => ["[public]", "shown"]} =
+             json_response(
+               get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{pub.id}"}),
+               200
+             )
+
+    assert %{"total" => 0} =
+             json_response(get(conn, "/api/v1/json/search", %{"q" => "[private]"}), 200)
+
+    assert %{"total" => 1} =
+             json_response(get(conn, "/api/v1/json/search", %{"q" => "[public], shown"}), 200)
+
+    assert %{"tags" => [%{"name" => "shown", "images" => 1}]} =
+             json_response(get(conn, "/api/v1/json/search/tags"), 200)
+
+    assert %{"galleries" => [%{"image_count" => 1}]} =
+             json_response(get(conn, "/api/v1/json/search/galleries"), 200)
+
+    assert html_response(get(conn, "/galleries/#{gallery.id}"), 200) =~ "1 matching images"
+    assert redirected_to(get(conn, "/images/random")) == "/images/#{pub.id}"
+
+    assert %{"image" => %{"id" => featured_id}} =
+             json_response(get(conn, "/api/v1/json/images/featured"), 200)
+
+    assert featured_id == pub.id
+
+    for asset <- [priv, hidden, unapproved] do
+      assert response(get(conn, "/images/#{asset.id}"), 404) == "Not found."
+
+      assert json_response(get(conn, "/api/v1/json/images/#{asset.id}"), 404) == %{
+               "error" => "Not found"
+             }
+
+      assert json_response(
+               get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{asset.id}"}),
+               404
+             ) == %{"error" => "Not found"}
+    end
+
+    # No index job or refresh between publishing and unpublishing.
+    Repo.update!(Ecto.Changeset.change(pub, visibility: "private"))
+
+    assert %{"total" => 0, "images" => []} =
+             json_response(get(conn, "/api/v1/json/search/images"), 200)
+
+    assert %{"total" => 0} = json_response(get(conn, "/api/v1/json/search/galleries"), 200)
+  end
+
+  test "a key or legacy admin session is not a website grant", %{conn: conn} do
+    user = admin_user_fixture()
+    asset = image_fixture()
+    legacy = log_in_user(conn, user)
+
+    assert %{"error" => "Not found"} =
+             json_response(
+               get(legacy, "/api/v1/json/images/#{asset.id}", %{
+                 "key" => user.authentication_token
+               }),
+               404
+             )
+
+    assert response(
+             post(legacy, "/api/v1/json/images", %{"key" => user.authentication_token}),
+             404
+           ) == ""
+
+    assert response(
+             post(legacy, "/archive/actions", %{"id" => asset.id, "action" => "publish"}),
+             403
+           ) == "Not permitted."
+
+    assert Repo.get!(Image, asset.id).visibility == "private"
+  end
+
+  test "watched RSS includes links for only published watched images", %{conn: conn} do
+    user = confirmed_user_fixture()
+    visible = image_fixture(visibility: "public", tags: "safe")
+    private = image_fixture(tags: "safe")
+    [tag] = visible.tags
+
+    user
+    |> User.watched_tags_changeset([tag.id])
+    |> Repo.update!()
+
+    response_conn = get(conn, "/api/v1/rss/watched?key=#{user.authentication_token}")
+    body = response(response_conn, 200)
+
+    assert response_content_type(response_conn, :"rss+xml")
+    assert body =~ "<title>Fairbooru watched images</title>"
+    assert body =~ "<title>Image ##{visible.id}</title>"
+    assert body =~ "<link>#{PhilomenaWeb.Endpoint.url()}/images/#{visible.id}</link>"
+    refute body =~ "Image ##{private.id}"
+  end
+
+  test "an active viewer grant is independent of publication, bans and forced filters" do
+    user = confirmed_user_fixture()
+    user = Repo.update!(Ecto.Changeset.change(user, google_subject: "synthetic-reader"))
+    actor = %Actor{ip: nil, user: user, workspace_subject: "synthetic-reader"}
+    private = image_fixture(tags: "restricted")
+    public = image_fixture(visibility: "public")
+    Req.Test.expect(Grants, fn conn -> Req.Test.json(conn, %{grants: ["view_private"]}) end)
+    assert {:ok, %Image{}} = Archive.fetch(actor, private.id)
+    Req.Test.expect(Grants, fn conn -> Req.Test.json(conn, %{grants: []}) end)
+    assert {:error, :not_found} = Archive.fetch(actor, private.id)
+    assert {:ok, %Image{}} = Archive.fetch(actor, public.id)
+    assert {:error, :not_found} = Archive.fetch(%{actor | ban: %{}}, private.id)
+
+    filter =
+      Repo.insert!(%Filter{
+        name: "Suppressed",
+        system: true,
+        hidden_tag_ids: Enum.map(private.tags, & &1.id)
+      })
+
+    filtered_user = Repo.update!(Ecto.Changeset.change(user, forced_filter_id: filter.id))
+    assert {:error, :not_found} = Archive.fetch(%{actor | user: filtered_user}, private.id)
+  end
+end

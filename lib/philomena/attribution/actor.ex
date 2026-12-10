@@ -12,13 +12,20 @@ defmodule Philomena.Attribution.Actor do
   alias Philomena.Users.User
 
   @enforce_keys [:ip]
-  defstruct user: nil, ip: nil, fingerprint: nil, ban: nil
+  defstruct user: nil,
+            ip: nil,
+            fingerprint: nil,
+            ban: nil,
+            workspace_subject: nil,
+            image_filter: nil
 
   @type t :: %__MODULE__{
           user: User.t() | nil,
           ip: EctoNetwork.INET.t(),
           fingerprint: String.t() | nil,
-          ban: map() | nil
+          ban: map() | nil,
+          workspace_subject: String.t() | nil,
+          image_filter: Philomena.Filters.ImageFilter.t() | nil
         }
 
   @doc """

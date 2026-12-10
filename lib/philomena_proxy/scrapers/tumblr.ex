@@ -31,10 +31,24 @@ defmodule PhilomenaProxy.Scrapers.Tumblr do
 
   @spec scrape(URI.t(), Scrapers.url()) :: Scrapers.scrape_result() | nil
   def scrape(uri, url) do
+    case tumblr_api_key() do
+      api_key when is_binary(api_key) ->
+        if String.trim(api_key) == "" do
+          nil
+        else
+          scrape_with_api_key(uri, url, api_key)
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp scrape_with_api_key(uri, url, api_key) do
     {blog, post_id} = get_blog_and_post_id(uri, url)
 
     api_url =
-      "https://api.tumblr.com/v2/blog/#{blog}/posts/photo?id=#{post_id}&api_key=#{tumblr_api_key()}"
+      "https://api.tumblr.com/v2/blog/#{blog}/posts/photo?id=#{post_id}&api_key=#{api_key}"
 
     with {:ok, %{body: body, status: 200}} <- PhilomenaProxy.Http.get(api_url),
          {:ok, response} <- JSON.decode(body),

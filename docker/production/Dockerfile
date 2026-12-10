@@ -11,6 +11,8 @@ WORKDIR /tmp/philomena
 
 ENV MIX_ENV=prod
 ENV NODE_ENV=production
+ARG FAIRBOORU_BASE_PATH=
+ENV FAIRBOORU_BASE_PATH=$FAIRBOORU_BASE_PATH
 ENV PATH=$PATH:/root/.cargo/bin
 
 # Install dependencies and build tools

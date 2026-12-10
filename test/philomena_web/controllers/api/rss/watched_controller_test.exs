@@ -3,7 +3,8 @@ defmodule PhilomenaWeb.Api.Rss.WatchedControllerTest do
 
   @moduletag :search
 
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
 
   alias Philomena.Images.Image
@@ -11,6 +12,13 @@ defmodule PhilomenaWeb.Api.Rss.WatchedControllerTest do
   alias Philomena.Users.User
   alias PhilomenaQuery.Search
   alias PhilomenaQuery.SearchHelpers
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   setup do
     Search.clear_index!(Image)
