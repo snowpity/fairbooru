@@ -22,6 +22,8 @@ defmodule Philomena.TagChangesFixtures do
   end
 
   def create_tag_change!(image, tag, user, added) do
+    arrangement_user = user || Philomena.UsersFixtures.confirmed_user_fixture()
+
     image_tag_names =
       image
       |> Repo.preload(:tags, force: true)
@@ -39,7 +41,12 @@ defmodule Philomena.TagChangesFixtures do
         |> Enum.join(", ")
       end
 
-    arrangement_actor = actor(%{user | bypass_rate_limits: true})
+    arrangement_actor = workspace_actor(arrangement_user)
+
+    arrangement_actor = %{
+      arrangement_actor
+      | user: %{arrangement_actor.user | bypass_rate_limits: true}
+    }
 
     {:ok, _result} =
       Images.update_image_tags(
@@ -48,11 +55,20 @@ defmodule Philomena.TagChangesFixtures do
         %{"old_tag_input" => old_tag_input, "tag_input" => new_tag_input}
       )
 
-    Repo.one!(
-      from tag_change in TagChange,
-        where: tag_change.image_id == ^image.id,
-        order_by: [desc: :id],
-        limit: 1
-    )
+    tag_change =
+      Repo.one!(
+        from tag_change in TagChange,
+          where: tag_change.image_id == ^image.id,
+          order_by: [desc: :id],
+          limit: 1
+      )
+
+    if is_nil(user) do
+      tag_change
+      |> Ecto.Changeset.change(user_id: nil)
+      |> Repo.update!()
+    else
+      tag_change
+    end
   end
 end

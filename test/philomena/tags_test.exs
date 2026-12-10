@@ -12,7 +12,8 @@ defmodule Philomena.TagsTest do
 
   @moduletag :search
 
-  import Philomena.AttributionFixtures, only: [actor: 0, actor: 1, actor: 2]
+  import Philomena.AttributionFixtures,
+    only: [actor: 0, actor: 1, actor: 2, workspace_actor: 1, workspace_actor: 2]
   import Philomena.FiltersFixtures
   import Philomena.ImagesFixtures
   import Philomena.TagsFixtures
@@ -258,6 +259,17 @@ defmodule Philomena.TagsTest do
   end
 
   describe "edit_tag/3" do
+    test "a Workspace administrator cannot use inherited taxonomy permissions directly" do
+      tag = tag_fixture()
+      actor = workspace_actor(admin_user_fixture())
+
+      assert Tags.update_tag(actor, tag.slug, %{"category" => "rating"}) ==
+               {:error, :unauthorized}
+
+      assert Repo.reload!(tag).category == tag.category
+      assert Repo.aggregate(ModerationLog, :count) == 0
+    end
+
     test "a moderator loads the tag paired with its edit changeset" do
       tag = tag_fixture()
 

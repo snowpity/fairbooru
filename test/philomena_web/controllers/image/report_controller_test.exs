@@ -9,7 +9,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   alias Philomena.Repo
 
   test "GET new renders the report form for anonymous users", %{conn: conn} do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     response = html_response(get(conn, ~p"/images/#{image}/reports/new"), 200)
 
@@ -19,7 +19,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
 
   test "GET new renders the report form for logged-in users", %{conn: conn} do
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     response = html_response(get(conn, ~p"/images/#{image}/reports/new"), 200)
 
@@ -38,7 +38,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
 
   test "POST as a logged-in user creates the report and redirects to /reports", %{conn: conn} do
     %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
     rule = rule_fixture()
 
     # the form embeds the browser's User-Agent as a hidden field, and the
@@ -68,7 +68,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   end
 
   test "POST anonymously creates the report and redirects to /", %{conn: conn} do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
     rule = rule_fixture()
 
     conn =
@@ -98,7 +98,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
     # NOTE: the create failure now renders new.html through the shared
     # PhilomenaWeb.ReportView (200) rather than raising on a missing view.
     %{conn: conn} = register_and_log_in_user(%{conn: conn})
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
     rule = rule_fixture()
 
     conn =
@@ -115,7 +115,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   end
 
   test "POST without a report map redirects with the not-found flash", %{conn: conn} do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     for params <- [%{}, %{"report" => "foo"}] do
       conn = post(conn, ~p"/images/#{image}/reports", params)
@@ -130,7 +130,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   test "POST with more than 5 open reports redirects to / with the limit flash",
        %{conn: conn} do
     %{conn: conn, user: user} = register_and_log_in_user(%{conn: conn})
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
     rule = rule_fixture()
 
     for _ <- 1..5 do
@@ -164,7 +164,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   end
 
   test "GET new renders the report form without a fingerprint", %{conn: conn} do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     conn = get(without_fingerprint(conn), ~p"/images/#{image}/reports/new")
 
@@ -172,7 +172,7 @@ defmodule PhilomenaWeb.Image.ReportControllerTest do
   end
 
   test "POST without a fingerprint redirects to / with the authorization flash", %{conn: conn} do
-    image = image_fixture()
+    image = image_fixture(visibility: "public")
 
     conn =
       post(without_fingerprint(conn), ~p"/images/#{image}/reports", %{

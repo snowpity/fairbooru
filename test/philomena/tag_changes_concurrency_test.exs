@@ -6,12 +6,21 @@ defmodule Philomena.TagChangesConcurrencyTest do
   import Philomena.TagChangesFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Repo
   alias Philomena.TagChanges
   alias Philomena.TagChanges.TagChange
   alias Philomena.Tags
 
   @base_tags "safe, base one, base two"
+
+  setup do
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
+    :ok
+  end
 
   defp image_tag_ids(image) do
     image

@@ -8,8 +8,6 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
   alias Philomena.Users
   alias Philomena.Users.User
   alias Philomena.Repo
-  alias Philomena.Workspace
-  alias PhilomenaWeb.UserAuth
   alias Phoenix.Flash
 
   # A TOTP-enabled user with a known set of plaintext backup codes (the
@@ -31,22 +29,20 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
     subject = "synthetic-totp-#{user.id}"
     {:ok, user} = Users.bind_workspace_subject(user.id, subject)
 
-    identity = %Workspace.Identity{
+    session = %{
+      token: Users.generate_workspace_session_token(user),
       subject: subject,
-      email: user.email,
       domain: "workspace.example.test",
       expires_at: System.system_time(:second) + 600
     }
 
-    conn
-    |> Phoenix.ConnTest.init_test_session(%{})
-    |> UserAuth.log_in_workspace_user(user, identity)
+    Phoenix.ConnTest.init_test_session(conn, %{workspace_session: session})
   end
 
   describe "GET /sessions/totp/new" do
-    test "redirects anonymous users to the login page", %{conn: conn} do
+    test "rejects anonymous users", %{conn: conn} do
       conn = get(conn, ~p"/sessions/totp/new")
-      assert redirected_to(conn) == ~p"/sessions/new"
+      assert conn.status == 401
     end
 
     test "renders the second-factor form for a logged-in TOTP user", %{conn: conn} do
@@ -64,9 +60,9 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
   end
 
   describe "POST /sessions/totp" do
-    test "redirects anonymous users to the login page", %{conn: conn} do
+    test "rejects anonymous users", %{conn: conn} do
       conn = post(conn, ~p"/sessions/totp", %{"user" => %{"twofactor_token" => "000000"}})
-      assert redirected_to(conn) == ~p"/sessions/new"
+      assert conn.status == 401
     end
 
     test "accepts a valid TOTP code and marks the session TOTP-authenticated", %{conn: conn} do

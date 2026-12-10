@@ -77,9 +77,11 @@ defmodule Philomena.Tags do
     |> lock("FOR NO KEY UPDATE")
   end
 
-  # Global mutations of the taxonomy were inherited staff tools. A grant to
-  # edit an asset's ordinary taggings is not authority over every tagged asset.
-  defp load_tag_for_action(_actor, action, _slug, _preloads) when action != :show,
+  # Workspace grants to edit asset taggings do not authorize global taxonomy
+  # changes. Preserve inherited role checks only for trusted internal callers;
+  # the application endpoint never mounts these staff routes.
+  defp load_tag_for_action(%Actor{workspace_subject: subject}, action, _slug, _preloads)
+       when is_binary(subject) and action != :show,
     do: {:error, :unauthorized}
 
   defp load_tag_for_action(actor, action, slug, preloads) when is_binary(slug) do

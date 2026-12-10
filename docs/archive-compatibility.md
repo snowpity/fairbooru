@@ -9,8 +9,8 @@ controller and domain behavior coverage. It is not mounted by the application.
 checks that representative closed routes remain unavailable through the public
 endpoint; passing a legacy controller test does not make that feature public.
 Workspace actors also cannot use inherited role abilities through direct image
-context calls; legacy role-authorized context behavior remains for internal,
-non-Workspace callers only.
+or taxonomy context calls; legacy role-authorized context behavior remains for
+internal, non-Workspace callers only.
 
 ## Restored without new privileges
 
