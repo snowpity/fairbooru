@@ -31,10 +31,7 @@ x-app-environment: &app-environment
   SITE_DOMAINS: ${SITE_DOMAINS:?Set SITE_DOMAINS in the host .env}
   CDN_HOST: ${CDN_HOST:?Set CDN_HOST in the host .env}
   ANONYMOUS_NAME_SALT: ${ANONYMOUS_NAME_SALT:?Set ANONYMOUS_NAME_SALT in the host .env}
-  HCAPTCHA_SECRET_KEY: ${HCAPTCHA_SECRET_KEY:?Set HCAPTCHA_SECRET_KEY in the host .env}
-  HCAPTCHA_SITE_KEY: ${HCAPTCHA_SITE_KEY:?Set HCAPTCHA_SITE_KEY in the host .env}
   PASSWORD_PEPPER: ${PASSWORD_PEPPER:?Set PASSWORD_PEPPER in the host .env}
-  TUMBLR_API_KEY: ${TUMBLR_API_KEY:?Set TUMBLR_API_KEY in the host .env}
   OTP_SECRET_KEY: ${OTP_SECRET_KEY:?Set OTP_SECRET_KEY in the host .env}
   MAILER_ADDRESS: ${MAILER_ADDRESS:?Set MAILER_ADDRESS in the host .env}
   SMTP_RELAY: ${SMTP_RELAY:?Set SMTP_RELAY in the host .env}

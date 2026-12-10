@@ -71,8 +71,6 @@ once and rejects empty values:
 | `SITE_DOMAINS`                                             | `marefairdev.org`                                                   |
 | `CDN_HOST`                                                 | `marefairdev.org`                                                   |
 | `ANONYMOUS_NAME_SALT`, `PASSWORD_PEPPER`, `OTP_SECRET_KEY` | Independent high-entropy secret values                              |
-| `HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY`                 | The site key and secret from the configured hCaptcha account        |
-| `TUMBLR_API_KEY`                                           | The configured Tumblr API key                                       |
 | `MAILER_ADDRESS`                                           | A sender address, e.g. `noreply@marefair.org`                       |
 | `SMTP_RELAY`, `SMTP_USERNAME`, `SMTP_PASSWORD`             | The approved SMTP relay and credentials                             |
 | `S3_REGION`                                                | `auto` for the bundled S3-compatible file service                   |
@@ -95,6 +93,13 @@ settings for grant-protected archive actions. They are intentionally not needed
 for Workspace sign-in or public reads. If they are absent or Janny is
 unavailable, protected archive actions remain denied; do not replace them with
 a local role, password, or API-key fallback.
+
+`TUMBLR_API_KEY` is not required: the Tumblr scraper is retained for inherited
+code, but it declines Tumblr URLs without a configured key. hCaptcha keys are
+also not required by the mounted `ArchiveRouter`; its active controllers do not
+use `CaptchaPlug` or `CheckCaptchaPlug`. Those legacy plugs remain unchanged
+and continue to reject invalid challenges if a route using them is deliberately
+restored.
 
 The Compose file injects `.env` into the app and worker. The web container gets
 only the explicit proxy, base-path, and S3 settings it needs; it does not receive

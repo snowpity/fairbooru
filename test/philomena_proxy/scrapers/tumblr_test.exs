@@ -1,5 +1,5 @@
 defmodule PhilomenaProxy.Scrapers.TumblrTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias PhilomenaProxy.Camo
   alias PhilomenaProxy.Scrapers.Tumblr
@@ -38,6 +38,21 @@ defmodule PhilomenaProxy.Scrapers.TumblrTest do
   #{@second}/s540x810/89abcdef0123456789abcdef0123456789abcdef.png 540w"/></figure>
   """
 
+  setup do
+    previous_api_key = Application.get_env(:philomena, :tumblr_api_key)
+    Application.put_env(:philomena, :tumblr_api_key, "synthetic-tumblr-key")
+
+    on_exit(fn ->
+      if is_nil(previous_api_key) do
+        Application.delete_env(:philomena, :tumblr_api_key)
+      else
+        Application.put_env(:philomena, :tumblr_api_key, previous_api_key)
+      end
+    end)
+
+    :ok
+  end
+
   defp scrape(post) do
     test_pid = self()
 
@@ -62,6 +77,16 @@ defmodule PhilomenaProxy.Scrapers.TumblrTest do
   defp image(url), do: %{url: url, camo_url: Camo.image_url(url)}
 
   describe "scrape/2" do
+    test "declines Tumblr URLs without an API key" do
+      Application.delete_env(:philomena, :tumblr_api_key)
+
+      Req.Test.stub(PhilomenaProxy.Http, fn _conn ->
+        flunk("Tumblr requests must not be sent without an API key")
+      end)
+
+      assert Tumblr.scrape(URI.parse(@post_url), @post_url) == nil
+    end
+
     test "requests the post by id from the blog's photo posts endpoint" do
       scrape(post("answer", "answer", @answer_html))
 
