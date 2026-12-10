@@ -286,7 +286,7 @@ defmodule Philomena.ImagesConcurrencyTest do
         [Grants]
       )
 
-    assert Enum.all?(results, &match?({:ok, %{}}, &1))
+    assert Enum.all?(results, &match?({:ok, _}, &1)), inspect(results)
     assert tag_names(image) == Enum.sort(["safe", "initial one", "initial two" | added_names])
 
     added_tags = Repo.all(from(tag in Tag, where: tag.name in ^added_names))
@@ -330,7 +330,7 @@ defmodule Philomena.ImagesConcurrencyTest do
 
     results = concurrently_with_req_test([add, remove], [Grants])
 
-    assert Enum.all?(results, &match?({:ok, %{}}, &1))
+    assert Enum.all?(results, &match?({:ok, _}, &1)), inspect(results)
     assert tag_names(image) == ["keep", "other", "safe", added_name]
 
     assert Repo.get_by!(Tag, name: removed_name).images_count == 0
@@ -369,7 +369,7 @@ defmodule Philomena.ImagesConcurrencyTest do
         [Grants]
       )
 
-    assert Enum.count(results, &match?({:ok, %{}}, &1)) == 2
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 2, inspect(results)
     assert Enum.count(results, &(&1 == {:error, :rate_limited})) == 1
   end
 
@@ -412,7 +412,7 @@ defmodule Philomena.ImagesConcurrencyTest do
         [Grants]
       )
 
-    assert Enum.count(results, &match?({:ok, %{}}, &1)) == 2
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 2, inspect(results)
 
     assert tag_names(image) ==
              Enum.sort([

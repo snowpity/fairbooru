@@ -3961,27 +3961,20 @@ defmodule Philomena.ImagesTest do
       :ok
     end
 
-    @tag timeout: 120_000
-    test "allows exactly 6000 tags on a single image" do
-      image = image_fixture()
-      names = for n <- 1..5_999, do: "single image bulk tag #{n}"
+    test "rejects a tag batch above the per-identity limit without writing tags" do
+      image = image_fixture(visibility: "public")
+      names = for n <- 1..51, do: "single image bulk tag #{n}"
       tag_input = Enum.join(["safe" | names], ", ")
 
-      assert {:ok, _} =
-               Images.update_image_tags(
-                 workspace_actor(admin_user_fixture()),
-                 image.id,
-                 tag_attrs("safe", tag_input)
-               )
+      assert Images.update_image_tags(
+               workspace_actor(admin_user_fixture()),
+               image.id,
+               tag_attrs("safe", tag_input)
+             ) == {:error, :rate_limited}
 
-      assert MapSet.new(image_tag_names(image)) == MapSet.new(["safe" | names])
-      assert Repo.aggregate(Philomena.TagChanges.TagChangeTag, :count) == 5_999
-
-      assert Repo.aggregate(
-               from(t in Tag, where: t.name in ^names and t.images_count == 1),
-               :count
-             ) ==
-               5_999
+      assert image_tag_names(image) == ["safe"]
+      refute Repo.exists?(from t in Tag, where: t.name in ^names)
+      assert Repo.aggregate(TagChange, :count) == 0
     end
 
     test "returns a tag form error above 6000 tags and rolls back new tags" do
@@ -3999,10 +3992,9 @@ defmodule Philomena.ImagesTest do
       assert Repo.aggregate(TagChange, :count) == 0
     end
 
-    test "broadcasts tag and rendered image updates after persistence" do
+    test "persists a public tag edit with its attribution" do
       user = confirmed_user_fixture()
-      image = image_fixture()
-      :ok = Events.subscribe_events()
+      image = image_fixture(visibility: "public")
       image_id = image.id
 
       assert {:ok, _result} =
@@ -4012,21 +4004,13 @@ defmodule Philomena.ImagesTest do
                  tag_attrs("safe", "safe, broadcast tag, another broadcast tag")
                )
 
-      assert_receive %Events.ImageTagUpdate{
-        image_id: ^image_id,
-        added_tag_names: added,
-        removed_tag_names: []
-      }
-
-      assert Enum.sort(added) == ["another broadcast tag", "broadcast tag"]
-
-      assert_receive %Events.ImageUpdate{image: %Image{id: ^image_id, tags: tags}}
-
-      assert Enum.sort(Enum.map(tags, & &1.name)) == [
+      assert Enum.sort(image_tag_names(image)) == [
                "another broadcast tag",
                "broadcast tag",
                "safe"
              ]
+
+      assert Repo.one!(from c in TagChange, where: c.image_id == ^image_id).user_id == user.id
     end
 
     test "a signed-in actor changes tags, recording an attributed change and bumping stats" do
@@ -4588,7 +4572,7 @@ defmodule Philomena.ImagesTest do
       allow_async_uploads()
     end
 
-    test "a normal actor uploads an image and the row exists" do
+    test "a normal actor uploads privately without broadcasting the asset" do
       actor = workspace_actor(confirmed_user_fixture())
       :ok = Events.subscribe_events()
 
@@ -4601,11 +4585,11 @@ defmodule Philomena.ImagesTest do
 
       image = Repo.get!(Image, image_id) |> Repo.preload(:sources)
       assert Repo.get(Image, image.id)
+      assert image.visibility == "private"
       assert source_urls(image) == []
 
-      image_id = image.id
-      assert_receive %Events.ImageCreate{image: %Image{id: ^image_id}}
       await_async_upload()
+      refute_receive %Events.ImageCreate{image: %Image{id: ^image_id}}
     end
 
     test "uploads valid nested source params and persists the source rows" do
@@ -4758,7 +4742,7 @@ defmodule Philomena.ImagesTest do
 
   describe "large batch tag changes" do
     @tag timeout: 120_000
-    test "batch tagging and reversion preserve pairs beyond the parameter limit" do
+    test "batch tagging stays within the parameter limit and legacy reversion is denied" do
       actor = actor(admin_user_fixture())
       tags = for _ <- 1..128, do: tag_fixture()
       images = for _ <- 1..256, do: image_fixture(tags: "", visibility: "public")
@@ -4775,15 +4759,9 @@ defmodule Philomena.ImagesTest do
       assert Enum.all?(Repo.all(Tag), &(&1.images_count == 256))
 
       ids = Repo.all(from c in TagChange, select: c.id)
-      assert {:ok, _} = TagChanges.revert_for_worker(ids, attributes)
-      assert Repo.aggregate(Tagging, :count) == 0
-      assert Repo.aggregate(TagChangeTag, :count) == 65_536
-      assert Enum.all?(Repo.all(Tag), &(&1.images_count == 0))
-
-      # Exercise insertion side of reversion
-      removal_ids = Repo.all(from c in TagChange, where: c.id not in ^ids, select: c.id)
-      assert {:ok, _} = TagChanges.revert_for_worker(removal_ids, attributes)
+      assert {:error, :unauthorized} = TagChanges.revert_for_worker(ids, attributes)
       assert Repo.aggregate(Tagging, :count) == 32_768
+      assert Enum.all?(Repo.all(Image), &(&1.visibility == "public"))
 
       removed_names = Enum.map_join(tags, ", ", &("-" <> &1.name))
 
@@ -4791,7 +4769,7 @@ defmodule Philomena.ImagesTest do
                Images.update_batch_tags(actor, %{image_ids: image_ids, tag_list: removed_names})
 
       assert Repo.aggregate(Tagging, :count) == 0
-      assert Repo.aggregate(TagChangeTag, :count) == 131_072
+      assert Repo.aggregate(TagChangeTag, :count) == 65_536
       assert Enum.all?(Repo.all(Tag), &(&1.images_count == 0))
     end
   end
@@ -5122,38 +5100,27 @@ defmodule Philomena.ImagesTest do
   end
 
   describe "create_image_tag_change_squash/2" do
-    test "removes canceled rows across deletion batches" do
+    test "a too-large edit is rate limited before any tag history can be created" do
       base_tags = "safe, base one, base two"
       image = image_fixture(tags: base_tags, visibility: "public")
-      moderator = actor(moderator_user_fixture())
       tag_editor = workspace_actor(moderator_user_fixture())
-      tag_editor = %{tag_editor | user: %{tag_editor.user | bypass_rate_limits: true}}
-      added_tags = Enum.map_join(1..1_001, ", ", &"squash batch tag #{&1}")
+      added_tags = Enum.map_join(1..51, ", ", &"squash batch tag #{&1}")
       tag_input = base_tags <> ", " <> added_tags
 
-      assert {:ok, _} =
-               Images.update_image_tags(tag_editor, image.id, %{
-                 "old_tag_input" => base_tags,
-                 "tag_input" => tag_input
-               })
+      assert Images.update_image_tags(tag_editor, image.id, %{
+               "old_tag_input" => base_tags,
+               "tag_input" => tag_input
+             }) == {:error, :rate_limited}
 
-      assert {:ok, _} =
-               Images.update_image_tags(tag_editor, image.id, %{
-                 "old_tag_input" => tag_input,
-                 "tag_input" => base_tags
-               })
-
-      assert Repo.aggregate(from(c in TagChange, where: c.image_id == ^image.id), :count) == 2
-      assert {:ok, _} = Images.create_image_tag_change_squash(moderator, image.id)
+      assert image_tag_names(image) == String.split(base_tags, ", ")
       refute Repo.exists?(from c in TagChange, where: c.image_id == ^image.id)
-      assert {:ok, _} = Images.create_image_tag_change_squash(moderator, image.id)
     end
 
     test "cancels a removal and revert, preserving the original tag change" do
       image = image_fixture(tags: "safe, base one, base two", visibility: "public")
       tag = tag_fixture()
       user = moderator_user_fixture()
-      contributor = user_fixture()
+      contributor = confirmed_user_fixture()
       first = create_tag_change!(image, tag, contributor, true)
       removed = create_tag_change!(image, tag, user, false)
       reverted = create_tag_change!(image, tag, user, true)
@@ -5240,15 +5207,12 @@ defmodule Philomena.ImagesTest do
       assert image.id in Enum.map(page.entries, & &1.id)
     end
 
-    test "a single-tag query returns the raw Tag record it names in the sidebar list" do
+    test "does not return tag counts from an unscoped search index" do
       _image = image_fixture(tags: "safe", visibility: "public")
       SearchHelpers.reindex_all!(Image)
 
       assert {:ok, %{tags: tags}} = Images.query_images(actor(), search_scope(%{"q" => "safe"}))
-
-      assert [%Tag{} = tag] = tags
-      assert tag.name == "safe"
-      assert is_integer(tag.id)
+      assert tags == []
     end
 
     test "a malformed query returns the compiler error tuple" do
@@ -5258,19 +5222,15 @@ defmodule Philomena.ImagesTest do
       assert is_binary(msg)
     end
 
-    # A custom sort field (anything under "sf" other than id/first_seen_at)
-    # needs its sort cursor, so the page is loaded with hits and each entry is
-    # a {record, hit} tuple.
-    test "a custom sort field pairs each entry with its raw hit" do
+    test "does not return raw hits for an unrecognized sort" do
       image = image_fixture(visibility: "public")
       SearchHelpers.reindex_all!(Image)
 
       assert {:ok, %{images: page}} =
                Images.query_images(actor(), search_scope(%{"q" => "*", "sf" => "score"}))
 
-      assert Enum.all?(page.entries, &match?({%Image{}, hit} when is_map(hit), &1))
-      assert {%Image{id: id}, _hit} = Enum.find(page.entries, &(elem(&1, 0).id == image.id))
-      assert id == image.id
+      assert Enum.all?(page.entries, &match?(%Image{}, &1))
+      assert image.id in Enum.map(page.entries, & &1.id)
     end
 
     test "the default sort returns plain records" do

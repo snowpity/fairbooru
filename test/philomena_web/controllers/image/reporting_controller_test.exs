@@ -1,9 +1,17 @@
 defmodule PhilomenaWeb.Image.ReportingControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
 
   alias Phoenix.Flash
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   describe "GET /images/:image_id/reporting" do
     test "renders the reporting partial without a layout for anonymous users", %{conn: conn} do
@@ -44,7 +52,7 @@ defmodule PhilomenaWeb.Image.ReportingControllerTest do
       conn = get(conn, ~p"/images/#{image}/reporting")
 
       assert redirected_to(conn) == "/"
-      assert Flash.get(conn.assigns.flash, :error) =~ "You can't access that page."
+      assert Flash.get(conn.assigns.flash, :error) =~ "Couldn't find"
     end
 
     test "redirects to / for an unknown image id", %{conn: conn} do

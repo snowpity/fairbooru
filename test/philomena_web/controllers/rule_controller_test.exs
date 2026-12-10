@@ -48,7 +48,7 @@ defmodule PhilomenaWeb.RuleControllerTest do
       assert get_resp_header(rendered, "cache-control") == ["private, no-store"]
       assert html =~ "Public posting rules"
       assert html =~ "&lt;b&gt;Text only&lt;/b&gt;"
-      assert html =~ ~s(aria-label="Archive")
+      assert html =~ ~s(aria-label="Archive sections")
       refute html =~ "secret-art-label"
       refute html =~ "/img/"
       refute html =~ "/images/#{image.id}"

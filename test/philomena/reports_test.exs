@@ -9,7 +9,8 @@ defmodule Philomena.ReportsTest do
   import Philomena.ConversationsFixtures
   import Philomena.ForumsFixtures
   import Philomena.GalleriesFixtures
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.ModNotesFixtures
   import Philomena.ReportsFixtures
   import Philomena.RulesFixtures
@@ -35,6 +36,13 @@ defmodule Philomena.ReportsTest do
   alias PhilomenaQuery.SearchHelpers
 
   @pagination %{page_number: 1, page_size: 25}
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   @ban %{
     reason: "Rule #0",
@@ -134,7 +142,7 @@ defmodule Philomena.ReportsTest do
       hidden = image_fixture(%{hidden_from_users: true})
 
       assert Reports.new_report(actor(confirmed_user_fixture()), {:image, hidden.id}) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
 
       conversation =
         conversation_fixture(confirmed_user_fixture(), confirmed_user_fixture())

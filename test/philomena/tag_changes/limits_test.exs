@@ -74,14 +74,14 @@ defmodule Philomena.TagChanges.LimitsTest do
         [role: "assistant"],
         [bypass_rate_limits: true]
       ] do
-    test "#{inspect(attrs)} users are exempt" do
+    test "#{inspect(attrs)} does not bypass the tag change limit" do
       user = struct!(%User{id: System.unique_integer([:positive])}, unquote(attrs))
       ip = unique_ip()
       track(user, ip)
 
-      assert Limits.record_action(user, ip, @tag_limit * 10, @rating_limit * 10) == :ok
-      assert Limits.rollback_action(user, ip, 1, 1) == :ok
-      assert Redix.command!(:redix, ["GET", "rltcn:u:#{user.id}"]) == nil
+      assert Limits.record_action(user, ip, @tag_limit, 0) == :ok
+      assert Limits.record_action(user, ip, 1, 0) == {:error, :rate_limited}
+      assert Redix.command!(:redix, ["GET", "rltcn:u:#{user.id}"]) == "50"
     end
   end
 end

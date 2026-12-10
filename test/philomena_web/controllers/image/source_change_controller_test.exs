@@ -2,9 +2,17 @@ defmodule PhilomenaWeb.Image.SourceChangeControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
   import Philomena.AttributionFixtures
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
 
   alias Philomena.Images
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   describe "GET /images/:image_id/source_changes" do
     test "lists source changes for anonymous users", %{conn: conn} do

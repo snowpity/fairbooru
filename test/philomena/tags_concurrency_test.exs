@@ -7,6 +7,7 @@ defmodule Philomena.TagsConcurrencyTest do
   import Philomena.FiltersFixtures
 
   alias Philomena.Images
+  alias Philomena.Archive.Grants
   alias Philomena.DnpEntries
   alias Philomena.Filters
   alias Philomena.ModerationLogs.ModerationLog
@@ -19,6 +20,12 @@ defmodule Philomena.TagsConcurrencyTest do
   import Philomena.AttributionFixtures
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
+
+  defp allow_edit_tags do
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+  end
 
   test "overlapping vectorized counter updates complete in primary-key lock order" do
     tags = Enum.map(1..4, fn index -> tag_fixture(name: "counter tag #{index}") end)
@@ -221,6 +228,8 @@ defmodule Philomena.TagsConcurrencyTest do
     target = tag_fixture(name: unique_tag_name())
     added = unique_tag_name()
     image = image_fixture(tags: "safe, #{source.name}")
+    actor = workspace_actor(admin_user_fixture())
+    allow_edit_tags()
 
     source =
       source
@@ -228,22 +237,25 @@ defmodule Philomena.TagsConcurrencyTest do
       |> Repo.update!()
 
     results =
-      concurrently([
-        fn -> Tags.perform_alias(source.id, target.id) end,
-        fn ->
-          Images.update_image_tags(
-            actor(admin_user_fixture()),
-            image.id,
-            %{
-              "old_tag_input" => "safe, #{source.name}",
-              "tag_input" => "safe, #{source.name}, #{added}"
-            }
-          )
-        end
-      ])
+      concurrently_with_req_test(
+        [
+          fn -> Tags.perform_alias(source.id, target.id) end,
+          fn ->
+            Images.update_image_tags(
+              actor,
+              image.id,
+              %{
+                "old_tag_input" => "safe, #{source.name}",
+                "tag_input" => "safe, #{source.name}, #{added}"
+              }
+            )
+          end
+        ],
+        [Grants]
+      )
 
     assert Enum.count(results, &(&1 == :ok)) == 1
-    assert Enum.count(results, &match?({:ok, %{}}, &1)) == 1
+    assert Enum.count(results, &match?({:ok, _}, &1)) == 1
 
     tag_ids =
       image
@@ -300,29 +312,33 @@ defmodule Philomena.TagsConcurrencyTest do
     tag = tag_fixture(name: unique_tag_name())
     image_fixture(tags: "safe, filler, #{tag.name}")
     other_image = image_fixture(tags: "safe, filler, initial")
-    admin = admin_user_fixture()
+    actor = workspace_actor(admin_user_fixture())
+    allow_edit_tags()
 
     tag
     |> Ecto.Changeset.change(images_count: 99)
     |> Repo.update!()
 
     results =
-      concurrently([
-        fn -> Tags.perform_reindex_images(tag.id) end,
-        fn ->
-          Images.update_image_tags(
-            actor(admin),
-            other_image.id,
-            %{
-              "old_tag_input" => "safe, filler, initial",
-              "tag_input" => "safe, filler, initial, #{tag.name}"
-            }
-          )
-        end
-      ])
+      concurrently_with_req_test(
+        [
+          fn -> Tags.perform_reindex_images(tag.id) end,
+          fn ->
+            Images.update_image_tags(
+              actor,
+              other_image.id,
+              %{
+                "old_tag_input" => "safe, filler, initial",
+                "tag_input" => "safe, filler, initial, #{tag.name}"
+              }
+            )
+          end
+        ],
+        [Grants]
+      )
 
     assert Enum.any?(results, &(&1 == :ok))
-    assert Enum.any?(results, &match?({:ok, %{}}, &1))
+    assert Enum.any?(results, &match?({:ok, _}, &1))
     assert Repo.reload!(tag).images_count == 2
   end
 end

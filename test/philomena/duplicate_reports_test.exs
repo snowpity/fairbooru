@@ -6,12 +6,13 @@ defmodule Philomena.DuplicateReportsTest do
   alias Philomena.DuplicateReports.DuplicateReport
   alias Philomena.DuplicateReports.SearchResult
   alias Philomena.Images.Image
+  alias Philomena.ImagesFixtures
   alias Philomena.ModerationLogs.ModerationLog
   alias Philomena.Repo
 
   import Philomena.AttributionFixtures
   import Philomena.DuplicateReportsFixtures
-  import Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
 
   @ban %{
@@ -21,6 +22,13 @@ defmodule Philomena.DuplicateReportsTest do
     type: "User"
   }
   @pagination %{page_number: 1, page_size: 25}
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   defp only_moderation_log!, do: Repo.one!(ModerationLog)
 
@@ -201,7 +209,7 @@ defmodule Philomena.DuplicateReportsTest do
       hidden = hide_image(image_fixture(visibility: "public"))
 
       assert DuplicateReports.new_duplicate_report(actor(), hidden.id) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
 
       assert DuplicateReports.new_duplicate_report(actor(), "not-an-id") ==
                {:error, :not_found}
@@ -267,10 +275,10 @@ defmodule Philomena.DuplicateReportsTest do
       end
 
       assert DuplicateReports.create_duplicate_report(actor(), hidden.id, visible.id, %{}) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
 
       assert DuplicateReports.create_duplicate_report(actor(), visible.id, hidden.id, %{}) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
     end
 
     test "checks a ban before locators and accepts anonymous attribution" do
@@ -337,48 +345,32 @@ defmodule Philomena.DuplicateReportsTest do
   end
 
   describe "create_duplicate_report_accept/2" do
-    test "atomically accepts, rejects competing reports, merges, and logs" do
+    test "cannot merge a report without an archive mutation grant" do
       moderator = moderator_user_fixture()
       source = image_fixture()
       target = image_fixture()
       report = duplicate_report_fixture(source, target)
       other = duplicate_report_fixture(target, source)
 
-      assert {:ok, result, affected_reports} =
-               DuplicateReports.create_duplicate_report_accept(actor(moderator), report.id)
+      assert DuplicateReports.create_duplicate_report_accept(actor(moderator), report.id) ==
+               {:error, :unauthorized}
 
-      assert result.state == "accepted"
-
-      assert Map.new(affected_reports, &{&1.id, &1.state}) ==
-               %{report.id => "accepted", other.id => "rejected"}
-
-      assert Enum.all?(affected_reports, &Ecto.assoc_loaded?(&1.image.tags))
-      refute Enum.any?(affected_reports, &Comparison.mergeable?/1)
-      assert Repo.get!(DuplicateReport, other.id).state == "rejected"
-
-      source = Repo.get!(Image, source.id)
-      assert source.hidden_from_users
-      assert source.duplicate_id == target.id
-
-      log = only_moderation_log!()
-      assert log.user_id == moderator.id
-      assert log.type == "DuplicateReport.Accept:create"
-      assert log.subject_path == "/images/#{source.id}"
-      assert log.body == "Accepted duplicate report, merged #{source.id} into #{target.id}"
+      assert Repo.get!(DuplicateReport, report.id).state == "open"
+      assert Repo.get!(DuplicateReport, other.id).state == "open"
+      refute Repo.reload!(source).hidden_from_users
+      assert is_nil(Repo.reload!(source).duplicate_id)
+      assert Repo.aggregate(ModerationLog, :count) == 0
     end
 
-    test "an already accepted report returns a changeset and writes no second log" do
+    test "an open report is unchanged when merge access is denied" do
       moderator = actor(moderator_user_fixture())
       report = duplicate_report_fixture(image_fixture(), image_fixture())
 
-      assert {:ok, _report, _affected_reports} =
-               DuplicateReports.create_duplicate_report_accept(moderator, report.id)
+      assert DuplicateReports.create_duplicate_report_accept(moderator, report.id) ==
+               {:error, :unauthorized}
 
-      assert {:error, changeset} =
-               DuplicateReports.create_duplicate_report_accept(moderator, report.id)
-
-      assert changeset.errors[:state] == {"must be open or claimed", []}
-      assert Repo.aggregate(ModerationLog, :count) == 1
+      assert Repo.get!(DuplicateReport, report.id).state == "open"
+      assert Repo.aggregate(ModerationLog, :count) == 0
     end
 
     test "a hidden source or target rejects the merge and rolls back the audit log" do
@@ -394,8 +386,8 @@ defmodule Philomena.DuplicateReportsTest do
           :target -> hide_image(target)
         end
 
-        assert {:error, %Ecto.Changeset{}} =
-                 DuplicateReports.create_duplicate_report_accept(moderator, report.id)
+        assert DuplicateReports.create_duplicate_report_accept(moderator, report.id) ==
+                 {:error, :unauthorized}
 
         assert Repo.get!(DuplicateReport, report.id).state == "open"
       end
@@ -405,24 +397,22 @@ defmodule Philomena.DuplicateReportsTest do
   end
 
   describe "create_duplicate_report_accept_reverse/2" do
-    test "accepts an existing reverse report and returns both updated rows" do
+    test "does not accept an existing reverse report without an archive grant" do
       moderator = actor(moderator_user_fixture())
       source = image_fixture()
       target = image_fixture()
       original = duplicate_report_fixture(source, target)
       reverse = duplicate_report_fixture(target, source)
 
-      assert {:ok, accepted, affected_reports} =
-               DuplicateReports.create_duplicate_report_accept_reverse(moderator, original.id)
+      assert DuplicateReports.create_duplicate_report_accept_reverse(moderator, original.id) ==
+               {:error, :unauthorized}
 
-      assert accepted.id == reverse.id
-      assert accepted.state == "accepted"
-
-      assert Map.new(affected_reports, &{&1.id, &1.state}) ==
-               %{original.id => "rejected", reverse.id => "accepted"}
+      assert Repo.get!(DuplicateReport, original.id).state == "open"
+      assert Repo.get!(DuplicateReport, reverse.id).state == "open"
+      assert Repo.aggregate(ModerationLog, :count) == 0
     end
 
-    test "inserts a fresh reverse report when the existing one was rejected" do
+    test "does not insert a reverse report when merge access is denied" do
       moderator = actor(moderator_user_fixture())
       source = image_fixture()
       target = image_fixture()
@@ -430,69 +420,47 @@ defmodule Philomena.DuplicateReportsTest do
       {:ok, _rejected} = DuplicateReports.create_duplicate_report_reject(moderator, rejected.id)
       original = duplicate_report_fixture(source, target)
 
-      assert {:ok, accepted, affected_reports} =
-               DuplicateReports.create_duplicate_report_accept_reverse(moderator, original.id)
+      report_count = Repo.aggregate(DuplicateReport, :count)
 
-      assert accepted.id not in [rejected.id, original.id]
-      assert accepted.state == "accepted"
+      assert DuplicateReports.create_duplicate_report_accept_reverse(moderator, original.id) ==
+               {:error, :unauthorized}
 
-      assert Map.new(affected_reports, &{&1.id, &1.state}) ==
-               %{original.id => "rejected", accepted.id => "accepted"}
-
+      assert Repo.aggregate(DuplicateReport, :count) == report_count
+      assert Repo.get!(DuplicateReport, original.id).state == "open"
       assert Repo.get!(DuplicateReport, rejected.id).state == "rejected"
+      assert Repo.aggregate(ModerationLog, :count) == 1
     end
 
-    test "rejects the original, accepts the reverse report, merges, and logs" do
+    test "does not reverse-merge or log without an archive grant" do
       moderator = moderator_user_fixture()
       source = image_fixture()
       target = image_fixture()
       original = duplicate_report_fixture(source, target)
 
-      assert {:ok, result, affected_reports} =
-               DuplicateReports.create_duplicate_report_accept_reverse(
-                 actor(moderator),
-                 original.id
-               )
+      assert DuplicateReports.create_duplicate_report_accept_reverse(
+               actor(moderator),
+               original.id
+             ) == {:error, :unauthorized}
 
-      assert Repo.get!(DuplicateReport, original.id).state == "rejected"
-      assert result.image_id == target.id
-      assert result.duplicate_of_image_id == source.id
-      assert result.state == "accepted"
-
-      assert Map.new(affected_reports, &{&1.id, &1.state}) ==
-               %{original.id => "rejected", result.id => "accepted"}
-
-      refute Enum.any?(affected_reports, &Comparison.mergeable?/1)
-
-      target = Repo.get!(Image, target.id)
-      assert target.hidden_from_users
-      assert target.duplicate_id == source.id
-
-      log = only_moderation_log!()
-      assert log.user_id == moderator.id
-      assert log.type == "DuplicateReport.AcceptReverse:create"
-      assert log.subject_path == "/images/#{target.id}"
-
-      assert log.body ==
-               "Reverse-accepted duplicate report, merged #{target.id} into #{source.id}"
+      assert Repo.get!(DuplicateReport, original.id).state == "open"
+      refute Repo.reload!(target).hidden_from_users
+      assert is_nil(Repo.reload!(target).duplicate_id)
+      assert Repo.aggregate(ModerationLog, :count) == 0
     end
 
-    test "truncates a long reason before appending the reverse-accepted suffix" do
-      moderator = moderator_user_fixture()
+    test "does not rewrite a long reason when merge access is denied" do
+      moderator = actor(moderator_user_fixture())
       source = image_fixture()
       target = image_fixture()
       reason = String.duplicate("x", 250)
       original = duplicate_report_fixture(source, target, nil, %{"reason" => reason})
 
-      assert {:ok, reverse_report, _affected_reports} =
-               DuplicateReports.create_duplicate_report_accept_reverse(
-                 actor(moderator),
-                 original.id
-               )
+      assert DuplicateReports.create_duplicate_report_accept_reverse(moderator, original.id) ==
+               {:error, :unauthorized}
 
-      assert byte_size(reverse_report.reason) == 250
-      assert String.ends_with?(reverse_report.reason, "\n(Reverse accepted)")
-      assert String.starts_with?(reverse_report.reason, String.duplicate("x", 231))
+      assert Repo.get!(DuplicateReport, original.id).reason == reason
+      assert Repo.aggregate(DuplicateReport, :count) == 1
+      assert Repo.aggregate(ModerationLog, :count) == 0
     end
   end
 

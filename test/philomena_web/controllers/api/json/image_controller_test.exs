@@ -17,7 +17,6 @@ defmodule PhilomenaWeb.Api.Json.ImageControllerTest do
           sources: ["https://example.com/art/1", "https://example.com/art/2"]
         )
 
-      origin = PhilomenaWeb.Endpoint.url()
       [tag] = image.tags
 
       conn = get(conn, ~p"/api/v1/json/images/#{image.id}")
@@ -43,8 +42,7 @@ defmodule PhilomenaWeb.Api.Json.ImageControllerTest do
                  "name" => "test.png",
                  "sha512_hash" => image.image_sha512_hash,
                  "orig_sha512_hash" => image.image_orig_sha512_hash,
-                 "visibility" => "public",
-                 "tags" => ["[public]", "safe"],
+                 "tags" => ["safe"],
                  "tag_ids" => [tag.id],
                  "tag_count" => 1,
                  "uploader" => nil,
@@ -63,17 +61,16 @@ defmodule PhilomenaWeb.Api.Json.ImageControllerTest do
                    "https://example.com/art/1",
                    "https://example.com/art/2"
                  ],
-                 "view_url" => "#{origin}/img/view/#{year}/#{month}/#{day}/#{image.id}__safe.png",
+                 "view_url" => "/img/view/#{year}/#{month}/#{day}/#{image.id}__safe.png",
                  "representations" => %{
-                   "thumb_tiny" =>
-                     "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/thumb_tiny.png",
-                   "thumb_small" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "thumb" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "small" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "medium" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "large" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "tall" => "#{origin}/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
-                   "full" => "#{origin}/img/view/#{year}/#{month}/#{day}/#{image.id}.png"
+                   "thumb_tiny" => "/img/#{year}/#{month}/#{day}/#{image.id}/thumb_tiny.png",
+                   "thumb_small" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "thumb" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "small" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "medium" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "large" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "tall" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
+                   "full" => "/img/view/#{year}/#{month}/#{day}/#{image.id}.png"
                  },
                  "spoilered" => false,
                  "thumbnails_generated" => true,

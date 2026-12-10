@@ -51,11 +51,10 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
       assert html_response(conn, 200) =~ "Two Factor Authentication"
     end
 
-    test "renders even for a user without TOTP enabled", %{conn: conn} do
-      # NOTE: there is no guard against non-TOTP users reaching the form.
+    test "does not expose the second-factor form to a user without TOTP enabled", %{conn: conn} do
       user = confirmed_user_fixture()
       conn = conn |> workspace_login(user) |> get(~p"/sessions/totp/new")
-      assert html_response(conn, 200) =~ "Two Factor Authentication"
+      assert response(conn, 403) == ""
     end
   end
 
@@ -130,9 +129,6 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
     end
 
     test "a numeric token from a user without TOTP enabled is rejected", %{conn: conn} do
-      # NOTE: a non-TOTP user (no secret, no backup codes) now takes the
-      # invalid-token branch cleanly - totp_valid?/backup_code_valid? guard the
-      # nil fields - rather than crashing in the encryptor.
       user = confirmed_user_fixture()
 
       conn =
@@ -140,11 +136,9 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
         |> workspace_login(user)
         |> post(~p"/sessions/totp", %{"user" => %{"twofactor_token" => "123456"}})
 
-      assert redirected_to(conn) == "/"
-      assert Flash.get(conn.assigns.flash, :error) =~ "Invalid TOTP token entered"
-      refute get_session(conn, :user_token)
+      assert response(conn, 403) == ""
+      assert get_session(conn, :workspace_session)
       refute get_session(conn, :totp_token)
-      refute get_session(conn, :workspace_session)
     end
 
     test "a request without a user param is rejected", %{conn: conn} do

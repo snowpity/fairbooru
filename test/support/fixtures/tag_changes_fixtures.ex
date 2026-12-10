@@ -41,12 +41,8 @@ defmodule Philomena.TagChangesFixtures do
         |> Enum.join(", ")
       end
 
+    reset_tag_change_limits(attribution(arrangement_user))
     arrangement_actor = workspace_actor(arrangement_user)
-
-    arrangement_actor = %{
-      arrangement_actor
-      | user: %{arrangement_actor.user | bypass_rate_limits: true}
-    }
 
     {:ok, _result} =
       Images.update_image_tags(

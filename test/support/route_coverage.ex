@@ -66,6 +66,8 @@ defmodule PhilomenaWeb.RouteCoverage do
         content
         |> String.split("\n")
         |> Enum.flat_map(fn line ->
+          line = String.trim_trailing(line, "\r")
+
           case Regex.run(~r/^\[x\] (\S+) +(\S+) +(\S+) +(:\S+)$/, line) do
             [_, verb, path, controller, action] -> [{verb, path, controller, action}]
             _ -> []

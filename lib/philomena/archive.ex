@@ -17,6 +17,7 @@ defmodule Philomena.Archive do
 
   @preloads [:user, :intensity, :sources, tags: :aliases]
 
+  @doc "Loads an eligible image from SQL only when its visibility grants the actor access."
   def fetch(%Actor{} = actor, id) do
     with {:ok, key} <- IntegerId.parse(id),
          candidates = actor |> eligible() |> where([asset: i], i.id == ^key),
@@ -30,9 +31,11 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc "Lists visible images in a requested collection with SQL-derived totals."
   def list(%Actor{} = actor, params, collection \\ :images) do
     with {:ok, images} <- selected(actor, params),
-         {:ok, images} <- collection(images, collection),
+         images <- delay_home_images(images, actor, params, collection),
+         {:ok, images} <- collection(images, collection, params),
          {:ok, page, size} <- pagination(params) do
       {:ok,
        %{
@@ -43,6 +46,7 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc "Aggregates tags from the same access-filtered image selection used by archive search."
   def tags(%Actor{} = actor, params) do
     with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),
          {:ok, page, size} <- pagination(params) do
@@ -77,6 +81,7 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc "Aggregates galleries containing images visible to the actor."
   def galleries(%Actor{} = actor, params) do
     with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),
          {:ok, page, size} <- pagination(params) do
@@ -99,6 +104,7 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc "Builds displayed labels with one SQL-backed visibility label and no reserved-tag duplicates."
   def labels(%Image{} = image) do
     names = for tag <- image.tags, not Tag.reserved_name?(tag.name), do: tag.name
     [if(image.visibility == "public", do: "[public]", else: "[private]") | names]
@@ -112,7 +118,18 @@ defmodule Philomena.Archive do
     n = Map.get(scope.pagination, :page_size, 25)
     p = Map.get(scope.pagination, :page_number, 1)
 
-    with {:ok, result} <- list(actor, %{"q" => text, "per_page" => n, "page" => p}, collection) do
+    with {:ok, result} <-
+           list(
+             actor,
+             %{
+               "q" => text,
+               "per_page" => n,
+               "page" => p,
+               "sf" => sort_name(scope.sf),
+               "sd" => Atom.to_string(scope.sd)
+             },
+             collection
+           ) do
       {:ok,
        %Scrivener.Page{
          entries: result.images,
@@ -196,12 +213,36 @@ defmodule Philomena.Archive do
   defp search_user(nil), do: nil
   defp search_user(user), do: %{user | role: "user", role_map: %{}}
 
-  defp collection(q, :images), do: {:ok, order_by(q, [asset: i], desc: i.id)}
-  defp collection(q, :random), do: {:ok, order_by(q, fragment("random()"))}
+  defp delay_home_images(q, %Actor{user: user}, params, :images) do
+    if Map.get(params, "q") in [nil, ""] and delay_home_images?(user) do
+      cutoff = DateTime.add(DateTime.utc_now(:second), -180, :second)
 
-  defp collection(q, :featured) do
+      where(q, [asset: i], i.created_at <= ^cutoff and i.thumbnails_generated != false)
+    else
+      q
+    end
+  end
+
+  defp delay_home_images(q, _actor, _params, _collection), do: q
+
+  defp delay_home_images?(nil), do: true
+
+  defp delay_home_images?(%{role: role, settings: %{staff_delay_home_images: delay?}})
+       when role != "user",
+       do: delay?
+
+  defp delay_home_images?(%{settings: %{delay_home_images: delay?}}), do: delay?
+  defp delay_home_images?(_user), do: true
+
+  defp collection(q, :images, params), do: sort_images(q, params)
+  defp collection(q, :random, _params), do: {:ok, order_by(q, fragment("random()"))}
+
+  defp collection(q, :featured, _params) do
+    eligible_ids = select(q, [asset: i], i.id)
+
     featured =
       from f in ImageFeature,
+        where: f.image_id in subquery(eligible_ids),
         order_by: [desc: f.created_at, desc: f.image_id],
         select: f.image_id,
         limit: 1
@@ -209,7 +250,7 @@ defmodule Philomena.Archive do
     {:ok, where(q, [asset: i], i.id in subquery(featured))}
   end
 
-  defp collection(q, {:gallery, id}) do
+  defp collection(q, {:gallery, id}, _params) do
     case IntegerId.parse(id) do
       {:ok, key} ->
         scoped =
@@ -233,4 +274,44 @@ defmodule Philomena.Archive do
       _ -> {:error, :invalid_pagination}
     end
   end
+
+  defp sort_images(q, params) do
+    direction = if params["sd"] == "asc", do: :asc, else: :desc
+
+    case params["sf"] || "first_seen_at" do
+      "tag_count" ->
+        tag_counts =
+          from t in Tagging,
+            group_by: t.image_id,
+            select: %{image_id: t.image_id, count: count(t.tag_id)}
+
+        query =
+          from [asset: i] in q,
+            left_join: t in subquery(tag_counts),
+            on: t.image_id == i.id,
+            order_by: [
+              {^direction, coalesce(t.count, 0)},
+              {^direction, i.id}
+            ]
+
+        {:ok, query}
+
+      field_name when field_name in ["id", "first_seen_at", "score"] ->
+        field_name = String.to_existing_atom(field_name)
+
+        {:ok,
+         order_by(q, [asset: i], [
+           {^direction, field(i, ^field_name)},
+           {^direction, i.id}
+         ])}
+
+      _ ->
+        {:error, :invalid_search}
+    end
+  end
+
+  defp sort_name(:id), do: "id"
+  defp sort_name({:field, field}), do: Atom.to_string(field)
+  defp sort_name({:random, seed}), do: "random:#{seed}"
+  defp sort_name({:gallery, id}), do: "gallery_id:#{id}"
 end

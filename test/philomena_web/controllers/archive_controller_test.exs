@@ -2,6 +2,7 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
   use PhilomenaWeb.ConnCase, async: true
   @endpoint PhilomenaWeb.Endpoint
 
+  import Ecto.Query
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
 
@@ -78,12 +79,26 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
       Repo.insert!(%Interaction{gallery_id: gallery.id, image_id: image.id, position: pos})
     end
 
+    Repo.insert!(%ImageFeature{user_id: user.id, image_id: pub.id})
+    pub_id = pub.id
+
+    Repo.update_all(
+      where(ImageFeature, image_id: ^pub_id),
+      set: [created_at: DateTime.add(DateTime.utc_now(:second), -3600)]
+    )
+
     Repo.insert!(%ImageFeature{user_id: user.id, image_id: priv.id})
 
     assert %{"total" => 1, "images" => [%{"id" => id, "tags" => labels}]} =
              json_response(get(conn, "/api/v1/json/search/images"), 200)
 
     assert id == pub.id and labels == ["[public]", "shown"]
+
+    assert %{"provider_name" => "Fairbooru", "derpibooru_tags" => ["[public]", "shown"]} =
+             json_response(
+               get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{pub.id}"}),
+               200
+             )
 
     assert %{"total" => 0} =
              json_response(get(conn, "/api/v1/json/search", %{"q" => "[private]"}), 200)
@@ -100,9 +115,10 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     assert html_response(get(conn, "/galleries/#{gallery.id}"), 200) =~ "1 matching images"
     assert redirected_to(get(conn, "/images/random")) == "/images/#{pub.id}"
 
-    assert json_response(get(conn, "/api/v1/json/images/featured"), 404) == %{
-             "error" => "Not found"
-           }
+    assert %{"image" => %{"id" => featured_id}} =
+             json_response(get(conn, "/api/v1/json/images/featured"), 200)
+
+    assert featured_id == pub.id
 
     for asset <- [priv, hidden, unapproved] do
       assert response(get(conn, "/images/#{asset.id}"), 404) == "Not found."

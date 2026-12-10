@@ -3,7 +3,8 @@ defmodule PhilomenaWeb.Api.Json.Search.ImageControllerTest do
 
   @moduletag :search
 
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
 
   alias Philomena.Multi
@@ -11,6 +12,13 @@ defmodule PhilomenaWeb.Api.Json.Search.ImageControllerTest do
   alias Philomena.Images.Image
   alias PhilomenaQuery.Search
   alias PhilomenaQuery.SearchHelpers
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   setup do
     Search.clear_index!(Image)
@@ -107,7 +115,9 @@ defmodule PhilomenaWeb.Api.Json.Search.ImageControllerTest do
     test "returns 400 with a JSON error for an unparsable query", %{conn: conn} do
       conn = get(conn, ~p"/api/v1/json/search/images?q=)")
 
-      assert json_response(conn, 400) == %{"error" => "Imbalanced parentheses."}
+      assert json_response(conn, 400) == %{
+               "error" => "Unsupported archive search or pagination."
+             }
     end
   end
 

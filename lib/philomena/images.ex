@@ -100,6 +100,9 @@ defmodule Philomena.Images do
          do: {:ok, Repo.preload(image, preloads)}
   end
 
+  defp load_image_member(%Actor{}, :destroy, _image_id, _preloads),
+    do: {:error, :unauthorized}
+
   defp load_image_member(%Actor{workspace_subject: subject}, _action, _image_id, _preloads)
        when is_binary(subject),
        do: {:error, :unauthorized}
@@ -683,7 +686,7 @@ defmodule Philomena.Images do
   """
   @spec list_images(Actor.t(), Scope.t()) :: Scrivener.Page.t()
   def list_images(%Actor{} = actor, scope) do
-    {:ok, page} = Philomena.Archive.page(actor, scope, "*")
+    {:ok, page} = Philomena.Archive.page(actor, scope, scope.q)
     page
   end
 
@@ -707,12 +710,26 @@ defmodule Philomena.Images do
   @spec query_images(Actor.t(), Scope.t(), Keyword.t()) ::
           {:ok, %{images: Scrivener.Page.t(), tags: [Tag.t()]}} | {:error, String.t()}
   def query_images(%Actor{} = actor, scope, opts \\ []) do
-    with false <- Keyword.get(opts, :hits, false) or not is_nil(scope.sort),
-         {:ok, page} <- Philomena.Archive.page(actor, scope, scope.q) do
-      entries = Repo.preload(page.entries, Keyword.get(opts, :preload, []))
-      {:ok, %{images: %{page | entries: entries}, tags: []}}
+    if scope.q in [nil, ""] do
+      {:ok,
+       %{
+         images: %Scrivener.Page{
+           entries: [],
+           page_number: scope.pagination.page_number,
+           page_size: scope.pagination.page_size,
+           total_entries: 0,
+           total_pages: 1
+         },
+         tags: []
+       }}
     else
-      _ -> {:error, "Unsupported archive search or pagination."}
+      with false <- Keyword.get(opts, :hits, false) or not is_nil(scope.sort),
+           {:ok, page} <- Philomena.Archive.page(actor, scope, scope.q) do
+        entries = Repo.preload(page.entries, Keyword.get(opts, :preload, []))
+        {:ok, %{images: %{page | entries: entries}, tags: []}}
+      else
+        _ -> {:error, "Unsupported archive search or pagination."}
+      end
     end
   end
 
@@ -1381,7 +1398,7 @@ defmodule Philomena.Images do
         fn %{image: image} -> Enum.map(image.added_tags, & &1.id) end,
         1
       )
-      |> UserStatistics.put_increment(user, :images_count)
+      |> put_approval_steps()
       |> put_reindex_image(:image)
       |> Multi.transact_with_automatic_retry()
       |> case do
@@ -2753,8 +2770,8 @@ defmodule Philomena.Images do
 
   @doc group: "Bulk operations"
   @doc "Legacy bulk reversions have no verified website actor and cannot edit archive assets."
-  @spec batch_revert([map()], map()) :: :error
-  def batch_revert(_changes, _attributes), do: :error
+  @spec batch_revert([map()], map()) :: {:error, :unauthorized}
+  def batch_revert(_changes, _attributes), do: {:error, :unauthorized}
 
   @doc group: "Background jobs"
   @doc """

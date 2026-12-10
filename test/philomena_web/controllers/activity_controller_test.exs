@@ -35,7 +35,7 @@ defmodule PhilomenaWeb.ActivityControllerTest do
     end
 
     test "shows recent images, comments, and forum topics", %{conn: conn} do
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
       comment = comment_fixture(image, nil, %{"body" => "Test activity comment body"})
       topic = topic_fixture(forum_fixture())
 
@@ -53,7 +53,7 @@ defmodule PhilomenaWeb.ActivityControllerTest do
 
     test "shows the featured image", %{conn: conn} do
       user = confirmed_user_fixture()
-      image = image_fixture(created_at: hours_ago(1))
+      image = image_fixture(visibility: "public", created_at: hours_ago(1))
 
       %ImageFeature{user_id: user.id, image_id: image.id}
       |> ImageFeature.changeset(%{})

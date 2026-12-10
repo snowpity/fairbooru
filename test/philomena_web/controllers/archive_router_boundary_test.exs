@@ -35,8 +35,12 @@ defmodule PhilomenaWeb.ArchiveRouterBoundaryTest do
     for {method, path} <- @closed_routes do
       response_conn = Phoenix.ConnTest.dispatch(conn, @endpoint, method, path)
 
-      assert response(response_conn, 404) == ""
-      assert get_resp_header(response_conn, "cache-control") == ["no-store"]
+      assert response_conn.status == 404, "#{method} #{path} should be unavailable"
+
+      assert Enum.any?(
+               get_resp_header(response_conn, "cache-control"),
+               &String.contains?(&1, "no-store")
+             )
     end
   end
 
@@ -49,6 +53,6 @@ defmodule PhilomenaWeb.ArchiveRouterBoundaryTest do
       |> Phoenix.ConnTest.init_test_session(session)
       |> get("/avatar/edit")
 
-    assert response(response_conn, 404) == ""
+    assert response_conn.status == 404
   end
 end

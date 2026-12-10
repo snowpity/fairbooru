@@ -1,12 +1,21 @@
 defmodule PhilomenaWeb.Api.Json.Image.FeaturedControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.Endpoint
 
   import Ecto.Query
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
 
   alias Philomena.ImageFeatures.ImageFeature
   alias Philomena.Repo
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   defp feature!(user, image) do
     %ImageFeature{user_id: user.id, image_id: image.id}

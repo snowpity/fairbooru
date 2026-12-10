@@ -19,6 +19,8 @@ defmodule PhilomenaWeb.ArchiveApiController do
   end
 
   def index(conn, params) do
+    params = Map.put_new(params, "q", "*")
+
     with {:ok, page} <- Archive.list(reader(conn), params) do
       json(conn, %{
         images: Enum.map(page.images, &representation(conn, &1)),

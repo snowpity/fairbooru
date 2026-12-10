@@ -1,7 +1,15 @@
 defmodule PhilomenaWeb.Api.Json.OembedControllerTest do
   use PhilomenaWeb.ConnCase, async: true
 
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
+
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
 
   describe "GET /api/v1/json/oembed" do
     test "renders the full oembed document for a site image URL", %{conn: conn} do
@@ -28,7 +36,7 @@ defmodule PhilomenaWeb.Api.Json.OembedControllerTest do
                "author_name" => "labra",
                "author_url" => "https://example.com/art/1",
                "provider_name" => "Derpibooru",
-               "provider_url" => "http://localhost:4002",
+               "provider_url" => "http://localhost:4002/",
                "cache_age" => 7200,
                "thumbnail_url" => "/img/#{year}/#{month}/#{day}/#{image.id}/full.png",
                "thumbnail_width" => 100,

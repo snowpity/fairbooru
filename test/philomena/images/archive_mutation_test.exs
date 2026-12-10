@@ -197,13 +197,13 @@ defmodule Philomena.Images.ArchiveMutationTest do
       assert {:error, :unauthorized} = Images.create_image(denied, %{}, nil)
       assert {:error, :unauthorized} = Images.update_image_tags(denied, image.id, %{})
       assert {:error, :unauthorized} = Images.publish_image(denied, image.id)
-      assert {:error, :unauthorized} = Images.delete_image_hide(denied, image.id)
       assert {:error, :unauthorized} = Images.create_image_destroy(denied, image.id)
     end
 
+    assert {:error, :unauthorized} = Images.delete_image_hide(actor, image.id)
     assert {:error, :ban} = Images.delete_image(%{actor | ban: %{}}, image.id)
     assert {:error, :unauthorized} = Images.publish_image(%{actor | fingerprint: nil}, image.id)
-    assert :error = Images.batch_revert([], %{user_id: admin.user.id})
+    assert {:error, :unauthorized} = Images.batch_revert([], %{user_id: admin.user.id})
 
     grants(["edit_tags", "view_private"])
     privileged = %{actor | user: %{actor.user | role: "admin", bypass_rate_limits: true}}

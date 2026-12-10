@@ -98,10 +98,15 @@ defmodule Philomena.BackgroundJobsTest do
       tags = "safe, background base one, background base two"
       image = image_fixture(tags: tags)
       reset_tag_change_limits(attribution(user))
+
+      Req.Test.stub(Philomena.Archive.Grants, fn conn ->
+        Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+      end)
+
       spy(Exq)
 
       assert {:ok, _image} =
-               Images.update_image_tags(actor(user), image.id, %{
+               Images.update_image_tags(workspace_actor(user), image.id, %{
                  "old_tag_input" => tags,
                  "tag_input" => "#{tags}, background added tag"
                })
@@ -250,41 +255,23 @@ defmodule Philomena.BackgroundJobsTest do
   end
 
   describe "tag-change revert jobs" do
-    test "full reverts carry each target and the moderator attribution" do
+    test "full revert requests are denied without enqueuing workers" do
       moderator = moderator_user_fixture()
       target = confirmed_user_fixture()
       moderator_actor = actor(moderator)
-      target_id = target.id
-
-      attributes = %{
-        ip: to_string(moderator_actor.ip),
-        fingerprint: moderator_actor.fingerprint,
-        user_id: moderator.id,
-        batch_size: 100
-      }
 
       spy(Exq)
 
-      assert {:ok, %User{id: ^target_id}} =
-               TagChanges.create_user_tag_change_revert(moderator_actor, target.slug)
+      assert TagChanges.create_user_tag_change_revert(moderator_actor, target.slug) ==
+               {:error, :unauthorized}
 
-      assert {:ok, "203.0.113.9"} =
-               TagChanges.create_ip_tag_change_revert(moderator_actor, "203.0.113.9")
+      assert TagChanges.create_ip_tag_change_revert(moderator_actor, "203.0.113.9") ==
+               {:error, :unauthorized}
 
-      assert {:ok, "c1774"} =
-               TagChanges.create_fingerprint_tag_change_revert(moderator_actor, "c1774")
+      assert TagChanges.create_fingerprint_tag_change_revert(moderator_actor, "c1774") ==
+               {:error, :unauthorized}
 
-      assert_enqueued("indexing", Philomena.TagChangeRevertWorker, [
-        %{user_id: target_id, attributes: attributes}
-      ])
-
-      assert_enqueued("indexing", Philomena.TagChangeRevertWorker, [
-        %{ip: "203.0.113.9", attributes: attributes}
-      ])
-
-      assert_enqueued("indexing", Philomena.TagChangeRevertWorker, [
-        %{fingerprint: "c1774", attributes: attributes}
-      ])
+      assert history(Exq) == []
     end
   end
 

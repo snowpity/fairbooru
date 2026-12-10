@@ -18,7 +18,9 @@ defmodule Philomena.TagChangesTest do
   @moduletag :search
 
   import Philomena.AttributionFixtures
-  import Philomena.ImagesFixtures
+  alias Philomena.ImagesFixtures
+
+  import Philomena.ImagesFixtures, except: [image_fixture: 0, image_fixture: 1]
   import Philomena.UsersFixtures
   import Philomena.TagsFixtures
   import Philomena.TagChangesFixtures
@@ -41,6 +43,13 @@ defmodule Philomena.TagChangesTest do
 
   @pagination %{page_number: 1, page_size: 25}
 
+  defp image_fixture(attrs \\ %{}) do
+    attrs
+    |> Enum.into(%{})
+    |> Map.put_new(:visibility, "public")
+    |> ImagesFixtures.image_fixture()
+  end
+
   setup do
     Search.clear_index!(TagChange)
 
@@ -58,7 +67,8 @@ defmodule Philomena.TagChangesTest do
   # image plus the single TagChange row that recorded the two adds.
   defp tag_change!(user) do
     image = image_fixture()
-    arrangement_actor = workspace_actor(%{user | bypass_rate_limits: true})
+    reset_tag_change_limits(attribution(user))
+    arrangement_actor = workspace_actor(user)
 
     {:ok, id} =
       Images.update_image_tags(
@@ -92,8 +102,10 @@ defmodule Philomena.TagChangesTest do
   # Applies a tag edit through the real tag-input path, creating any new tag
   # names, and returns the TagChange row it recorded.
   defp update_tags!(image, user, old_tag_input, tag_input) do
+    reset_tag_change_limits(attribution(user))
+
     {:ok, _result} =
-      Images.update_image_tags(workspace_actor(%{user | bypass_rate_limits: true}), image.id, %{
+      Images.update_image_tags(workspace_actor(user), image.id, %{
         "old_tag_input" => old_tag_input,
         "tag_input" => tag_input
       })
@@ -270,7 +282,7 @@ defmodule Philomena.TagChangesTest do
                {:error, :not_found}
     end
 
-    test "hidden image changes ignore image visibility in global listings but not image listings" do
+    test "image-scoped listings conceal hidden images from regular users and moderators" do
       {image, tag_change} = tag_change!(confirmed_user_fixture())
 
       image
@@ -285,7 +297,7 @@ defmodule Philomena.TagChangesTest do
       assert Enum.map(global_page.entries, & &1.id) == [tag_change.id]
 
       assert TagChanges.list_image_tag_changes(actor(), image.id, %{}, @pagination) ==
-               {:error, :unauthorized}
+               {:error, :not_found}
 
       moderator = actor(moderator_user_fixture())
 
@@ -294,10 +306,8 @@ defmodule Philomena.TagChangesTest do
 
       assert Enum.map(global_page.entries, & &1.id) == [tag_change.id]
 
-      assert {:ok, %TagChangePage{tag_changes: image_page}, _} =
-               TagChanges.list_image_tag_changes(moderator, image.id, %{}, @pagination)
-
-      assert Enum.map(image_page.entries, & &1.id) == [tag_change.id]
+      assert TagChanges.list_image_tag_changes(moderator, image.id, %{}, @pagination) ==
+               {:error, :not_found}
     end
 
     test "IP and fingerprint locators validate before their sensitive gate" do
@@ -626,7 +636,7 @@ defmodule Philomena.TagChangesTest do
 
     test "a moderator deletes an anonymous change without crashing" do
       moderator = moderator_user_fixture()
-      image = image_fixture()
+      image = image_fixture(tags: "safe, base one, base two")
       tag = tag_fixture()
       tag_change = create_tag_change!(image, tag, nil, true)
 
