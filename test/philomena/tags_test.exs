@@ -14,6 +14,7 @@ defmodule Philomena.TagsTest do
 
   import Philomena.AttributionFixtures,
     only: [actor: 0, actor: 1, actor: 2, workspace_actor: 1, workspace_actor: 2]
+
   import Philomena.FiltersFixtures
   import Philomena.ImagesFixtures
   import Philomena.TagsFixtures

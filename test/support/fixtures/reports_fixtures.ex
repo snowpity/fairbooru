@@ -49,6 +49,7 @@ defmodule Philomena.ReportsFixtures do
 
     {:image, id}
   end
+
   defp target_locator(gallery_id: id), do: {:gallery, id}
 
   defp target_locator(reported_user_id: id) do
