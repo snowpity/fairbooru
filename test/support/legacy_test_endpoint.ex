@@ -9,7 +9,7 @@ defmodule PhilomenaWeb.LegacyTestEndpoint do
   plug Plug.RequestId
 
   plug Plug.Parsers,
-    parsers: [:urlencoded, {:multipart, 136_314_880}, :json],
+    parsers: [:urlencoded, {:multipart, length: 136_314_880}, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
