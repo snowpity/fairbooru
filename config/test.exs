@@ -71,6 +71,13 @@ config :philomena, PhilomenaWeb.Endpoint,
   http: [port: 4002],
   server: false
 
+config :philomena, PhilomenaWeb.LegacyTestEndpoint,
+  url: [host: "localhost"],
+  secret_key_base: String.duplicate("test-legacy-endpoint-key", 3),
+  render_errors: [view: PhilomenaWeb.ErrorView, accepts: ~w(html json)],
+  pubsub_server: Philomena.PubSub,
+  server: false
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

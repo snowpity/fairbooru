@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Registration.TotpControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.UsersFixtures
   import Philomena.TotpHelpers

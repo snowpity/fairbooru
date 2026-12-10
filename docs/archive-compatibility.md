@@ -2,6 +2,13 @@
 
 The [mounted routes](../lib/philomena_web/archive_router.ex) are the external boundary. The [upstream router](../lib/philomena_web/router.ex) and its domain implementations remain in the checkout. Do not forward unmatched paths to it. This inventory distinguishes a compatibility gap from an intentional denial.
 
+Inherited controller tests run through the test-only
+[`LegacyTestEndpoint`](../test/support/legacy_test_endpoint.ex) to preserve
+controller and domain behavior coverage. It is not mounted by the application.
+[`ArchiveRouterBoundaryTest`](../test/philomena_web/controllers/archive_router_boundary_test.exs)
+checks that representative closed routes remain unavailable through the public
+endpoint; passing a legacy controller test does not make that feature public.
+
 ## Restored without new privileges
 
 | Existing route                       | What is available and why it is safe                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

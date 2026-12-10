@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Admin.DnpEntryControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.DnpEntriesFixtures
   import Philomena.TagsFixtures

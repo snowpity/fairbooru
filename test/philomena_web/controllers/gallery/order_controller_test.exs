@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Gallery.OrderControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.GalleriesFixtures
   import Philomena.ImagesFixtures

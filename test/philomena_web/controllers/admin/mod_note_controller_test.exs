@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Admin.ModNoteControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.ModNotesFixtures
   import Philomena.UsersFixtures

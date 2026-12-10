@@ -1,5 +1,6 @@
 defmodule PhilomenaWeb.Page.HistoryControllerTest do
   use PhilomenaWeb.ConnCase, async: true
+  @endpoint PhilomenaWeb.LegacyTestEndpoint
 
   import Philomena.StaticPagesFixtures
   import Philomena.AttributionFixtures, only: [actor: 1]
