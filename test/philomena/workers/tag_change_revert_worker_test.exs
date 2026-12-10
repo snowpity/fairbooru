@@ -8,6 +8,7 @@ defmodule Philomena.TagChangeRevertWorkerTest do
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
 
+  alias Philomena.Archive.Grants
   alias Philomena.Images
   alias Philomena.TagChangeRevertWorker
   alias Philomena.TagChanges.TagChange
@@ -18,23 +19,28 @@ defmodule Philomena.TagChangeRevertWorkerTest do
 
   setup do
     reset_tag_change_limits()
-    user = confirmed_user_fixture()
+    user = workspace_actor(confirmed_user_fixture()).user
     reset_tag_change_limits(attribution(user))
+
+    Req.Test.stub(Grants, fn conn ->
+      Req.Test.json(conn, %{grants: ["view_private", "edit_tags"]})
+    end)
+
     {:ok, user: user}
   end
 
   defp change_tags!(image, user, old_input, new_input) do
     # These tests arrange history rather than exercise the write rate limits.
-    arrangement_actor = actor(%{user | bypass_rate_limits: true})
+    arrangement_actor = workspace_actor(%{user | bypass_rate_limits: true})
 
-    assert {:ok, result} =
+    assert {:ok, id} =
              Images.update_image_tags(
                arrangement_actor,
                image.id,
                %{"old_tag_input" => old_input, "tag_input" => new_input}
              )
 
-    assert result.image.id == image.id
+    assert id == image.id
   end
 
   defp full_revert!(user, batch_size) do

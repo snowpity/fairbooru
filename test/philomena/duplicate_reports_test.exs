@@ -185,7 +185,7 @@ defmodule Philomena.DuplicateReportsTest do
     end
 
     test "the form refuses bans and invisible images but not a missing fingerprint" do
-      image = image_fixture()
+      image = image_fixture(visibility: "public")
 
       assert DuplicateReports.new_duplicate_report(
                actor(confirmed_user_fixture(), ban: @ban),
@@ -198,7 +198,7 @@ defmodule Philomena.DuplicateReportsTest do
                  image.id
                )
 
-      hidden = hide_image(image_fixture())
+      hidden = hide_image(image_fixture(visibility: "public"))
 
       assert DuplicateReports.new_duplicate_report(actor(), hidden.id) ==
                {:error, :unauthorized}
@@ -211,8 +211,8 @@ defmodule Philomena.DuplicateReportsTest do
   describe "create_duplicate_report/4" do
     test "records the reporter and returns both loaded image associations" do
       user = confirmed_user_fixture()
-      source = image_fixture()
-      target = image_fixture()
+      source = image_fixture(visibility: "public")
+      target = image_fixture(visibility: "public")
 
       assert {:ok, report} =
                DuplicateReports.create_duplicate_report(
@@ -229,7 +229,7 @@ defmodule Philomena.DuplicateReportsTest do
     end
 
     test "returns a changeset for a same-image or overlong-reason report" do
-      image = image_fixture()
+      image = image_fixture(visibility: "public")
 
       assert {:error, same_image} =
                DuplicateReports.create_duplicate_report(actor(), image.id, image.id, %{})
@@ -241,7 +241,7 @@ defmodule Philomena.DuplicateReportsTest do
                DuplicateReports.create_duplicate_report(
                  actor(),
                  image.id,
-                 image_fixture().id,
+                 image_fixture(visibility: "public").id,
                  %{"reason" => String.duplicate("x", 251)}
                )
 
@@ -249,8 +249,8 @@ defmodule Philomena.DuplicateReportsTest do
     end
 
     test "loads each image safely and enforces visibility" do
-      visible = image_fixture()
-      hidden = hide_image(image_fixture())
+      visible = image_fixture(visibility: "public")
+      hidden = hide_image(image_fixture(visibility: "public"))
 
       for {source_id, target_id} <- [
             {"not-an-id", visible.id},
@@ -274,8 +274,8 @@ defmodule Philomena.DuplicateReportsTest do
     end
 
     test "checks a ban before locators and accepts anonymous attribution" do
-      source = image_fixture()
-      target = image_fixture()
+      source = image_fixture(visibility: "public")
+      target = image_fixture(visibility: "public")
 
       assert DuplicateReports.create_duplicate_report(
                actor(confirmed_user_fixture(), ban: @ban, fingerprint: nil),

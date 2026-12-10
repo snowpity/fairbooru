@@ -221,7 +221,7 @@ defmodule Philomena.Images.ArchiveMutationTest do
              Images.update_image_uploader(workspace_admin, image.id, %{"username" => "someone"})
 
     assert Repo.reload!(image).user_id == workspace_admin.user.id
-    assert moderation_log_count() == 0
+    assert Repo.aggregate(ModerationLog, :count) == 0
   end
 
   test "every private target requires both grants in one fresh decision, even for its uploader",

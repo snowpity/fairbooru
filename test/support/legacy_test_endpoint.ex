@@ -23,5 +23,8 @@ defmodule PhilomenaWeb.LegacyTestEndpoint do
     encryption_salt: "legacy-test-encryption",
     same_site: "Lax"
 
+  plug PhilomenaWeb.RenderTimePlug
+  plug PhilomenaWeb.ReferrerPlug
+  plug PhilomenaWeb.LastIpPlug
   plug PhilomenaWeb.Router
 end
