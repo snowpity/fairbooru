@@ -41,6 +41,8 @@ jobs:
       - run: docker compose build
       - name: Run tests
         run: ./scripts/philomena.sh test
+      - name: Exercise private development storage against S3Proxy
+        run: bash test/deployment/development-storage-test.sh
       - name: Dump service logs and system state on failure
         if: failure()
         run: |

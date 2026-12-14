@@ -135,6 +135,33 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
     for service in (app, worker):
         assert service["IMAGE_FILE_ROOT"] == "images"
         assert service["AVATAR_URL_ROOT"] == "/avatars"
+        assert service["FAIRBOORU_LOCAL_STORAGE"] == "false"
+    assert "storage" not in model["networks"]
+
+    if target == "dev":
+        overlay = COMPOSE_FILE.with_name("development-storage.yml")
+        disk_command = command[:-3] + ["--file", str(overlay)] + command[-3:]
+        disk = json.loads(subprocess.run(
+            disk_command, capture_output=True, text=True, check=True, env=env
+        ).stdout)
+        assert disk["networks"]["storage"]["external"] is True
+        assert disk["networks"]["storage"]["name"] == "fairbooru-storage_default"
+        for name in expected - {"app", "worker"}:
+            assert disk["services"][name] == services[name]
+        for name in ("app", "worker"):
+            service = disk["services"][name]
+            assert set(service["networks"]) == {"fairbooru", "storage"}
+            assert service["environment"]["FAIRBOORU_LOCAL_STORAGE"] == "true"
+            assert service["environment"]["S3_BUCKET"] == "fairbooru"
+            assert service["environment"]["S3_HOST"] == "store"
+            assert service["environment"]["S3_PORT"] == "8080"
+            assert service["environment"]["AWS_SECRET_ACCESS_KEY"] == "disabled"
+            assert service["environment"]["FAIRBOORU_OBJECT_PREFIX"] == "fairbooru-dev"
+            assert not service.get("ports")
+            mount, = service["volumes"]
+            assert mount["source"] == "/mnt/disk3/fairbooru/state/private/phoenix"
+            assert mount["target"] == "/run/fairbooru-storage"
+            assert mount["read_only"] and not mount.get("bind", {}).get("create_host_path")
     # A missing prefix must break Compose before any container starts.
     release.write_text(
         release.read_text(encoding="utf-8").replace(f"FAIRBOORU_OBJECT_PREFIX={project}\n", ""),

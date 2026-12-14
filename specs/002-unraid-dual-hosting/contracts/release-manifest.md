@@ -18,6 +18,12 @@ no trailing slash. A missing, duplicate or mismatched prefix or a manual
 `FAIRBOORU_OBJECT_PREFIX` in the host `.env` fails preflight.
 
 The controller records the same six fields in `active-release.env` on success.
+For [disk 3 development](../../../docs/unraid-deployment.md#development-storage-on-disk-3)
+it also records `FAIRBOORU_DISK3_RELEASE=true`. Preflight rejects that marker
+in the workflow artifact or host `.env`. Status and rollback commands for a
+marked release require both `-f compose-<sha>.yml` and
+`-f compose-<sha>.yml.storage.yml` in that order.
+
 When upgrading from an active release without a prefix, keep development in
 sign-in-only mode until the new release is active. See the
 [storage upgrade procedure](../../../docs/unraid-deployment.md#shared-private-r2-bucket).
