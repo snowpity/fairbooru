@@ -199,17 +199,25 @@ if config_env() == :prod do
     raise "Art access and the Workspace relay must be enabled or disabled together."
   end
 
-  config :philomena, archive_origin: archive_origin, art_access: art_access == "true"
+  janny = "https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net"
+  origin = System.get_env("FAIRBOORU_JANNY_ORIGIN")
+  token = String.trim(System.get_env("FAIRBOORU_JANNY_TOKEN", ""))
+  disk3 = System.get_env("FAIRBOORU_LOCAL_STORAGE") == "true"
+  paired = disk3 and (origin not in [nil, ""] or token != "")
+
+  if paired and
+       (origin != janny or token == "" or fairbooru_base_path != "" or
+          System.get_env("FAIRBOORU_SIGN_IN_ONLY", "false") != "false") do
+    raise "Development lead access requires the approved Janny origin and token."
+  end
+
+  config :philomena,
+    archive_origin: archive_origin,
+    art_leads: paired and art_access == "false",
+    art_access: art_access == "true"
 
   if art_access == "true" do
-    janny = "https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net"
-
-    unless archive_origin == "https://dev.fairbooru.org" and fairbooru_base_path == "" and
-             System.get_env("FAIRBOORU_LOCAL_STORAGE") == "true" and
-             System.get_env("FAIRBOORU_SIGN_IN_ONLY", "false") == "false" and
-             System.get_env("FAIRBOORU_JANNY_ORIGIN") == janny and
-             String.trim(System.get_env("FAIRBOORU_JANNY_TOKEN", "")) != "" and
-             relay == "smtp-relay.gmail.com" and System.get_env("SMTP_PORT") == "587" and
+    unless paired and relay == "smtp-relay.gmail.com" and System.get_env("SMTP_PORT") == "587" and
              System.get_env("MAILER_ADDRESS") == "fairbooru@snowpity.org" and
              is_nil(System.get_env("SMTP_USERNAME")) and is_nil(System.get_env("SMTP_PASSWORD")) do
       raise "Art access requires the verified development storage, Janny and relay settings."

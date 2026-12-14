@@ -30,10 +30,17 @@ defmodule Philomena.Archive.Grants do
         } = actor
       )
       when not is_nil(confirmed) do
-    if Janny.enabled?(), do: current_grants(actor), else: workspace_grants(actor)
+    cond do
+      Janny.enabled?() -> current_grants(actor)
+      Janny.staging_leads?() -> lead_grants(actor)
+      true -> workspace_grants(actor)
+    end
   end
 
   def for_operation(%Actor{}), do: []
+
+  defp lead_grants(%Actor{archive_access: %{kind: :workspace}} = actor), do: current_grants(actor)
+  defp lead_grants(_), do: []
 
   defp current_grants(%Actor{
          user: %User{id: id, google_subject: sub},
