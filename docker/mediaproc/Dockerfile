@@ -6,11 +6,12 @@ RUN apt update \
        libx264-dev libx265-dev libvpx-dev libdav1d-dev libaom-dev libopus-dev \
        libmp3lame-dev libvorbis-dev libwebp-dev libjxl-dev nasm wget
 
-ADD https://api.github.com/repos/philomena-dev/FFmpeg/git/refs/heads/release/9.1 /tmp/ffmpeg_version.json
+# Pin philomena-dev/FFmpeg release/9.1 so builds need no unauthenticated GitHub API lookup.
+ARG FFMPEG_COMMIT=5a9d6568d27def5fc46b7bbfe89314593323c18d
 RUN cd /tmp \
-    && wget -qO /tmp/FFmpeg.tar.gz https://github.com/philomena-dev/FFmpeg/archive/refs/heads/release/9.1.tar.gz \
+    && wget -qO /tmp/FFmpeg.tar.gz "https://codeload.github.com/philomena-dev/FFmpeg/tar.gz/${FFMPEG_COMMIT}" \
     && tar -xf FFmpeg.tar.gz \
-    && cd /tmp/FFmpeg-release-9.1 \
+    && cd "/tmp/FFmpeg-${FFMPEG_COMMIT}" \
     && ./configure \
         --prefix=/usr \
         --disable-everything \
