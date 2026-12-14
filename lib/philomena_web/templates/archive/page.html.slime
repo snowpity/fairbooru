@@ -1,14 +1,12 @@
 = case @section do
   - :login ->
-    section.block
-      header.block__header
-        h1.block__header__title Browse the Mare Fair archive
-      .block__content
-        p Browse published artwork and tags collected for Mare Fair.
-        p Use your managed Google Workspace account to sign in. Staff permissions are assigned separately.
-        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
-          = submit "Sign in with Google Workspace", class: "button button--state-primary"
-        = link "View published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: "button button--state-primary"
+    = if Philomena.Archive.Janny.enabled?() do
+      = render "_volunteer.html", assigns
+    - else
+      = render "_workspace.html", assigns
+
+  - section when section in [:invitation, :forgot, :password] ->
+    = render "_volunteer.html", assigns
 
   - :listing ->
     section.block
@@ -17,7 +15,7 @@
         span.block__header__item = "#{@data.total} matching images"
       = if @data.images == [] do
         .block__content
-          p No published images match this search.
+          p = if @conn.params["scope"] == "all", do: "No images match this search.", else: "No published images match this search."
       - else
         .block__content
           div.media-list
@@ -112,13 +110,14 @@
             = number_input form, :id, min: 1, required: true, class: "input"
           .field
             = label form, :action, "Action"
-            = select form, :action, [{"Edit ordinary tags", "edit_tags"}, {"Publish", "publish"}, {"Unpublish", "unpublish"}, {"Reversibly delete", "delete"}, {"Restore archive deletion", "restore"}], class: "input"
-          .field
-            = label form, :old_tag_input, "Existing tags to change"
-            = text_input form, :old_tag_input, class: "input input--wide"
-          .field
-            = label form, :tag_input, "Replacement tags"
-            = text_input form, :tag_input, class: "input input--wide"
+            = select form, :action, actions(@conn), class: "input"
+          = if permitted?(@conn, :edit_tags) do
+            .field
+              = label form, :old_tag_input, "Existing tags to change"
+              = text_input form, :old_tag_input, class: "input input--wide"
+            .field
+              = label form, :tag_input, "Replacement tags"
+              = text_input form, :tag_input, class: "input input--wide"
           = submit "Apply permitted action", class: "button button--state-primary"
 
   - :receipt ->

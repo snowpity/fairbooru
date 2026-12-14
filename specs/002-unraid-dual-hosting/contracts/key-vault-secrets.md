@@ -37,6 +37,11 @@ appear together. Empty, multiline, malformed, or placeholder values fail
 retrieval. Missing required keys fail deployment. No host `.env` fallback is
 permitted.
 
+For the [development Art rollout](../../../docs/unraid-deployment.md#art-access-and-invitation-email),
+disk 3 requires `janny-token` as the sole optional suffix alongside the
+seven core sign-in secrets. Workspace SMTP relay access uses the approved
+outbound IP. No SMTP username, password or R2 keys are requested.
+
 Before Key Vault access, the deployer requires an approved authorization-mode
 decision and verifies the live vault mode read-only after OIDC login. See the
 operator decision in `docs/unraid-deployment.md`; no access-mode change or role

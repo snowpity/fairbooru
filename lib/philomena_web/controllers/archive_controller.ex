@@ -70,14 +70,27 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def create(conn, _), do: failure(conn, {:error, :invalid})
 
-  def tools(%{assigns: %{workspace_authenticated?: true}} = conn, _params), do: page(conn, :tools)
-  def tools(conn, _params), do: failure(conn, {:error, :unauthorized})
+  def tools(conn, _params) do
+    if PhilomenaWeb.ArchiveView.actions(conn) == [],
+      do: failure(conn, {:error, :unauthorized}),
+      else: page(conn, :tools)
+  end
 
   def edit_tags(conn, %{"id" => id, "image" => attrs}) when is_map(attrs) do
     receipt(conn, Images.update_image_tags(conn.assigns.actor, id, attrs), "Tag edit received.")
   end
 
   def edit_tags(conn, _), do: failure(conn, {:error, :invalid})
+
+  # The browser form nests every field under "change". Keep the flat POST
+  # contract for existing callers and pass only editable tag fields onward.
+  def transition(conn, %{"change" => %{"id" => id, "action" => action} = change}) do
+    transition(conn, %{
+      "id" => id,
+      "action" => action,
+      "image" => Map.take(change, ["old_tag_input", "tag_input"])
+    })
+  end
 
   def transition(conn, %{"id" => id, "action" => action} = params) do
     actor = conn.assigns.actor

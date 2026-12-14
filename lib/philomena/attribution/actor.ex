@@ -17,6 +17,7 @@ defmodule Philomena.Attribution.Actor do
             fingerprint: nil,
             ban: nil,
             workspace_subject: nil,
+            archive_access: nil,
             image_filter: nil
 
   @type t :: %__MODULE__{
@@ -25,6 +26,14 @@ defmodule Philomena.Attribution.Actor do
           fingerprint: String.t() | nil,
           ban: map() | nil,
           workspace_subject: String.t() | nil,
+          archive_access:
+            %{
+              user_id: pos_integer(),
+              kind: :workspace | :volunteer,
+              subject: String.t(),
+              grants: Philomena.Archive.Grants.grants()
+            }
+            | nil,
           image_filter: Philomena.Filters.ImageFilter.t() | nil
         }
 

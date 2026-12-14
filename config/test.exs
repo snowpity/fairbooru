@@ -1,5 +1,7 @@
 import Config
 
+config :philomena, :archive_origin, "https://dev.fairbooru.org"
+
 config :philomena, Philomena.Archive.Grants,
   origin: "https://janny.invalid",
   credential: "synthetic-test-credential",

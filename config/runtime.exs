@@ -190,22 +190,58 @@ if config_env() != :test do
 end
 
 if config_env() == :prod do
-  # Production mailer config
-  config :philomena, Philomena.Mailer,
-    adapter: Swoosh.Adapters.Mua,
-    relay: System.fetch_env!("SMTP_RELAY"),
-    port: String.to_integer(System.get_env("SMTP_PORT", "587")),
-    auth: [
-      username: System.fetch_env!("SMTP_USERNAME"),
-      password: System.fetch_env!("SMTP_PASSWORD")
-    ],
-    ssl: [middlebox_comp_mode: false]
+  archive_origin = System.fetch_env!("APP_ORIGIN")
+  art_access = System.get_env("FAIRBOORU_ART_ACCESS", "false")
+  workspace_relay = System.get_env("FAIRBOORU_WORKSPACE_RELAY", "false")
+  relay = System.fetch_env!("SMTP_RELAY")
+
+  unless art_access in ["true", "false"] and workspace_relay == art_access do
+    raise "Art access and the Workspace relay must be enabled or disabled together."
+  end
+
+  config :philomena, archive_origin: archive_origin, art_access: art_access == "true"
+
+  if art_access == "true" do
+    janny = "https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net"
+
+    unless archive_origin == "https://dev.fairbooru.org" and fairbooru_base_path == "" and
+             System.get_env("FAIRBOORU_LOCAL_STORAGE") == "true" and
+             System.get_env("FAIRBOORU_SIGN_IN_ONLY", "false") == "false" and
+             System.get_env("FAIRBOORU_JANNY_ORIGIN") == janny and
+             String.trim(System.get_env("FAIRBOORU_JANNY_TOKEN", "")) != "" and
+             relay == "smtp-relay.gmail.com" and System.get_env("SMTP_PORT") == "587" and
+             System.get_env("MAILER_ADDRESS") == "fairbooru@snowpity.org" and
+             is_nil(System.get_env("SMTP_USERNAME")) and is_nil(System.get_env("SMTP_PASSWORD")) do
+      raise "Art access requires the verified development storage, Janny and relay settings."
+    end
+
+    config :philomena, Philomena.Mailer, adapter: Philomena.Mailer.WorkspaceRelay
+  else
+    case relay |> String.downcase() |> String.trim_trailing(".") do
+      "smtp-relay.gmail.com" ->
+        raise "The Workspace relay requires an explicit development opt-in."
+
+      "mail.invalid" ->
+        config :philomena, Philomena.Mailer, adapter: Swoosh.Adapters.Mua, relay: "mail.invalid"
+
+      _ ->
+        config :philomena, Philomena.Mailer,
+          adapter: Swoosh.Adapters.Mua,
+          relay: relay,
+          port: String.to_integer(System.get_env("SMTP_PORT", "587")),
+          auth: [
+            username: System.fetch_env!("SMTP_USERNAME"),
+            password: System.fetch_env!("SMTP_PASSWORD")
+          ],
+          ssl: [middlebox_comp_mode: false]
+    end
+  end
 
   # Production endpoint config
   {:ok, ip} = :inet.parse_address(System.get_env("APP_IP", "127.0.0.1") |> String.to_charlist())
 
   %URI{scheme: scheme, host: host, port: port, path: app_origin_path} =
-    URI.parse(System.fetch_env!("APP_ORIGIN"))
+    URI.parse(archive_origin)
 
   if scheme != "https" or is_nil(host) or host == "" or app_origin_path not in [nil, "", "/"] do
     raise "APP_ORIGIN must contain only the external origin; configure FAIRBOORU_BASE_PATH separately."
@@ -256,6 +292,10 @@ else
   # Don't send email in development; test uses Swoosh.Adapters.Test
   # (config/test.exs)
   if config_env() == :dev do
+    config :philomena,
+      archive_origin: System.get_env("APP_ORIGIN", "http://localhost:8080"),
+      art_access: false
+
     config :philomena, Philomena.Mailer, adapter: Swoosh.Adapters.Local
   end
 

@@ -115,6 +115,9 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
     ]
     env = os.environ.copy()
     env.pop("FAIRBOORU_OBJECT_PREFIX", None)
+    env.pop("FAIRBOORU_ART_RELEASE", None)
+    env["FAIRBOORU_ART_ACCESS"] = "true"
+    env["FAIRBOORU_WORKSPACE_RELAY"] = "true"
     result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
         raise SystemExit(f"docker compose config failed for {target}: {result.stderr}")
@@ -136,6 +139,8 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
         assert service["IMAGE_FILE_ROOT"] == "images"
         assert service["AVATAR_URL_ROOT"] == "/avatars"
         assert service["FAIRBOORU_LOCAL_STORAGE"] == "false"
+        assert service["FAIRBOORU_ART_ACCESS"] == "false"
+        assert service["FAIRBOORU_WORKSPACE_RELAY"] == "false"
     assert "storage" not in model["networks"]
 
     if target == "dev":
@@ -152,6 +157,8 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
             service = disk["services"][name]
             assert set(service["networks"]) == {"fairbooru", "storage"}
             assert service["environment"]["FAIRBOORU_LOCAL_STORAGE"] == "true"
+            assert service["environment"]["FAIRBOORU_ART_ACCESS"] == "false"
+            assert service["environment"]["FAIRBOORU_WORKSPACE_RELAY"] == "false"
             assert service["environment"]["S3_BUCKET"] == "fairbooru"
             assert service["environment"]["S3_HOST"] == "store"
             assert service["environment"]["S3_PORT"] == "8080"
@@ -162,6 +169,28 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
             assert mount["source"] == "/mnt/disk3/fairbooru/state/private/phoenix"
             assert mount["target"] == "/run/fairbooru-storage"
             assert mount["read_only"] and not mount.get("bind", {}).get("create_host_path")
+        art_env = {
+            **env,
+            "FAIRBOORU_ART_RELEASE": "true",
+            "SMTP_RELAY": "smtp-relay.gmail.com",
+            "SMTP_PORT": "587",
+            "MAILER_ADDRESS": "fairbooru@snowpity.org",
+        }
+        write_env(config_dir / ".secrets.env", {
+            **{key: value for key, value in SECRET_MARKERS.items() if not key.startswith("SMTP_")},
+            "FAIRBOORU_JANNY_TOKEN": "synthetic-janny",
+        })
+        art = json.loads(subprocess.run(
+            disk_command, capture_output=True, text=True, check=True, env=art_env
+        ).stdout)
+        for name in ("app", "worker"):
+            values = art["services"][name]["environment"]
+            assert values["FAIRBOORU_ART_ACCESS"] == values["FAIRBOORU_WORKSPACE_RELAY"] == "true"
+            assert values["FAIRBOORU_JANNY_TOKEN"] == "synthetic-janny"
+            assert values["SMTP_RELAY"] == "smtp-relay.gmail.com" and values["SMTP_PORT"] == "587"
+            assert "SMTP_USERNAME" not in values and "SMTP_PASSWORD" not in values
+        for name in expected - {"app", "worker"}:
+            assert art["services"][name] == disk["services"][name]
     # A missing prefix must break Compose before any container starts.
     release.write_text(
         release.read_text(encoding="utf-8").replace(f"FAIRBOORU_OBJECT_PREFIX={project}\n", ""),

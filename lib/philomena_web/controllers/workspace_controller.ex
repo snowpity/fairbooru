@@ -2,6 +2,7 @@ defmodule PhilomenaWeb.WorkspaceController do
   use PhilomenaWeb, :controller
 
   alias Philomena.{Users, Workspace}
+  alias Philomena.Archive.Janny
   alias PhilomenaWeb.UserAuth
 
   plug :private_response
@@ -26,12 +27,24 @@ defmodule PhilomenaWeb.WorkspaceController do
     conn = delete_session(conn, :workspace_flow)
 
     with {:ok, identity} <- Workspace.authenticate(flow, params),
+         {:ok, version} <- lead_access(identity.subject),
          {:ok, user} <- Users.fetch_or_register_workspace_user(identity) do
-      UserAuth.log_in_workspace_user(conn, user, identity)
+      UserAuth.log_in_workspace_user(conn, user, identity, version)
     else
       {:error, :unauthorized} ->
         Workspace.discard_flow(flow)
         send_resp(conn, 403, "Workspace sign-in was not accepted.")
+    end
+  end
+
+  defp lead_access(subject) do
+    if Janny.enabled?() do
+      case Janny.resolve(:workspace, subject) do
+        {:ok, %{active: true, version: version}} -> {:ok, version}
+        _ -> {:error, :unauthorized}
+      end
+    else
+      {:ok, nil}
     end
   end
 

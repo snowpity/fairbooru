@@ -47,6 +47,13 @@ disabled web credentials, the optional paired Janny configuration, internal
 network enforcement and rollback with the saved overlay. It simulates a failed
 probe before app shutdown. A live deployment must verify the actual store.
 
+The Art rollout cases exercise the paired opt-ins, disabled rollback, one
+additional Janny token read, no SMTP credentials and failures of both candidate
+checks. Run `mix test test/philomena/mailer/workspace_relay_test.exs` inside
+the test app container for simulated TLS and message handling. The disposable
+storage integration also evaluates the production mail configuration.
+Actual invitation delivery requires a separate approved recipient check.
+
 Preflight also warns below 20 GiB free on the appdata filesystem, stops below
 10 GiB, and refuses to deploy if legacy named volumes for the target are still
 present. It never copies or deletes old volumes. A one-time root helper in the

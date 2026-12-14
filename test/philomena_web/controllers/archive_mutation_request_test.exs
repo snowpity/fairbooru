@@ -29,6 +29,10 @@ defmodule PhilomenaWeb.ArchiveMutationRequestTest do
 
     # No resolver expectation: even a signed-in viewer can open a public asset without Janny.
     assert get(conn, path).status == 200
+    form = html_response(get(conn, "/archive/actions"), 200)
+    assert form =~ ~s(name="change[id]")
+    assert form =~ ~s(name="change[action]")
+    assert form =~ ~s(name="change[tag_input]")
     decide(["publish_asset"])
 
     assert post(conn, "/archive/actions", %{"id" => image.id, "action" => "unpublish"}).status ==
@@ -46,6 +50,11 @@ defmodule PhilomenaWeb.ArchiveMutationRequestTest do
           fn -> put(conn, path <> "/tags", params) end,
           fn -> patch(conn, path <> "/tags", params) end,
           fn ->
+            post(conn, "/archive/actions", %{
+              "change" => %{"id" => image.id, "action" => "edit_tags", "tag_input" => "poster"}
+            })
+          end,
+          fn ->
             post(
               conn,
               "/archive/actions",
@@ -60,8 +69,9 @@ defmodule PhilomenaWeb.ArchiveMutationRequestTest do
 
     decide(["view_private", "publish_asset"])
 
-    assert post(conn, "/archive/actions", %{"id" => image.id, "action" => "publish"}).status ==
-             200
+    assert post(conn, "/archive/actions", %{
+             "change" => %{"id" => image.id, "action" => "publish"}
+           }).status == 200
 
     Req.Test.verify!(Grants)
     assert get(conn, path).status == 200

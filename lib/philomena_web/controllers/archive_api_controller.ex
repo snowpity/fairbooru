@@ -5,7 +5,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
 
   # A browser session and an API key on the same connection still describe a
   # public API reader. Strip the website proof at this boundary as well.
-  defp reader(conn), do: %{conn.assigns.actor | workspace_subject: nil}
+  defp reader(conn), do: %{conn.assigns.actor | workspace_subject: nil, archive_access: nil}
 
   def show(conn, %{"id" => id}) do
     with {:ok, image} <- Archive.fetch(reader(conn), id) do

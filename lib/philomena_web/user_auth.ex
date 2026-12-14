@@ -3,6 +3,8 @@ defmodule PhilomenaWeb.UserAuth do
   import Phoenix.Controller
 
   alias Philomena.Users
+  alias Philomena.Volunteers
+  alias Philomena.Archive.Janny
   alias Philomena.UserFingerprints
   alias Philomena.UserIps
   alias Philomena.Workspace
@@ -52,18 +54,41 @@ defmodule PhilomenaWeb.UserAuth do
   def log_in_workspace_user(
         conn,
         %{google_subject: subject} = user,
-        %Identity{subject: subject} = identity
+        %Identity{subject: subject} = identity,
+        version \\ nil
       ) do
     session = %{
       token: Users.generate_workspace_session_token(user),
       subject: subject,
       domain: identity.domain,
+      version: version,
       expires_at: identity.expires_at
     }
 
+    start_archive_session(conn, user, :workspace_session, session)
+  end
+
+  def log_in_volunteer(conn, user, subject, version) do
+    case Users.generate_volunteer_session_token(user) do
+      nil ->
+        send_resp(conn, 401, "Please sign in again.")
+
+      token ->
+        session = %{
+          token: token,
+          subject: subject,
+          version: version,
+          expires_at: System.system_time(:second) + Workspace.session_seconds()
+        }
+
+        start_archive_session(conn, user, :volunteer_session, session)
+    end
+  end
+
+  defp start_archive_session(conn, user, key, session) do
     conn
     |> renew_session()
-    |> put_session(:workspace_session, session)
+    |> put_session(key, session)
     |> redirect(
       to:
         PhilomenaWeb.ArchivePaths.path(
@@ -151,6 +176,11 @@ defmodule PhilomenaWeb.UserAuth do
   def clear_login(conn) do
     Workspace.discard_flow(get_session(conn, :workspace_flow))
 
+    case get_session(conn, :volunteer_session) do
+      %{token: token} when is_binary(token) -> Users.delete_volunteer_session_token(token)
+      _ -> :ok
+    end
+
     case get_session(conn, :workspace_session) do
       %{token: token} when is_binary(token) -> Users.delete_workspace_session_token(token)
       _ -> :ok
@@ -173,21 +203,16 @@ defmodule PhilomenaWeb.UserAuth do
   end
 
   @doc """
-  The archive passes `:workspace` to load only an eligible user with a live Workspace
-  credential. `:current_user` alone is not proof of a completed second factor;
-  `:workspace_authenticated?` is the authoritative per-request marker for attribution.
-  The inherited router keeps its separate legacy mode.
+  The mounted archive accepts only dedicated credentials. The current decision
+  lives in request assigns, never the session. A pending second factor exposes
+  only the local user to the challenge, without any archive grants.
   """
   def fetch_current_user(conn, :workspace) do
-    user =
-      with %{token: token, subject: sub, domain: domain, expires_at: exp}
-           when is_binary(token) and is_binary(sub) and is_integer(exp) <-
-             get_session(conn, :workspace_session),
-           true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain) do
-        Users.get_workspace_session_user(token, sub)
-      else
-        _ -> nil
-      end
+    {user, kind, access} =
+      archive_session(
+        get_session(conn, :workspace_session),
+        get_session(conn, :volunteer_session)
+      )
 
     totp = get_session(conn, :totp_token)
 
@@ -202,7 +227,9 @@ defmodule PhilomenaWeb.UserAuth do
     |> put_private(:workspace_auth, true)
     |> assign(:current_user, user)
     |> assign(:totp_valid?, totp_valid?)
-    |> assign(:workspace_authenticated?, authenticated?)
+    |> assign(:archive_authenticated?, authenticated?)
+    |> assign(:archive_access, if(authenticated?, do: access))
+    |> assign(:workspace_authenticated?, authenticated? and kind == :workspace)
   end
 
   def fetch_current_user(conn, _opts) do
@@ -236,6 +263,48 @@ defmodule PhilomenaWeb.UserAuth do
     |> assign(:totp_valid?, totp)
     |> assign(:workspace_authenticated?, false)
   end
+
+  defp archive_session(
+         %{token: token, subject: sub, domain: domain, expires_at: exp} = session,
+         nil
+       )
+       when is_binary(token) and is_binary(sub) and is_integer(exp) do
+    with true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain),
+         %{} = user <- Users.get_workspace_session_user(token, sub) do
+      if Janny.enabled?() do
+        resolve_session(user, :workspace, sub, session[:version])
+      else
+        {user, :workspace, nil}
+      end
+    else
+      _ -> {nil, nil, nil}
+    end
+  end
+
+  defp archive_session(nil, %{token: token, subject: sub, version: version, expires_at: exp})
+       when is_binary(token) and is_binary(sub) and is_integer(exp) do
+    with true <- Janny.enabled?() and exp > System.system_time(:second),
+         %{} = user <- Users.get_volunteer_session_user(token),
+         {:ok, ^sub, ^version} <- Volunteers.session_identity(user.id) do
+      resolve_session(user, :volunteer, sub, version)
+    else
+      _ -> {nil, nil, nil}
+    end
+  end
+
+  defp archive_session(_, _), do: {nil, nil, nil}
+
+  defp resolve_session(user, kind, sub, version) when is_integer(version) and version > 0 do
+    case Janny.resolve(kind, sub) do
+      {:ok, %{active: true, version: ^version, grants: grants}} ->
+        {user, kind, %{user_id: user.id, kind: kind, subject: sub, grants: grants}}
+
+      _ ->
+        {nil, nil, nil}
+    end
+  end
+
+  defp resolve_session(_, _, _, _), do: {nil, nil, nil}
 
   defp ensure_user_token(conn) do
     if user_token = get_session(conn, :user_token) do

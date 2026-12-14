@@ -19,8 +19,12 @@ no trailing slash. A missing, duplicate or mismatched prefix or a manual
 
 The controller records the same six fields in `active-release.env` on success.
 For [disk 3 development](../../../docs/unraid-deployment.md#development-storage-on-disk-3)
-it also records `FAIRBOORU_DISK3_RELEASE=true`. Preflight rejects that marker
-in the workflow artifact or host `.env`. Status and rollback commands for a
+it also records `FAIRBOORU_DISK3_RELEASE=true` and `FAIRBOORU_ART_RELEASE`
+as `true` or `false`. Preflight rejects either marker in the workflow artifact
+or host `.env`. Activate Art only after a compatible disk 3 release has recorded
+the Art marker. Rollback enables Art and the Workspace relay only when both
+the previous marker and the current host opt-ins allow it.
+Status and rollback commands for a
 marked release require both `-f compose-<sha>.yml` and
 `-f compose-<sha>.yml.storage.yml` in that order.
 

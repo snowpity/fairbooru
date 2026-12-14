@@ -53,6 +53,13 @@ defmodule PhilomenaWeb.ArchiveRouter do
     pipe_through :browser
     get "/sessions/new", ArchiveController, :login
     post "/auth/google", WorkspaceController, :request
+    post "/auth/volunteer", VolunteerController, :login
+    get "/invitations/accept", VolunteerController, :invitation
+    post "/invitations/accept", VolunteerController, :accept
+    get "/password/forgot", VolunteerController, :forgot
+    post "/password/forgot", VolunteerController, :request_reset
+    get "/password/reset", VolunteerController, :password
+    post "/password/reset", VolunteerController, :reset
     get "/auth/google/callback", WorkspaceController, :callback
     delete "/sessions", SessionController, :delete
   end
@@ -126,12 +133,13 @@ defmodule PhilomenaWeb.ArchiveRouter do
     assign(conn, :actor, %{
       actor
       | workspace_subject: subject,
+        archive_access: conn.assigns[:archive_access],
         image_filter: conn.assigns.image_filter
     })
   end
 
   defp check_media_state(conn, _opts) do
-    if (conn.assigns.current_user && !conn.assigns.workspace_authenticated?) ||
+    if (conn.assigns.current_user && !conn.assigns.archive_authenticated?) ||
          (is_nil(conn.assigns.current_user) && PhilomenaWeb.TorPlug.onion?(conn.host)) do
       conn |> send_resp(404, "") |> halt()
     else

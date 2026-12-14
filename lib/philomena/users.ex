@@ -477,7 +477,10 @@ defmodule Philomena.Users do
   """
   @spec delete_user_sessions(User.t()) :: :ok
   def delete_user_sessions(user) do
-    Repo.delete_all(UserToken.user_and_contexts_query(user, ["session", "workspace", "totp"]))
+    Repo.delete_all(
+      UserToken.user_and_contexts_query(user, ["session", "workspace", "volunteer", "totp"])
+    )
+
     :ok
   end
 
@@ -537,6 +540,47 @@ defmodule Philomena.Users do
        do: {:ok, user}
 
   defp verify_workspace_account(_), do: {:error, :unauthorized}
+
+  @doc "Persist the invited account and schedule reindexing only on commit."
+  def put_volunteer_user(multi, changeset) do
+    multi |> Multi.insert_or_update(:user, changeset) |> put_reindex_user()
+  end
+
+  @doc "Invalidate earlier credentials atomically with a re-invitation or password change."
+  def put_revoke_volunteer_tokens(multi, nil), do: multi
+
+  def put_revoke_volunteer_tokens(multi, user_id) do
+    Multi.delete_all(multi, :volunteer_tokens, from(t in UserToken, where: t.user_id == ^user_id))
+  end
+
+  @doc "Issue an independent volunteer session, storing only the token digest."
+  def generate_volunteer_session_token(%User{google_subject: nil} = user) do
+    {token, record} = UserToken.build_volunteer_token(user)
+    # Serialize issuance with password changes. A successful password check
+    # before a concurrent reset must not issue a session after its revocation.
+    Multi.new()
+    |> Multi.lock_one(:current, from(u in User, where: u.id == ^user.id))
+    |> Multi.run(:password, fn _, %{current: current} ->
+      if current.hashed_password == user.hashed_password, do: {:ok, nil}, else: {:error, :stale}
+    end)
+    |> Multi.insert(:session, record)
+    |> Multi.transact()
+    |> case do
+      {:ok, _} -> token
+      {:error, _, _, _} -> nil
+    end
+  end
+
+  @doc "Look up the eligible local user for an unexpired volunteer token."
+  def get_volunteer_session_user(token) do
+    token |> UserToken.verify_volunteer_token_query() |> load_with_roles()
+  end
+
+  @doc "Revoke one volunteer session."
+  def delete_volunteer_session_token(token) do
+    Repo.delete_all(UserToken.volunteer_token_query(token))
+    :ok
+  end
 
   @doc "Issues a dedicated Workspace session token, never a legacy session or remember token."
   @spec generate_workspace_session_token(User.t()) :: binary()

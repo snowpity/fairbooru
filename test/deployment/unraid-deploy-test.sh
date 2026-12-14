@@ -75,6 +75,9 @@ printf '%s\n' "$*" >>"$FAIRBOORU_TEST_DOCKER_LOG"
 if [[ $* == 'compose --project-name '* ]]; then
   test "$FAIRBOORU_OBJECT_PREFIX" = "$FAIRBOORU_TEST_PROJECT"
   test "$FAIRBOORU_PROJECT_NAME" = "$FAIRBOORU_TEST_PROJECT"
+  if [[ $* == *'.previous-release.env'* && $* == *' up '* ]]; then
+    printf 'rollback art=%s relay=%s\n' "$FAIRBOORU_ART_RELEASE" "$SMTP_RELAY" >>"$FAIRBOORU_TEST_DOCKER_LOG"
+  fi
 fi
 
 case "$*" in
@@ -104,6 +107,14 @@ case "$*" in
     ;;
   "compose version --short")
     printf '2.30.0\n'
+    ;;
+  *"philomena eval Philomena.Archive.Janny.verify!()"* | *"philomena eval Philomena.Mailer.WorkspaceRelay.verify!()"*)
+    [[ $FAIRBOORU_ART_RELEASE == true && $SMTP_RELAY == smtp-relay.gmail.com &&
+       $SMTP_PORT == 587 && $MAILER_ADDRESS == fairbooru@snowpity.org ]] || exit 1
+    printf 'synthetic-secret-art-probe\n' >&2
+    if [[ -n ${FAIRBOORU_TEST_FAIL_ART_PROBE:-} && $* == *"$FAIRBOORU_TEST_FAIL_ART_PROBE.verify!()"* ]]; then
+      exit 1
+    fi
     ;;
   *"philomena eval Philomena.Release.verify_development_storage()"*)
     printf 'synthetic-secret-storage-probe\n' >&2
@@ -995,6 +1006,8 @@ test_development_storage_upgrade() {
   [ "$(wc -l <"$directory/.web.secrets.env")" -eq 2 ]
   grep -Fxq "FAIRBOORU_RELEASE_REVISION=$revision" "$directory/active-release.env"
   grep -Fxq 'FAIRBOORU_DISK3_RELEASE=true' "$directory/active-release.env"
+  grep -Fxq 'FAIRBOORU_ART_RELEASE=false' "$directory/active-release.env"
+  assert_absent -Eq '(Janny|WorkspaceRelay)\.verify!' "$directory/docker.log"
   assert_absent -q '^FAIRBOORU_DISK3_RELEASE=' "$directory/release.env"
   [ -s "$directory/compose-$revision.yml.storage.yml" ]
   assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/deploy.log" "$directory/docker.log"
@@ -1028,6 +1041,120 @@ test_development_storage_upgrade() {
   grep -Fq -- "--file $directory/compose-$revision.yml.storage.yml up " "$directory/docker.log"
 }
 
+make_art_release() {
+  local directory=$1 target=$2 revision=$3 previous=6161616161616161616161616161616161616161
+  make_inert_release "$directory" "$target" "$revision" FAIRBOORU_LOCAL_STORAGE
+  sed -i -e 's/^SMTP_RELAY=.*/SMTP_RELAY=smtp-relay.gmail.com/' \
+    -e 's/^MAILER_ADDRESS=.*/MAILER_ADDRESS=fairbooru@snowpity.org/' "$directory/.env"
+  cat >>"$directory/.env" <<'EOF'
+FAIRBOORU_ART_ACCESS=true
+FAIRBOORU_WORKSPACE_RELAY=true
+FAIRBOORU_JANNY_ORIGIN=https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net
+EOF
+  sed "s/$revision/$previous/" "$directory/release.env" >"$directory/active-release.env"
+  printf 'FAIRBOORU_DISK3_RELEASE=true\nFAIRBOORU_ART_RELEASE=false\n' >>"$directory/active-release.env"
+  printf 'previous compose\n' >"$directory/compose-$previous.yml"
+  printf 'previous overlay\n' >"$directory/compose-$previous.yml.storage.yml"
+}
+
+test_art_preflight() {
+  printf 'Testing Art access, relay and rollback configuration gates...\n'
+  local directory scenario target optional revision=6262626262626262626262626262626262626262
+  for scenario in production sign-in r2 invalid duplicate art-only relay-only sender port relay origin token legacy marker; do
+    directory="$TMP/art-$scenario"
+    target=development
+    optional=janny-token
+    [ "$scenario" != production ] || target=production
+    make_art_release "$directory" "$target" "$revision"
+    case "$scenario" in
+      sign-in) printf 'FAIRBOORU_SIGN_IN_ONLY=true\n' >>"$directory/.env" ;;
+      r2) sed -i '/^FAIRBOORU_LOCAL_STORAGE=/d' "$directory/.env" ;;
+      invalid) sed -i 's/^FAIRBOORU_ART_ACCESS=true/FAIRBOORU_ART_ACCESS=yes/' "$directory/.env" ;;
+      duplicate) printf 'FAIRBOORU_WORKSPACE_RELAY=true\n' >>"$directory/.env" ;;
+      art-only) sed -i '/^FAIRBOORU_WORKSPACE_RELAY=/d' "$directory/.env" ;;
+      relay-only) sed -i '/^FAIRBOORU_ART_ACCESS=/d' "$directory/.env" ;;
+      sender) sed -i 's/^MAILER_ADDRESS=.*/MAILER_ADDRESS=other@example.test/' "$directory/.env" ;;
+      port) sed -i 's/^SMTP_PORT=.*/SMTP_PORT=25/' "$directory/.env" ;;
+      relay) sed -i 's/^SMTP_RELAY=.*/SMTP_RELAY=other.example.test/' "$directory/.env" ;;
+      origin) sed -i 's|^FAIRBOORU_JANNY_ORIGIN=.*|FAIRBOORU_JANNY_ORIGIN=https://other.example.test|' "$directory/.env" ;;
+      token) optional= ;;
+      legacy) sed -i '/^FAIRBOORU_ART_RELEASE=/d' "$directory/active-release.env" ;;
+      marker) printf 'FAIRBOORU_ART_RELEASE=true\n' >>"$directory/release.env" ;;
+    esac
+    if FAIRBOORU_PRODUCTION_ENABLED=true FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS="$optional" \
+      run_preflight "$target" "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+      printf 'Expected Art access preflight to reject %s.\n' "$scenario" >&2
+      exit 1
+    fi
+    [ ! -s "$directory/azure.log" ] && [ ! -s "$directory/docker.log" ]
+  done
+}
+
+test_art_rollout() {
+  printf 'Testing Art access with signed Janny checks and mandatory STARTTLS...\n'
+  local directory="$TMP/art-access" revision=6363636363636363636363636363636363636363 probe
+  local FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token
+  make_art_release "$directory" development "$revision"
+  run_preflight development "$directory" "$revision" >"$directory/preflight.log"
+  cp "$directory/active-release.env" "$directory/original-release.env"
+
+  if FAIRBOORU_TEST_MISSING_SECRET=janny-token \
+    run_deploy development "$directory" "$revision" >"$directory/token-failure.log" 2>&1; then
+    printf 'Expected Art access to require a real Key Vault Janny token.\n' >&2
+    exit 1
+  fi
+  grep -Fq 'fairbooru-development-janny-token' "$directory/token-failure.log"
+  assert_absent -Eq 'compose.* (pull|run|up|stop) ' "$directory/docker.log"
+
+  for probe in Janny WorkspaceRelay; do
+    : >"$directory/docker.log"
+    if FAIRBOORU_TEST_FAIL_ART_PROBE="$probe" \
+      run_deploy development "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+      printf 'Expected %s verification failure to stop rollout.\n' "$probe" >&2
+      exit 1
+    fi
+    grep -Fq "$probe.verify!()" "$directory/docker.log"
+    assert_absent -Eq ' stop |setup-production|synthetic-secret' "$directory/docker.log" "$directory/failure.log"
+    cmp "$directory/active-release.env" "$directory/original-release.env"
+  done
+
+  : >"$directory/docker.log"
+  if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 \
+    run_deploy development "$directory" "$revision" >"$directory/rollback.log" 2>&1; then
+    printf 'Expected failure while activating Art access.\n' >&2
+    exit 1
+  fi
+  grep -Fxq 'rollback art=false relay=mail.invalid' "$directory/docker.log"
+  cmp "$directory/active-release.env" "$directory/original-release.env"
+
+  : >"$directory/azure-secret-names.log"
+  : >"$directory/docker.log"
+  run_deploy development "$directory" "$revision" >"$directory/deploy.log" 2>&1
+  grep -Fxq 'FAIRBOORU_ART_RELEASE=true' "$directory/active-release.env"
+  grep -Fxq 'fairbooru-development-janny-token' "$directory/azure-secret-names.log"
+  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 8 ]
+  assert_absent -Eq 'smtp-|s3-' "$directory/azure-secret-names.log"
+  assert_absent -Eq '^SMTP_(USERNAME|PASSWORD)=' "$directory/.secrets.env"
+  assert_absent -Eq 'synthetic-secret' "$directory/deploy.log" "$directory/docker.log"
+
+  # A failed deployment after opt-out must not resume an earlier invitation worker.
+  directory="$TMP/art-deactivation"
+  make_art_release "$directory" development "$revision"
+  sed -i 's/^FAIRBOORU_ART_RELEASE=false/FAIRBOORU_ART_RELEASE=true/' "$directory/active-release.env"
+  sed -i -e 's/^FAIRBOORU_ART_ACCESS=true/FAIRBOORU_ART_ACCESS=false/' \
+    -e 's/^FAIRBOORU_WORKSPACE_RELAY=true/FAIRBOORU_WORKSPACE_RELAY=false/' \
+    -e 's/^SMTP_RELAY=.*/SMTP_RELAY=mail.invalid/' "$directory/.env"
+  if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 \
+    run_deploy development "$directory" "$revision" >"$directory/rollback.log" 2>&1; then
+    printf 'Expected failure during the Art opt-out rollback test.\n' >&2
+    exit 1
+  fi
+  grep -Fxq 'rollback art=false relay=mail.invalid' "$directory/docker.log"
+  assert_absent -Eq '(Janny|WorkspaceRelay)\.verify!' "$directory/docker.log"
+}
+
+test_art_preflight
+test_art_rollout
 test_sign_in_only_requests_exactly_seven_secrets
 test_restricted_development_mode FAIRBOORU_SIGN_IN_ONLY run_deploy
 test_restricted_development_mode FAIRBOORU_LOCAL_STORAGE run_preflight \

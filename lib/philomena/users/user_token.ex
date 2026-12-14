@@ -35,12 +35,15 @@ defmodule Philomena.Users.UserToken do
   end
 
   @doc "Issues a separate, revocable Workspace token; only its digest is stored in SQL."
-  def build_workspace_token(user) do
+  def build_workspace_token(user), do: build_archive_token(user, "workspace")
+  def build_volunteer_token(user), do: build_archive_token(user, "volunteer")
+
+  defp build_archive_token(user, context) do
     token = :crypto.strong_rand_bytes(@rand_size)
 
     record = %__MODULE__{
       token: :crypto.hash(:sha256, token),
-      context: "workspace",
+      context: context,
       user_id: user.id
     }
 
@@ -49,6 +52,20 @@ defmodule Philomena.Users.UserToken do
 
   def workspace_token_query(token),
     do: token_and_context_query(:crypto.hash(:sha256, token), "workspace")
+
+  def volunteer_token_query(token),
+    do: token_and_context_query(:crypto.hash(:sha256, token), "volunteer")
+
+  def verify_volunteer_token_query(token) do
+    seconds = Philomena.Workspace.session_seconds()
+
+    from token in volunteer_token_query(token),
+      join: user in assoc(token, :user),
+      where: token.created_at > ago(^seconds, "second"),
+      where: is_nil(user.google_subject) and user.role == "user",
+      where: not is_nil(user.confirmed_at) and is_nil(user.locked_at) and is_nil(user.deleted_at),
+      select: user
+  end
 
   @doc "Rechecks time, original subject and local account state on every Workspace request."
   def verify_workspace_token_query(token, subject) do

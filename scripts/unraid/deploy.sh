@@ -30,6 +30,15 @@ require_value() {
   [ -n "$value" ] || fail "Required non-secret key $1 is empty in the target .env."
 }
 
+read_opt_in() {
+  local value=false
+  if key_exists "$1" "$ENV_FILE"; then
+    value=$(read_value "$1" "$ENV_FILE") || return 1
+  fi
+  [[ $value == false || $value == true ]] || return 1
+  printf '%s\n' "$value"
+}
+
 valid_sha() {
   [[ "$1" =~ ^[0-9a-f]{40}$ ]]
 }
@@ -54,15 +63,25 @@ compose_with() {
   local compose_file=$1
   local release_file=$2
   local -a storage_files=()
+  local release_art=false release_relay=$smtp_relay
   shift 2
   if key_exists FAIRBOORU_DISK3_RELEASE "$release_file"; then
     [[ $TARGET == development &&
        $(read_value FAIRBOORU_DISK3_RELEASE "$release_file") == true &&
        -f "$compose_file.storage.yml" ]] || return 1
     storage_files=(--file "$compose_file.storage.yml")
+    # A rollback can only enable Art if BOTH the installed release and
+    # today's operator settings opted in. Never re-enable it on rollback.
+    if [[ $art_access == true && $(read_value FAIRBOORU_ART_RELEASE "$release_file") == true ]]; then
+      release_art=true
+    else
+      release_relay=mail.invalid
+    fi
   fi
   # Runner environment variables otherwise override both Compose env files.
   FAIRBOORU_PROJECT_NAME="$PROJECT" FAIRBOORU_OBJECT_PREFIX="$PROJECT" \
+    FAIRBOORU_ART_RELEASE="$release_art" SMTP_RELAY="$release_relay" \
+    SMTP_PORT="$smtp_port" MAILER_ADDRESS="$mailer_address" \
     APP_ORIGIN="https://$DOMAIN" S3_BUCKET="$s3_bucket" S3_HOST="$s3_host" \
     "$DOCKER_BIN" compose \
     --project-name "$PROJECT" \
@@ -282,6 +301,28 @@ if key_exists FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE"; then
   sign_in_only=$(read_value FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE") ||
     fail 'Duplicate FAIRBOORU_SIGN_IN_ONLY option.'
 fi
+art_access=$(read_opt_in FAIRBOORU_ART_ACCESS) || fail 'Invalid or duplicate FAIRBOORU_ART_ACCESS.'
+workspace_relay=$(read_opt_in FAIRBOORU_WORKSPACE_RELAY) || fail 'Invalid or duplicate FAIRBOORU_WORKSPACE_RELAY.'
+[[ $art_access == "$workspace_relay" ]] ||
+  fail 'Art access and Workspace relay must be enabled or disabled together.'
+smtp_relay=$(read_value SMTP_RELAY "$ENV_FILE")
+mailer_address=$(read_value MAILER_ADDRESS "$ENV_FILE")
+smtp_port=587
+if key_exists SMTP_PORT "$ENV_FILE"; then
+  smtp_port=$(read_value SMTP_PORT "$ENV_FILE") || fail 'Duplicate SMTP_PORT.'
+fi
+if [[ $art_access == true ]]; then
+  [[ $TARGET == development && $local_storage == true && $sign_in_only == false ]] ||
+    fail 'Art access requires the development disk 3 deployment.'
+  [[ $smtp_relay == smtp-relay.gmail.com && $smtp_port == 587 &&
+     $mailer_address == fairbooru@snowpity.org ]] ||
+    fail 'Art access requires the approved Workspace relay, port and sender.'
+  [[ $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS == janny-token &&
+     $(read_value FAIRBOORU_JANNY_ORIGIN "$ENV_FILE") == https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net ]] ||
+    fail 'Art access requires the approved Janny origin and janny-token.'
+elif [[ ${smtp_relay,,} == smtp-relay.gmail.com || ${smtp_relay,,} == smtp-relay.gmail.com. ]]; then
+  fail 'The Workspace relay requires explicit Art access approval.'
+fi
 s3_host=$(read_value S3_HOST "$ENV_FILE")
 s3_bucket=$(read_value S3_BUCKET "$ENV_FILE")
 [[ "$s3_bucket" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] ||
@@ -304,8 +345,8 @@ case "$local_storage" in
   true)
     [[ $TARGET == development && $sign_in_only == false &&
        $s3_host == storage.invalid && $s3_bucket == disabled &&
-       $(read_value SMTP_RELAY "$ENV_FILE") == mail.invalid ]] ||
-      fail 'Local storage requires development with sign-in-only off, R2 disabled and mail disabled.'
+       ( $smtp_relay == mail.invalid || $workspace_relay == true ) ]] ||
+      fail 'Local storage requires development with sign-in-only off, R2 disabled and a valid mail mode.'
     if key_exists ALT_S3_BUCKET "$ENV_FILE"; then
       fail 'Local storage cannot use a replica.'
     fi
@@ -321,10 +362,18 @@ esac
 if key_exists FAIRBOORU_DISK3_RELEASE "$RELEASE_SOURCE" || key_exists FAIRBOORU_DISK3_RELEASE "$ENV_FILE"; then
   fail 'FAIRBOORU_DISK3_RELEASE is reserved for the installed release.'
 fi
+if key_exists FAIRBOORU_ART_RELEASE "$RELEASE_SOURCE" || key_exists FAIRBOORU_ART_RELEASE "$ENV_FILE"; then
+  fail 'FAIRBOORU_ART_RELEASE is reserved for the installed release.'
+fi
 
 # Rollback recreates the previous containers with today's host settings and
 # secrets. Never give real storage to a release that used bare object keys.
 ACTIVE_RELEASE=$DEPLOY_DIR/active-release.env
+if [[ $art_access == true ]]; then
+  [[ -f $ACTIVE_RELEASE && $(read_value FAIRBOORU_DISK3_RELEASE "$ACTIVE_RELEASE") == true &&
+     $(read_value FAIRBOORU_ART_RELEASE "$ACTIVE_RELEASE") =~ ^(true|false)$ ]] ||
+    fail 'Deploy a compatible disk 3 release with Art and relay disabled before activation.'
+fi
 release_prefix=$(read_value FAIRBOORU_OBJECT_PREFIX "$RELEASE_SOURCE") ||
   fail 'The release manifest must contain exactly one FAIRBOORU_OBJECT_PREFIX.'
 [ "$release_prefix" = "$PROJECT" ] ||
@@ -445,7 +494,7 @@ trap 'exit 1' HUP INT TERM
 export AZURE_CLI FAIRBOORU_KEY_VAULT_NAME AZURE_SUBSCRIPTION_ID
 export FAIRBOORU_KEY_VAULT_SECRET_PREFIX FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS
 export FAIRBOORU_KEY_VAULT_ACCESS_MODE FAIRBOORU_KEY_VAULT_ACCESS_APPROVED
-FAIRBOORU_SIGN_IN_ONLY="$sign_in_only" FAIRBOORU_LOCAL_STORAGE="$local_storage" \
+FAIRBOORU_SIGN_IN_ONLY="$sign_in_only" FAIRBOORU_LOCAL_STORAGE="$local_storage" FAIRBOORU_ART_ACCESS="$art_access" \
   bash "$SCRIPT_DIR/fetch-key-vault-secrets.sh" "$TARGET"
 
 for file in .secrets.env .postgres.secrets.env .web.secrets.env .google-workspace.secrets.env; do
@@ -469,7 +518,7 @@ chmod 600 "$CANDIDATE_RELEASE"
 cp "$REPO_ROOT/docker/unraid/compose.yml" "$CANDIDATE_COMPOSE"
 chmod 644 "$CANDIDATE_COMPOSE"
 if [[ $local_storage == true ]]; then
-  printf '\nFAIRBOORU_DISK3_RELEASE=true\n' >>"$CANDIDATE_RELEASE"
+  printf '\nFAIRBOORU_DISK3_RELEASE=true\nFAIRBOORU_ART_RELEASE=%s\n' "$art_access" >>"$CANDIDATE_RELEASE"
   cp "$REPO_ROOT/docker/unraid/development-storage.yml" "$CANDIDATE_COMPOSE.storage.yml"
 fi
 
@@ -528,6 +577,15 @@ if [[ $local_storage == true ]]; then
     }' >&2 ||
     fail 'Development storage probe failed. Existing application services were not stopped.'
   printf 'Development storage verified: signed image upload, archive HEAD and range, cleanup.\n'
+fi
+if [[ $art_access == true ]]; then
+  compose_candidate run --rm --no-deps -T app philomena eval \
+    'Philomena.Archive.Janny.verify!()' >/dev/null 2>&1 ||
+    fail 'Art access Janny check failed. Existing application services were not stopped.'
+  compose_candidate run --rm --no-deps -T app philomena eval \
+    'Philomena.Mailer.WorkspaceRelay.verify!()' >/dev/null 2>&1 ||
+    fail 'Workspace STARTTLS check failed. Existing application services were not stopped.'
+  printf 'Art access verified Janny and Workspace STARTTLS. No message was sent.\n'
 fi
 # Resolve the account inside the service image.
 # shellcheck disable=SC2016
