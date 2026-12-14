@@ -271,10 +271,10 @@ defmodule PhilomenaWeb.UserAuth do
        when is_binary(token) and is_binary(sub) and is_integer(exp) do
     with true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain),
          %{} = user <- Users.get_workspace_session_user(token, sub) do
-      if Janny.enabled?() do
-        resolve_session(user, :workspace, sub, session[:version])
-      else
-        {user, :workspace, nil}
+      cond do
+        Janny.enabled?() -> resolve_session(user, :workspace, sub, session[:version])
+        Janny.staging_leads?() -> staged_session(user, sub, session[:version])
+        true -> {user, :workspace, nil}
       end
     else
       _ -> {nil, nil, nil}
@@ -293,6 +293,18 @@ defmodule PhilomenaWeb.UserAuth do
   end
 
   defp archive_session(_, _), do: {nil, nil, nil}
+
+  # Pre-rollout sessions and unappointed members retain ordinary sign-in only.
+  # A new appointment needs a fresh Google login even after a previous revocation.
+  defp staged_session(user, sub, version) do
+    case resolve_session(user, :workspace, sub, version) do
+      {nil, nil, nil} ->
+        {user, :workspace, %{user_id: user.id, kind: :workspace, subject: sub, grants: []}}
+
+      resolved ->
+        resolved
+    end
+  end
 
   defp resolve_session(user, kind, sub, version) when is_integer(version) and version > 0 do
     case Janny.resolve(kind, sub) do

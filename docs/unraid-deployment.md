@@ -349,11 +349,20 @@ the development host `.env` set `FAIRBOORU_LOCAL_STORAGE=true` and remove
 `FAIRBOORU_SIGN_IN_ONLY` or set it to `false`. Keep `S3_HOST=storage.invalid`,
 `S3_BUCKET=disabled` and initially `SMTP_RELAY=mail.invalid`. Omit `ALT_S3_BUCKET`.
 Leave the other host settings intact. This mode uses the same seven Key Vault
-values as sign-in-only mode. For staff uploads, set `FAIRBOORU_JANNY_ORIGIN`
-to the HTTPS origin in the host `.env` and set
+values as sign-in-only mode. For staff uploads, set
+`FAIRBOORU_JANNY_ORIGIN=https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net`
+in the host `.env` and set
 `FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token` in the development
-GitHub Environment. The uploader also needs the
-[`create_asset` grant](archive-access.md). Otherwise omit both settings.
+GitHub Environment. Otherwise omit both settings.
+
+With these paired settings the deployment tests the v2 service before downtime.
+Leave both invitation flags off and keep `SMTP_RELAY=mail.invalid` to test
+leads first. Sign out and back in with Google after an [Art appointment](archive-access.md).
+The session binds to the current appointment. Removing Art immediately denies
+protected requests. Reappointment requires another fresh login. Other Workspace
+members retain ordinary sign-in and public browsing. No volunteer mail is sent.
+To disconnect Janny entirely, remove the origin and optional secret together
+with invitations disabled and redeploy.
 
 Only app and worker join the existing internal `fairbooru-storage_default`
 network and use S3Proxy at `http://store:8080`, bucket `fairbooru`, prefix
@@ -372,7 +381,7 @@ There is no automatic copy or fallback between disk 3 and R2.
 
 ### Art access and invitation email
 
-Art access is an opt-in for disk 3 development only. Keep it off on the
+Volunteer access and restrictive Google sign-in are opt-ins for disk 3 development only. Keep them off on the
 first upgrade so the previous release is safe to restore. The first rollout
 applies the volunteer account migration and records `FAIRBOORU_ART_RELEASE=false`
 in `active-release.env`. It does not start the invitation worker.
@@ -400,8 +409,8 @@ a recipient or message. A passing check does not prove inbox delivery.
 Test an invitation and password reset with an approved test recipient.
 Never paste links, tokens, email content or raw relay responses into logs.
 
-To disable, set both opt-ins to `false` and restore `SMTP_RELAY=mail.invalid`
-together, then redeploy. Automatic rollback requires both the current host
+To disable volunteer access, set both opt-ins to `false` and restore `SMTP_RELAY=mail.invalid`
+together, then redeploy. Keeping the Janny pair preserves lead access. Automatic rollback requires both the current host
 opt-in and the previous installed release's opt-in to restart the invitation
 worker. If the two differ, reconcile the host settings with the disabled
 state before any manual service recreation. Keep the disk 3 storage and

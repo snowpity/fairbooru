@@ -1,6 +1,8 @@
 # Fairbooru archive access
 
-**Art access is an opt-in development rollout.** Before activation, verified Workspace members can sign in and the existing v1 policy remains in place. Volunteer endpoints return 404 and the worker does not claim invitations or send recovery messages. The v2 Janny service does not honor legacy grants.
+**Art access rolls out in two stages on development.** Pairing the approved Janny origin and development token on disk 3 enables live lead permissions. Verified Workspace members can still sign in. Only a fresh Google login with an active Art appointment can open private artwork or make changes. Older sessions, other members and failed lookups have public access only. Volunteer endpoints return 404 and the worker does not claim invitations or send recovery messages.
+
+After relay approval, [activate volunteer access](unraid-deployment.md#art-access-and-invitation-email) to restrict Google sign-in to current leads and admit invited volunteers separately. Neither stage falls back to legacy v1 grants.
 
 ## Manage the Art team
 

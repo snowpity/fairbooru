@@ -352,8 +352,8 @@ case "$local_storage" in
     fi
     if [[ -n $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS ]] || key_exists FAIRBOORU_JANNY_ORIGIN "$ENV_FILE"; then
       [[ $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS == janny-token &&
-         $(read_value FAIRBOORU_JANNY_ORIGIN "$ENV_FILE") =~ ^https://[a-zA-Z0-9.-]+$ ]] ||
-        fail 'Local storage accepts only a paired Janny HTTPS origin and janny-token.'
+         $(read_value FAIRBOORU_JANNY_ORIGIN "$ENV_FILE") == https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net ]] ||
+        fail 'Local storage requires the approved Janny origin paired with janny-token.'
     fi
     ;;
   false) ;;
@@ -578,10 +578,13 @@ if [[ $local_storage == true ]]; then
     fail 'Development storage probe failed. Existing application services were not stopped.'
   printf 'Development storage verified: signed image upload, archive HEAD and range, cleanup.\n'
 fi
-if [[ $art_access == true ]]; then
+if [[ $local_storage == true && $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS == janny-token ]]; then
   compose_candidate run --rm --no-deps -T app philomena eval \
     'Philomena.Archive.Janny.verify!()' >/dev/null 2>&1 ||
     fail 'Art access Janny check failed. Existing application services were not stopped.'
+  printf 'Janny development service verified.\n'
+fi
+if [[ $art_access == true ]]; then
   compose_candidate run --rm --no-deps -T app philomena eval \
     'Philomena.Mailer.WorkspaceRelay.verify!()' >/dev/null 2>&1 ||
     fail 'Workspace STARTTLS check failed. Existing application services were not stopped.'

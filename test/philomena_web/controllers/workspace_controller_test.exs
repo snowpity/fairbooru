@@ -50,6 +50,38 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
+  test "lead staging binds privileges to a fresh login and keeps other members public-only",
+       ctx do
+    Application.put_env(:philomena, :art_leads, true)
+    on_exit(fn -> Application.delete_env(:philomena, :art_leads) end)
+    all = ~w(view_private create_asset edit_tags publish_asset delete_asset)
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(false, [], 0)
+    member = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(member) == "/"
+    assert is_nil(get_session(member, :workspace_session).version)
+    assert get(member, "/account/binding").status == 200
+    assert get(member, "/images/new").status == 403
+    assert get(member, "/invitations/accept").status == 404
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(true, all, 3)
+    lead = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert get_session(lead, :workspace_session).version == 3
+    expect_lead(true, all, 3)
+    assert html_response(get(lead, "/archive/actions"), 200) =~ "Publish"
+    expect_lead(false, [], 0)
+    assert get(lead, "/images/new").status == 403
+    expect_lead(true, all, 4)
+    assert get(lead, "/images/new").status == 403
+    Req.Test.expect(Philomena.Archive.Grants, &send_resp(&1, 503, ""))
+    assert get(lead, "/images/new").status == 403
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   defp expect_lead(active, grants, version) do
     Req.Test.expect(Philomena.Archive.Grants, fn conn ->
       assert conn.request_path == "/internal/fairbooru/v2/grants/resolve"

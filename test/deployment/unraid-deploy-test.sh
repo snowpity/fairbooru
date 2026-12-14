@@ -109,8 +109,12 @@ case "$*" in
     printf '2.30.0\n'
     ;;
   *"philomena eval Philomena.Archive.Janny.verify!()"* | *"philomena eval Philomena.Mailer.WorkspaceRelay.verify!()"*)
-    [[ $FAIRBOORU_ART_RELEASE == true && $SMTP_RELAY == smtp-relay.gmail.com &&
-       $SMTP_PORT == 587 && $MAILER_ADDRESS == fairbooru@snowpity.org ]] || exit 1
+    if [[ $FAIRBOORU_ART_RELEASE == true ]]; then
+      [[ $SMTP_RELAY == smtp-relay.gmail.com && $SMTP_PORT == 587 &&
+         $MAILER_ADDRESS == fairbooru@snowpity.org ]] || exit 1
+    else
+      [[ $* == *"Janny.verify!()"* && $SMTP_RELAY == mail.invalid ]] || exit 1
+    fi
     printf 'synthetic-secret-art-probe\n' >&2
     if [[ -n ${FAIRBOORU_TEST_FAIL_ART_PROBE:-} && $* == *"$FAIRBOORU_TEST_FAIL_ART_PROBE.verify!()"* ]]; then
       exit 1
@@ -1029,6 +1033,21 @@ test_development_storage_upgrade() {
   : >"$directory/azure-secret-names.log"
   make_release "$directory" "$next" 5353535353535353535353535353535353535353535353535353535353535353
   printf 'FAIRBOORU_JANNY_ORIGIN=https://janny.example.test\n' >>"$directory/.env"
+  if FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token \
+    run_preflight development "$directory" "$next" >"$directory/invalid-origin.log" 2>&1; then
+    printf 'Expected staged lead access to reject an unapproved origin.\n' >&2
+    exit 1
+  fi
+  sed -i 's|https://janny.example.test|https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net|' "$directory/.env"
+  if FAIRBOORU_TEST_FAIL_ART_PROBE=Janny FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token \
+    run_deploy development "$directory" "$next" >"$directory/invalid-leads.log" 2>&1; then
+    printf 'Expected failed Janny authentication to stop staged lead access.\n' >&2
+    exit 1
+  fi
+  grep -Fq 'Janny.verify!()' "$directory/docker.log"
+  assert_absent -Eq 'WorkspaceRelay\.verify!| stop |setup-production|synthetic-secret' "$directory/docker.log" "$directory/invalid-leads.log"
+  : >"$directory/azure-secret-names.log"
+  : >"$directory/docker.log"
   if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token \
     run_deploy development "$directory" "$next" >"$directory/rollback.log" 2>&1; then
     printf 'Expected a simulated application health failure with local storage.\n' >&2
@@ -1150,7 +1169,8 @@ test_art_rollout() {
     exit 1
   fi
   grep -Fxq 'rollback art=false relay=mail.invalid' "$directory/docker.log"
-  assert_absent -Eq '(Janny|WorkspaceRelay)\.verify!' "$directory/docker.log"
+  grep -Fq 'Janny.verify!()' "$directory/docker.log"
+  assert_absent -Fq 'WorkspaceRelay.verify!' "$directory/docker.log"
 }
 
 test_art_preflight

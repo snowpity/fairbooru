@@ -12,6 +12,9 @@ defmodule Philomena.Archive.Janny do
 
   def enabled?, do: Application.get_env(:philomena, :art_access, false)
 
+  @doc "Use live lead grants while retaining Workspace sign-in before volunteer activation."
+  def staging_leads?, do: Application.get_env(:philomena, :art_leads, false)
+
   def resolve(:workspace, subject) when is_binary(subject) and byte_size(subject) in 1..255,
     do: resolve_subject(Philomena.Workspace.issuer(), subject, :workspace)
 

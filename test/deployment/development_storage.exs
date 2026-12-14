@@ -35,7 +35,10 @@ System.put_env(%{
 })
 
 read_release = fn -> Config.Reader.read!("config/runtime.exs", env: :prod)[:philomena] end
-false = read_release.()[:art_access]
+staged = read_release.()
+false = staged[:art_access]
+true = staged[:art_leads]
+"mail.invalid" = staged[Philomena.Mailer][:relay]
 
 System.put_env(%{
   "FAIRBOORU_ART_ACCESS" => "true",
@@ -45,6 +48,7 @@ System.put_env(%{
 
 config = read_release.()
 true = config[:art_access]
+false = config[:art_leads]
 "https://dev.fairbooru.org" = config[:archive_origin]
 Philomena.Mailer.WorkspaceRelay = config[Philomena.Mailer][:adapter]
 nil = config[Philomena.Mailer][:auth]
