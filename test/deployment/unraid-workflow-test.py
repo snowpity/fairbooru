@@ -40,6 +40,11 @@ def main() -> None:
     assert cli["if"] == "env.FAIRBOORU_TARGET == 'development'"
     assert "prepare-azure-cli.sh" in cli["run"]
     assert build["runs-on"] == "ubuntu-latest"
+    manifest = next(step for step in build["steps"] if step.get("name") == "Write the non-secret digest manifest")
+    assert manifest["env"]["TARGET"] == validate
+    assert "development) prefix=fairbooru-dev ;;" in manifest["run"]
+    assert "production) prefix=fairbooru-prod ;;" in manifest["run"]
+    assert "FAIRBOORU_OBJECT_PREFIX=%s" in manifest["run"]
     assert "id-token" not in build["permissions"]
     assert deploy["runs-on"] == ["self-hosted", "fairbooru-dev"]
     assert deploy["environment"]["name"] == validate

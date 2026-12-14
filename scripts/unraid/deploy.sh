@@ -54,7 +54,10 @@ compose_with() {
   local compose_file=$1
   local release_file=$2
   shift 2
-  "$DOCKER_BIN" compose \
+  # Runner environment variables otherwise override both Compose env files.
+  FAIRBOORU_PROJECT_NAME="$PROJECT" FAIRBOORU_OBJECT_PREFIX="$PROJECT" \
+    APP_ORIGIN="https://$DOMAIN" S3_BUCKET="$s3_bucket" S3_HOST="$s3_host" \
+    "$DOCKER_BIN" compose \
     --project-name "$PROJECT" \
     --project-directory "$DEPLOY_DIR" \
     --env-file "$ENV_FILE" \
@@ -243,6 +246,9 @@ redirect_uri=$(read_value GOOGLE_WORKSPACE_REDIRECT_URI "$ENV_FILE")
 
 [ "$(read_value FAIRBOORU_PROJECT_NAME "$ENV_FILE")" = "$PROJECT" ] ||
   fail "FAIRBOORU_PROJECT_NAME must be $PROJECT."
+if key_exists FAIRBOORU_OBJECT_PREFIX "$ENV_FILE"; then
+  fail 'Remove FAIRBOORU_OBJECT_PREFIX from the host .env. The release selects it automatically.'
+fi
 [ "$(read_value FAIRBOORU_WEB_BIND_IP "$ENV_FILE")" = '172.17.0.1' ] ||
   fail 'FAIRBOORU_WEB_BIND_IP must be 172.17.0.1 (the verified Docker bridge host gateway), not 0.0.0.0 or a LAN address.'
 case "$TARGET" in
@@ -265,10 +271,13 @@ if key_exists FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE"; then
     fail 'Duplicate FAIRBOORU_SIGN_IN_ONLY option.'
 fi
 s3_host=$(read_value S3_HOST "$ENV_FILE")
+s3_bucket=$(read_value S3_BUCKET "$ENV_FILE")
+[[ "$s3_bucket" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] ||
+  fail 'S3_BUCKET must be a bare R2 bucket name without any path or prefix.'
 case "$sign_in_only" in
   true)
     [[ $TARGET == development && $s3_host == storage.invalid &&
-       $(read_value S3_BUCKET "$ENV_FILE") == disabled &&
+       $s3_bucket == disabled &&
        $(read_value SMTP_RELAY "$ENV_FILE") == mail.invalid ]] ||
       fail 'Sign-in only requires development and disabled storage and mail endpoints.'
     if [[ -n $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS ]] || key_exists FAIRBOORU_JANNY_ORIGIN "$ENV_FILE"; then
@@ -278,6 +287,22 @@ case "$sign_in_only" in
   false) ;;
   *) fail 'Invalid FAIRBOORU_SIGN_IN_ONLY option.' ;;
 esac
+
+# Rollback recreates the previous containers with today's host settings and
+# secrets. Never give real storage to a release that used bare object keys.
+ACTIVE_RELEASE=$DEPLOY_DIR/active-release.env
+release_prefix=$(read_value FAIRBOORU_OBJECT_PREFIX "$RELEASE_SOURCE") ||
+  fail 'The release manifest must contain exactly one FAIRBOORU_OBJECT_PREFIX.'
+[ "$release_prefix" = "$PROJECT" ] ||
+  fail "The release object prefix must be $PROJECT for $TARGET."
+if [ -f "$ACTIVE_RELEASE" ]; then
+  if key_exists FAIRBOORU_OBJECT_PREFIX "$ACTIVE_RELEASE"; then
+    [ "$(read_value FAIRBOORU_OBJECT_PREFIX "$ACTIVE_RELEASE")" = "$PROJECT" ] ||
+      fail 'The active release object prefix does not match the deployment target.'
+  elif [ "$sign_in_only" != true ]; then
+    fail 'Unsafe storage rollback. Deploy the prefix-aware release with storage disabled before enabling R2.'
+  fi
+fi
 case "$s3_host" in
   *[!A-Za-z0-9.-]* | *..* | *. | .*)
     fail 'S3_HOST must be a hostname without a scheme, path, or malformed labels.'
@@ -395,7 +420,6 @@ done
 
 CANDIDATE_RELEASE=$DEPLOY_DIR/.candidate-release.env
 CANDIDATE_COMPOSE=$DEPLOY_DIR/.candidate-$revision-compose.yml
-ACTIVE_RELEASE=$DEPLOY_DIR/active-release.env
 PREVIOUS_COMPOSE=
 HAS_PREVIOUS=0
 

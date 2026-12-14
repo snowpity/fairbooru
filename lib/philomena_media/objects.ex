@@ -42,6 +42,7 @@ defmodule PhilomenaMedia.Objects do
 
   """
   alias PhilomenaMedia.Mime
+  alias PhilomenaMedia.ObjectKey
   alias ExAws.S3
   require Logger
 
@@ -65,9 +66,13 @@ defmodule PhilomenaMedia.Objects do
       Objects.download_file(key, file_path)
 
   """
-  # sobelow_skip ["Traversal.FileModule"]
   @spec download_file(key(), Path.t()) :: :ok
   def download_file(key, file_path) do
+    download_object(ObjectKey.resolve!(key), file_path)
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp download_object(key, file_path) do
     contents =
       backends()
       |> Enum.find_value(fn opts ->
@@ -92,9 +97,13 @@ defmodule PhilomenaMedia.Objects do
       Objects.put(key, file_path)
 
   """
-  # sobelow_skip ["Traversal.FileModule"]
   @spec put(key(), Path.t()) :: :ok
   def put(key, file_path) do
+    put_object(ObjectKey.resolve!(key), file_path)
+  end
+
+  # sobelow_skip ["Traversal.FileModule"]
+  defp put_object(key, file_path) do
     {_, mime} = Mime.file(file_path)
     contents = File.read!(file_path)
 
@@ -136,13 +145,14 @@ defmodule PhilomenaMedia.Objects do
   """
   @spec copy(key(), key()) :: :ok
   def copy(source_key, dest_key) do
-    # Potential workaround for inconsistent PutObjectCopy on R2
-    #
-    # replicate_request(ExAws.S3.put_object_copy/4, &[&1[:bucket], dest_key, &1[:bucket], source_key])
+    # Validate both keys before downloading or entering best-effort error handling.
+    source = ObjectKey.resolve!(source_key)
+    destination = ObjectKey.resolve!(dest_key)
+
     try do
       file_path = Briefly.create!()
-      download_file(source_key, file_path)
-      upload(dest_key, file_path)
+      download_object(source, file_path)
+      put_object(destination, file_path)
     catch
       _kind, _value -> Logger.warning("Failed to copy #{source_key} -> #{dest_key}")
     end
@@ -161,6 +171,7 @@ defmodule PhilomenaMedia.Objects do
   """
   @spec delete(key()) :: :ok
   def delete(key) do
+    key = ObjectKey.resolve!(key)
     replicate_request(&S3.delete_object/2, &[&1[:bucket], key])
   end
 
@@ -180,6 +191,7 @@ defmodule PhilomenaMedia.Objects do
   """
   @spec delete_multiple([key()]) :: :ok
   def delete_multiple(keys) do
+    keys = Enum.map(keys, &ObjectKey.resolve!/1)
     replicate_request(&S3.delete_multiple_objects/2, &[&1[:bucket], keys])
   end
 

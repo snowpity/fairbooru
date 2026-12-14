@@ -5,9 +5,12 @@ defmodule PhilomenaMedia.ArchiveObject do
   """
   alias ExAws.S3
   alias PhilomenaMedia.ArchiveObject.HTTP
+  alias PhilomenaMedia.ObjectKey
 
   def stat(key) do
-    with {:ok, %{status_code: 200, headers: headers}} <- request(S3.head_object(bucket(), key)),
+    with {:ok, physical_key} <- ObjectKey.resolve(key),
+         op = S3.head_object(bucket(), physical_key),
+         {:ok, %{status_code: 200, headers: headers}} <- request(op),
          true <- header(headers, "content-encoding") in [nil, "identity"],
          length when is_binary(length) <- header(headers, "content-length"),
          true <- Regex.match?(~r/\A[0-9]{1,19}\z/, length),
@@ -21,9 +24,10 @@ defmodule PhilomenaMedia.ArchiveObject do
   def read(object, first, last) do
     stop = min(first + HTTP.limit() - 1, last)
     range = "bytes=#{first}-#{stop}"
-    op = S3.get_object(bucket(), object.key, range: range, if_match: object.etag)
 
-    with {:ok, %{status_code: 206, headers: headers, body: body}} <- request(op),
+    with {:ok, key} <- ObjectKey.resolve(object.key),
+         op = S3.get_object(bucket(), key, range: range, if_match: object.etag),
+         {:ok, %{status_code: 206, headers: headers, body: body}} <- request(op),
          true <- header(headers, "content-range") == "bytes #{first}-#{stop}/#{object.size}",
          true <- header(headers, "etag") == object.etag,
          true <- byte_size(body) == stop - first + 1 do

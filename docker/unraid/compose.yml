@@ -30,6 +30,7 @@ x-app-environment: &app-environment
   S3_HOST: ${S3_HOST:?Set S3_HOST in .env}
   S3_PORT: ${S3_PORT:?Set S3_PORT in .env}
   S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env}
+  FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing target prefix in release manifest}
   OPENSEARCH_URL: http://opensearch:9200
   REDIS_HOST: valkey
   MEDIAPROC_ADDR: mediaproc:1500
@@ -193,6 +194,7 @@ services:
       FAIRBOORU_CADDY_TRUSTED_IP: ${FAIRBOORU_CADDY_TRUSTED_IP:?Set Caddy's observed network IP/CIDR in .env}
       S3_ENDPOINT: '${S3_SCHEME:?Set S3_SCHEME in .env}://${S3_HOST:?Set S3_HOST in .env}:${S3_PORT:?Set S3_PORT in .env}'
       S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env}
+      FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing target prefix in release manifest}
     depends_on:
       app:
         condition: service_started

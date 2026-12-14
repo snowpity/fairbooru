@@ -4,8 +4,12 @@ Each GitHub Environment has a separate OIDC identity and uses the existing
 `janny-keys` vault. Environment-specific secrets use different prefixes:
 `fairbooru-development-` and `fairbooru-production-`. The Google Workspace
 OAuth client secret is the sole shared-name exception:
-`fairbooru-google-workspace-client-secret`. R2 buckets and credentials remain
-distinct per target.
+`fairbooru-google-workspace-client-secret`. The two targets share one
+[private R2 bucket](../../../docs/unraid-deployment.md#shared-private-r2-bucket).
+Keep separate credentials for each environment and role. App/worker need
+read/write access under the target's object prefix. Web needs read-only access
+to that target's public asset directories. Key Vault secret names and R2 object
+prefixes use different conventions.
 
 | Secret suffix (prefix per target) | Runtime variable        | Destination             |
 | --------------------------------- | ----------------------- | ----------------------- |

@@ -162,6 +162,7 @@ jobs:
       - name: Write the non-secret digest manifest
         shell: bash
         env:
+          TARGET: ${{ github.event_name == 'push' && 'development' || inputs.target }}
           APP_DIGEST: ${{ steps.app.outputs.digest }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
           MEDIAPROC_DIGEST: ${{ steps.mediaproc.outputs.digest }}
@@ -170,6 +171,11 @@ jobs:
           [[ "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$WEB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$MEDIAPROC_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          case "$TARGET" in
+            development) prefix=fairbooru-dev ;;
+            production) prefix=fairbooru-prod ;;
+            *) exit 1 ;;
+          esac
           mkdir -p "$RUNNER_TEMP/fairbooru-release"
           {
             printf 'FAIRBOORU_APP_IMAGE=ghcr.io/%s/fairbooru-app@%s\n' "$GITHUB_REPOSITORY_OWNER" "$APP_DIGEST"
@@ -177,6 +183,7 @@ jobs:
             printf 'FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/%s/fairbooru-mediaproc@%s\n' "$GITHUB_REPOSITORY_OWNER" "$MEDIAPROC_DIGEST"
             printf 'FAIRBOORU_RELEASE_REVISION=%s\n' "$GITHUB_SHA"
             printf 'FAIRBOORU_BASE_PATH=\n'
+            printf 'FAIRBOORU_OBJECT_PREFIX=%s\n' "$prefix"
           } > "$RUNNER_TEMP/fairbooru-release/release.env"
 
       - name: Upload this run's digest manifest

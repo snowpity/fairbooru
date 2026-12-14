@@ -13,7 +13,8 @@
 | `Environment.webAddress`         | Static address inside that target's private subnet                                                                                                     | Dev web IP                                                          | Different prod web IP                                                |
 | `Environment.persistentVolumes`  | Bind-mounted host directories under the matching appdata root; never Docker named volumes                                                              | `data/postgres`, `data/opensearch`, `data/valkey` under dev appdata | Same three subpaths under prod appdata                               |
 | `Environment.keyVault`           | Existing RBAC-enabled `janny-keys` vault; environment-specific prefix and OIDC identity                                                                | Shared vault, `fairbooru-development-` prefix, dev identity         | Shared vault, `fairbooru-production-` prefix, separate prod identity |
-| `Environment.r2Bucket`           | Private, distinct Fairbooru bucket; not Janny storage                                                                                                  | Dev bucket/credentials                                              | Separate prod bucket/credentials                                     |
+| `Environment.r2Bucket`           | One private Fairbooru bucket with separate credentials per role and target                                                                             | Shared bare bucket name                                             | Same bare bucket name                                                |
+| `Environment.objectPrefix`       | Compose project name followed by a slash for every managed media key                                                                                   | `fairbooru-dev/`                                                    | `fairbooru-prod/`                                                    |
 | `Environment.approval`           | Trusted `master` revision                                                                                                                              | Push or manual dispatch                                             | Protected Environment and `FAIRBOORU_PRODUCTION_ENABLED=true`        |
 | `Environment.hostGatewayBinding` | Web is published only to Docker bridge host gateway, not all interfaces or the LAN address                                                             | `172.17.0.1:8091`                                                   | `172.17.0.1:8092`                                                    |
 | `Environment.caddyRoute`         | Existing outer Caddy may proxy to the matching host endpoint only after Caddy-to-gateway reachability is verified and the exact Caddy edit is approved | Candidate `172.17.0.1:8091`                                         | Candidate `172.17.0.1:8092`                                          |
@@ -45,13 +46,14 @@ mounts.
 
 ## Release
 
-| Canonical field                | Constraint / invariant                                                          |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `Release.appImageDigest`       | `ghcr.io/snowpity/fairbooru-app@sha256:` plus 64 lowercase hex characters       |
-| `Release.webImageDigest`       | `ghcr.io/snowpity/fairbooru-web@sha256:` plus 64 lowercase hex characters       |
-| `Release.mediaprocImageDigest` | `ghcr.io/snowpity/fairbooru-mediaproc@sha256:` plus 64 lowercase hex characters |
-| `Release.sourceRevision`       | Exactly the full 40-character lowercase commit SHA dispatched by the operator   |
-| `Release.basePath`             | Empty string; both images are built for the public root URL                     |
+| Canonical field                | Constraint / invariant                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `Release.appImageDigest`       | `ghcr.io/snowpity/fairbooru-app@sha256:` plus 64 lowercase hex characters              |
+| `Release.webImageDigest`       | `ghcr.io/snowpity/fairbooru-web@sha256:` plus 64 lowercase hex characters              |
+| `Release.mediaprocImageDigest` | `ghcr.io/snowpity/fairbooru-mediaproc@sha256:` plus 64 lowercase hex characters        |
+| `Release.sourceRevision`       | Exactly the full 40-character lowercase commit SHA dispatched by the operator          |
+| `Release.basePath`             | Empty string; both images are built for the public root URL                            |
+| `Release.objectPrefix`         | `FAIRBOORU_OBJECT_PREFIX` equals `Environment.composeProject` without a trailing slash |
 
 The manifest has no secrets. Candidate and active manifests are stored only in
 the matching target's appdata.
