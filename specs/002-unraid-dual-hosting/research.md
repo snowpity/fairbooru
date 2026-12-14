@@ -45,11 +45,12 @@
 - **Alternatives considered:** Compose named volumes (rejected because they store service state under Docker storage); automatic data copy from old named volumes (rejected as an unapproved migration that risks database/search integrity).
 - **Operator gate:** Confirm actual appdata filesystem capacity and perform any legacy named-volume migration with a separate backup/restore plan before deployment. Only after migration integrity is verified should an operator separately approve removal of stale legacy volumes; deployment itself never copies or removes them.
 
-### Environment-specific R2
+### Shared private R2 bucket
 
-- **Decision:** Use fixed appdata paths and Compose project names `fairbooru-dev` and `fairbooru-prod`; use different private networks, prefixed secret sets in the shared vault, and private Fairbooru R2 buckets.
-- **Rationale:** Docker Compose project names scope resources; separate R2 buckets and credentials avoid cross-environment writes and do not reuse Janny storage.
-- **Operator gate:** Actual subnet values, bucket names, DNS records, Caddy route configuration and TLS state remain unverified and must be provided/configured outside this repository change.
+- **Decision:** The operator chose one private Fairbooru bucket in place of the original two-bucket plan. Keep each target's separate appdata, private network and Key Vault credentials.
+- **Rationale:** Compose project names give each target a stable object prefix (`fairbooru-dev/` or `fairbooru-prod/`) without another host setting. Applying it at the storage boundary keeps logical keys and public URLs unchanged. Local development continues to use unprefixed keys.
+- **Access:** Regular R2 keys scope object access to buckets. Separate app/worker and web credentials by target and enforce narrower permissions independently of the application. Web must have read-only access to public asset directories and no access to archive images. This deployment does not refresh temporary credentials.
+- **Operator gate:** Follow the [storage upgrade procedure](../../docs/unraid-deployment.md#shared-private-r2-bucket) to handle older rollback targets, inventory existing objects and verify access before activation. The repository change provides no live R2 evidence.
 
 ## Validation constraints
 

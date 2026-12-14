@@ -72,6 +72,10 @@ cat >"$TMP/fake-docker" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 printf '%s\n' "$*" >>"$FAIRBOORU_TEST_DOCKER_LOG"
+if [[ $* == 'compose --project-name '* ]]; then
+  test "$FAIRBOORU_OBJECT_PREFIX" = "$FAIRBOORU_TEST_PROJECT"
+  test "$FAIRBOORU_PROJECT_NAME" = "$FAIRBOORU_TEST_PROJECT"
+fi
 
 case "$*" in
   "info --format {{.OSType}}")
@@ -176,7 +180,7 @@ S3_REGION=auto
 S3_SCHEME=https
 S3_HOST=0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com
 S3_PORT=443
-S3_BUCKET=fairbooru-$target
+S3_BUCKET=shared-private-bucket
 FAIRBOORU_PROJECT_NAME=$project
 FAIRBOORU_PRIVATE_SUBNET=$subnet
 FAIRBOORU_WEB_IP=$web_ip
@@ -192,12 +196,15 @@ make_release() {
   local directory=$1
   local revision=$2
   local digest=$3
+  local prefix
+  prefix=$(sed -n 's/^FAIRBOORU_PROJECT_NAME=//p' "$directory/.env")
   cat >"$directory/release.env" <<EOF
 FAIRBOORU_APP_IMAGE=ghcr.io/snowpity/fairbooru-app@sha256:$digest
 FAIRBOORU_WEB_IMAGE=ghcr.io/snowpity/fairbooru-web@sha256:$digest
 FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/snowpity/fairbooru-mediaproc@sha256:$digest
 FAIRBOORU_RELEASE_REVISION=$revision
 FAIRBOORU_BASE_PATH=
+FAIRBOORU_OBJECT_PREFIX=$prefix
 EOF
 }
 
@@ -300,7 +307,8 @@ test_dev_and_production_are_separate() {
     run_preflight production "$prod" "$prod_sha" >"$prod/preflight.log"
   test ! -s "$dev/azure.log"
   assert_absent -q 'compose.* up ' "$prod/docker.log"
-  run_deploy development "$dev" "$dev_sha" >"$dev/deploy.log"
+  FAIRBOORU_OBJECT_PREFIX=fairbooru-prod FAIRBOORU_PROJECT_NAME=fairbooru-prod \
+    run_deploy development "$dev" "$dev_sha" >"$dev/deploy.log"
   FAIRBOORU_PRODUCTION_ENABLED=true \
     run_deploy production "$prod" "$prod_sha" >"$prod/deploy.log"
 
@@ -321,6 +329,7 @@ test_dev_and_production_are_separate() {
   # shellcheck disable=SC2016
   grep -q 'chown "$(id -u valkey):$(id -g valkey)" /data' "$dev/docker.log"
   grep -qx "FAIRBOORU_RELEASE_REVISION=$dev_sha" "$dev/active-release.env"
+  grep -qx 'FAIRBOORU_OBJECT_PREFIX=fairbooru-dev' "$dev/active-release.env"
   grep -qx 'SECRET_KEY_BASE=synthetic-secret-secret-key-base' "$dev/.secrets.env"
   grep -qx 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$dev/.google-workspace.secrets.env"
   test "$(grep -c 'PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production' "$dev/docker.log")" -eq 2
@@ -334,6 +343,7 @@ test_dev_and_production_are_separate() {
   assert_absent -Eq 'down -v|volume rm' "$dev/docker.log"
   assert_absent -q 'compose --project-name fairbooru-prod' "$dev/docker.log"
   grep -qx "FAIRBOORU_RELEASE_REVISION=$prod_sha" "$prod/active-release.env"
+  grep -qx 'FAIRBOORU_OBJECT_PREFIX=fairbooru-prod' "$prod/active-release.env"
   grep -qx 'SECRET_KEY_BASE=synthetic-secret-secret-key-base' "$prod/.secrets.env"
   grep -qx 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$prod/.google-workspace.secrets.env"
   grep -q 'fairbooru-development-secret-key-base' "$dev/azure-secret-names.log"
@@ -420,6 +430,7 @@ FAIRBOORU_WEB_IMAGE=ghcr.io/snowpity/fairbooru-web@sha256:bbbbbbbbbbbbbbbbbbbbbb
 FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/snowpity/fairbooru-mediaproc@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 FAIRBOORU_RELEASE_REVISION=$previous_sha
 FAIRBOORU_BASE_PATH=
+FAIRBOORU_OBJECT_PREFIX=fairbooru-dev
 EOF
   printf 'previous compose\n' >"$directory/compose-$previous_sha.yml"
 
@@ -433,6 +444,32 @@ EOF
   grep -q "compose-$previous_sha.yml" "$directory/docker.log"
   assert_absent -Eq 'down -v|volume rm' "$directory/docker.log"
   assert_absent -q 'synthetic-secret' "$directory/rollback.log"
+}
+
+test_shared_bucket_prefix_guards() {
+  printf 'Testing shared bucket prefix and rollback guards before secret retrieval...\n'
+  local directory scenario revision=5555555555555555555555555555555555555555
+  for scenario in missing duplicate swapped override path legacy previous; do
+    directory="$TMP/prefix-$scenario"
+    make_env "$directory" dev dev.fairbooru.org 172.29.246.0/24 172.29.246.2
+    make_release "$directory" "$revision" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    case "$scenario" in
+      missing) sed -i '/^FAIRBOORU_OBJECT_PREFIX=/d' "$directory/release.env" ;;
+      duplicate) printf 'FAIRBOORU_OBJECT_PREFIX=fairbooru-dev\n' >>"$directory/release.env" ;;
+      swapped) sed -i 's/^FAIRBOORU_OBJECT_PREFIX=.*/FAIRBOORU_OBJECT_PREFIX=fairbooru-prod/' "$directory/release.env" ;;
+      override) printf 'FAIRBOORU_OBJECT_PREFIX=fairbooru-prod\n' >>"$directory/.env" ;;
+      path) sed -i 's|^S3_BUCKET=.*|S3_BUCKET=shared-private-bucket/fairbooru-prod|' "$directory/.env" ;;
+      legacy) sed '/^FAIRBOORU_OBJECT_PREFIX=/d' "$directory/release.env" >"$directory/active-release.env" ;;
+      previous) sed 's/fairbooru-dev/fairbooru-prod/' "$directory/release.env" >"$directory/active-release.env" ;;
+    esac
+    if run_preflight development "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+      printf 'Preflight accepted unsafe storage configuration (%s).\n' "$scenario" >&2
+      exit 1
+    fi
+    grep -Eiq 'prefix|S3_BUCKET' "$directory/failure.log"
+    [ ! -s "$directory/azure.log" ]
+    [ ! -s "$directory/docker.log" ]
+  done
 }
 
 test_invalid_r2_config_stops_before_up() {
@@ -794,6 +831,11 @@ test_sign_in_only_requests_exactly_seven_secrets() {
   printf 'Testing development sign-in with only application, database and Google secrets...\n'
   local directory="$TMP/sign-in-only" revision=4848484848484848484848484848484848484848 suffix
   make_sign_in_only_release "$directory" development "$revision"
+  # The current login-only deployment predates the prefix. Upgrading is safe
+  # only when the previous containers can be restored without R2 access.
+  sed -e '/^FAIRBOORU_OBJECT_PREFIX=/d' -e "s/$revision/1111111111111111111111111111111111111111/" \
+    "$directory/release.env" >"$directory/active-release.env"
+  printf 'previous compose\n' >"$directory/compose-1111111111111111111111111111111111111111.yml"
   run_preflight development "$directory" "$revision" >"$directory/preflight.log"
   [ ! -s "$directory/azure-secret-names.log" ]
   FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-vault-wide \
@@ -868,6 +910,7 @@ test_placeholder_secret_fails_before_compose_mutation
 test_optional_secrets_use_environment_prefix
 test_shared_google_secret_for_both_targets
 test_failed_upgrade_restores_previous_digest
+test_shared_bucket_prefix_guards
 test_invalid_r2_config_stops_before_up
 test_host_secret_fallback_is_rejected
 test_missing_oidc_identity_fails_before_external_access

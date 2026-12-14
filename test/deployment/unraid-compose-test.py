@@ -2,6 +2,7 @@
 """Validate both Unraid Compose environments with synthetic configuration."""
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -55,7 +56,7 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
             "S3_SCHEME": "https",
             "S3_HOST": "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
             "S3_PORT": "443",
-            "S3_BUCKET": f"fairbooru-{target}",
+            "S3_BUCKET": "shared-private-bucket",
             "FAIRBOORU_PROJECT_NAME": project,
             "FAIRBOORU_PRIVATE_SUBNET": subnet,
             "FAIRBOORU_WEB_IP": web_ip,
@@ -91,6 +92,7 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
             "FAIRBOORU_MEDIAPROC_IMAGE": "ghcr.io/snowpity/fairbooru-mediaproc@sha256:" + "c" * 64,
             "FAIRBOORU_RELEASE_REVISION": "1" * 40,
             "FAIRBOORU_BASE_PATH": "",
+            "FAIRBOORU_OBJECT_PREFIX": project,
         },
     )
 
@@ -111,7 +113,9 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
         "--format",
         "json",
     ]
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    env = os.environ.copy()
+    env.pop("FAIRBOORU_OBJECT_PREFIX", None)
+    result = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
     if result.returncode:
         raise SystemExit(f"docker compose config failed for {target}: {result.stderr}")
 
@@ -125,6 +129,19 @@ def validate_target(temp: Path, target: str, domain: str, subnet: str, web_ip: s
     postgres = services["postgres"]["environment"]
     web = services["web"]["environment"]
     assert app["APP_ORIGIN"] == f"https://{domain}"
+    for service in (app, worker, web):
+        assert service["S3_BUCKET"] == "shared-private-bucket"
+        assert service["FAIRBOORU_OBJECT_PREFIX"] == project
+    for service in (app, worker):
+        assert service["IMAGE_FILE_ROOT"] == "images"
+        assert service["AVATAR_URL_ROOT"] == "/avatars"
+    # A missing prefix must break Compose before any container starts.
+    release.write_text(
+        release.read_text(encoding="utf-8").replace(f"FAIRBOORU_OBJECT_PREFIX={project}\n", ""),
+        encoding="utf-8",
+    )
+    missing = subprocess.run(command, capture_output=True, text=True, check=False, env=env)
+    assert missing.returncode and "FAIRBOORU_OBJECT_PREFIX" in missing.stderr
     assert app["FAIRBOORU_BASE_PATH"] == ""
     assert app["DATABASE_URL"] == SECRET_MARKERS["DATABASE_URL"].replace("$", "$$")
     assert worker["SECRET_KEY_BASE"] == SECRET_MARKERS["SECRET_KEY_BASE"]
@@ -193,8 +210,12 @@ def main() -> None:
         dev_port = dev["services"]["web"]["ports"][0]["published"]
         prod_port = prod["services"]["web"]["ports"][0]["published"]
         assert {dev_port, prod_port} == {"8091", "8092"}
-        assert dev["services"]["web"]["environment"]["S3_BUCKET"] != \
-            prod["services"]["web"]["environment"]["S3_BUCKET"]
+        caddy = (COMPOSE_FILE.parent / "Caddyfile").read_text(encoding="utf-8")
+        assert "rewrite {args[0]} /{$FAIRBOORU_OBJECT_PREFIX}{args[1]}" in caddy
+        assert {line.strip() for line in caddy.splitlines() if "import s3path" in line} == {
+            f"import s3path @{root} /{root}/{{re.{root}.1}}"
+            for root in ("avatars", "adverts", "badges", "tags")
+        }
         print("Unraid Compose isolation and synthetic secret-scope checks passed.")
     finally:
         shutil.rmtree(temp)

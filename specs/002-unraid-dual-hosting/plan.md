@@ -12,7 +12,9 @@ existing `fairbooru-dev` self-hosted runner handles deployments; production
 uses a protected GitHub Environment. Both GitHub
 Environments use the existing `janny-keys` vault with separate OIDC identities,
 secret prefixes, and an explicit access mode per target. Each target has its own
-appdata directory, database, OpenSearch, Valkey, and private R2 bucket.
+appdata directory, database, OpenSearch and Valkey. The targets share one
+private Fairbooru R2 bucket, with separate credentials and an automatic
+object prefix derived from each Compose project name.
 
 The existing Unraid Caddy container remains the TLS/public edge. Fairbooru web
 containers will bind only to Docker bridge host gateway `172.17.0.1`, on port
@@ -54,9 +56,13 @@ fairbooru-dev]` with the selected GitHub Environment. The deploy job alone
   gets `id-token: write` and package read. The
   `production` Environment must require reviewers and restrict deployment to
   trusted refs; `FAIRBOORU_PRODUCTION_ENABLED=true` is set only after those
-  rules are in place and remains unset/false until then. Build and deploy use the exact event
-  SHA; the artifact
-  contains image digests/revision only.
+  rules are in place and remains unset/false until then. Build and deploy use
+  the exact event SHA. The artifact contains three image digests, the revision,
+  an empty base path and the target's object prefix without a trailing slash.
+- **Storage:** Preflight validates `FAIRBOORU_OBJECT_PREFIX` against the selected
+  Compose project. The application and inner Caddy use `fairbooru-dev/` or
+  `fairbooru-prod/` for every managed media key. Preserve local Compose keys
+  and user-facing URLs. Never retry at the bucket root or in the other target.
 - **Azure OIDC:** Separate Entra federated identities and environment-scoped
   non-secret identifiers for development and production. Both identities use
   the existing `janny-keys` vault. Development uses `shared-rbac-vault-wide`.
@@ -99,8 +105,8 @@ fairbooru-dev]` with the selected GitHub Environment. The deploy job alone
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Actor and visibility    | No archive authorization behavior changes. Public traffic remains through existing Caddy, the per-environment web proxy and Phoenix; R2 remains private. App, PostgreSQL and R2 write credentials are not passed to web. The fetcher requests only target-prefixed names and one shared Google secret. The development identity can read other values if granted vault-wide access. Denied deployment cases include missing OIDC, Key Vault permission/secret, unconfirmed Caddy-to-host route or host config; the target environment is unchanged. |
 | Context and interface   | No Phoenix context, controller, JSON API, or OpenAPI contract changes. The workflow deploys development on `master` pushes and permits manual `development`/`production` dispatch; release manifest and Key Vault environment mappings are documented under `contracts/`.                                                                                                                                                                                                                                                                           |
-| SQL and existing assets | No schema, migration, database row, R2 object, or archive asset changes are part of repository scaffolding. The two environments have separate PostgreSQL/OpenSearch/Valkey bind directories under their own appdata roots; no Docker named volume holds durable service data.                                                                                                                                                                                                                                                                      |
-| Media lifecycle         | Existing `Archive.fetch/2` authorization and same-origin `/img/...` behavior remain unchanged. App owns authorization; Caddy web gets a distinct R2 read-only credential for non-image public prefixes only. No public image origin or cross-environment bucket sharing is introduced.                                                                                                                                                                                                                                                              |
+| SQL and existing assets | Each target has separate PostgreSQL, OpenSearch and Valkey bind directories. The change requires no schema updates. Inventory and back up existing media before any separately approved copy. Deployment never migrates R2 objects. Keep development in sign-in-only mode while upgrading an older unprefixed release so rollback cannot write at the bucket root.                                                                                                                                                                                  |
+| Media lifecycle         | Preserve `Archive.fetch/2` authorization and same-origin `/img/...` routes. Scope all reads, writes and deletions to the target prefix. Verify web's read-only access to its public asset directories and denial of archive reads independently of the application. See the [R2 runbook](../../docs/unraid-deployment.md#shared-private-r2-bucket).                                                                                                                                                                                                 |
 | Tags and discovery      | N/A: no tag, search mapping, index, filter, or relationship behavior changes. Each environment's OpenSearch state is separate.                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Verification            | Tests use synthetic secrets and fake Docker/Azure CLIs; no real art or credential values. Local tests cover missing access approval and vault-mode mismatch but cannot prove live `janny-keys` authorization mode, the existing secret's disposition, Azure OIDC/RBAC permissions, Caddy reachability, DNS or TLS. Those remain explicit operator decisions and checks.                                                                                                                                                                             |
 
@@ -112,6 +118,7 @@ No Fairbooru application or archive-policy exception is proposed.
 - `.github/workflows/production.yml` — point the web image build at the Unraid inner Caddyfile.
 - `.gitignore`, `.dockerignore` — keep local non-secret and Key Vault runtime env files out of source control and all Docker build contexts.
 - `docker/unraid/compose.yml` — shared two-target Compose template with isolated state and secret mounts.
+- `config/runtime.exs` and `lib/philomena_media/` — resolve keys at the storage boundary using the managed release prefix.
 - `docker/unraid/Caddyfile` — inner HTTP-only Caddy configuration; TLS and domain routing stay in the existing outer Caddy.
 - `scripts/unraid/fetch-key-vault-secrets.sh` — OIDC-authenticated Azure CLI secret download to target-scoped files.
 - `scripts/unraid/deploy.sh` — target preflight, exact-digest rollout, migration ordering, health check, and rollback.

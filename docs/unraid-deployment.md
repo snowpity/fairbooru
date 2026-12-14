@@ -16,6 +16,9 @@ The production target has no placeholder deployment.
 
 ### Test Workspace sign-in before configuring mail and R2
 
+The operator confirmed Google Workspace sign-in on development. R2 storage
+and production activation remain separate rollout steps.
+
 For an empty development archive, set `FAIRBOORU_SIGN_IN_ONLY=true` in the
 development host configuration. Set `S3_HOST=storage.invalid`,
 `S3_BUCKET=disabled` and `SMTP_RELAY=mail.invalid`. Supply a sender address.
@@ -27,8 +30,9 @@ The runner uses OIDC to read the five application and database settings
 (`secret-key-base`, `database-url`, `anonymous-name-salt`, `password-pepper`,
 `otp-secret-key`), `postgres-password` and the shared Google secret. Mail and
 storage use disabled credentials. No staff grants are provided. Only test
-sign-in and browsing. Before enabling uploads, remove the flag, configure the
-private development bucket and mail service, and verify the full secret set.
+sign-in and browsing. Before enabling uploads, complete the
+[shared R2 setup](#shared-private-r2-bucket), configure mail and verify the
+full secret set. Remove the flag and replace the disabled settings together.
 
 On the first approved deployment, a pending proxy address
 (`FAIRBOORU_CADDY_TRUSTED_IP=REPLACE_WITH_CONFIRMED_CADDY_PEER_IP`) triggers
@@ -42,12 +46,12 @@ reachability values. The release preflight still checks both settings.
 The requested target is two independent Fairbooru environments on the Crucible
 Unraid server:
 
-| Environment | Public hostname     | Appdata directory                  | Compose project  | R2 bucket                                     |
-| ----------- | ------------------- | ---------------------------------- | ---------------- | --------------------------------------------- |
-| Development | `dev.fairbooru.org` | `/mnt/user/appdata/fairbooru-dev`  | `fairbooru-dev`  | Separate private Fairbooru development bucket |
-| Production  | `fairbooru.org`     | `/mnt/user/appdata/fairbooru-prod` | `fairbooru-prod` | Separate private Fairbooru production bucket  |
+| Environment | Public hostname     | Appdata directory                  | Compose project  | Automatic R2 key prefix |
+| ----------- | ------------------- | ---------------------------------- | ---------------- | ----------------------- |
+| Development | `dev.fairbooru.org` | `/mnt/user/appdata/fairbooru-dev`  | `fairbooru-dev`  | `fairbooru-dev/`        |
+| Production  | `fairbooru.org`     | `/mnt/user/appdata/fairbooru-prod` | `fairbooru-prod` | `fairbooru-prod/`       |
 
-Both use the public root path and Cloudflare R2. Runtime secrets use the
+Both use the public root path and one private Fairbooru R2 bucket. Runtime secrets use the
 existing `janny-keys` Azure Key Vault with environment-prefixed secret names,
 retrieved through separate GitHub OIDC identities. There is no fallback to a
 host `.env` containing secrets.
@@ -79,7 +83,11 @@ secrets before starting the application services.
 development; manual dispatch can select either target. The build job runs on
 GitHub-hosted runners and publishes immutable app, inner Caddy/web, and
 media-processor image digests from the exact triggering commit. Its short-lived
-artifact contains image digests and the full commit SHA only.
+artifact contains a [release manifest](../specs/002-unraid-dual-hosting/contracts/release-manifest.md)
+with three image digests, the full commit SHA, an empty public base path and
+the target's object prefix. After a successful rollout the controller saves
+this manifest as `active-release.env` in the target's appdata directory.
+
 Pull-request validation and image builds run on GitHub-hosted runners without
 Key Vault access. The development setup and application deployment jobs use
 the existing `[self-hosted, fairbooru-dev]` runner on Crucible. Only the
@@ -194,8 +202,9 @@ are therefore privileged operations.
 Use the existing `janny-keys` vault. Prefix every secret suffix below with
 `fairbooru-development-` for development or `fairbooru-production-` for
 production. Values are separate per environment. Do not change any existing
-Janny secret. R2 credentials and buckets must be Fairbooru-specific per
-environment; neither may reuse Janny's bucket.
+Janny secret. Keep separate R2 credentials for each environment and each
+role (app/worker and read-only web). Share only the Fairbooru bucket across
+targets. Keep Janny storage and credentials separate.
 
 | Purpose                                  | Secret name                                                                                                            |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -244,24 +253,24 @@ The deployment preflight rejects known secret-key names in `.env`.
 
 Required values are target-specific:
 
-| Key                                                                                             | Development                                                   | Production                                                 |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
-| `APP_ORIGIN`                                                                                    | `https://dev.fairbooru.org`                                   | `https://fairbooru.org`                                    |
-| `FAIRBOORU_BASE_PATH`                                                                           | Empty                                                         | Empty                                                      |
-| `SITE_DOMAINS`, `CDN_HOST`                                                                      | `dev.fairbooru.org`                                           | `fairbooru.org`                                            |
-| `GOOGLE_WORKSPACE_CLIENT_ID`                                                                    | Same public Workspace OAuth client ID for both                | Same public Workspace OAuth client ID for both             |
-| `GOOGLE_WORKSPACE_REDIRECT_URI`                                                                 | `https://dev.fairbooru.org/auth/google/callback`              | `https://fairbooru.org/auth/google/callback`               |
-| `FAIRBOORU_PROJECT_NAME`                                                                        | `fairbooru-dev`                                               | `fairbooru-prod`                                           |
-| `FAIRBOORU_PRIVATE_SUBNET`                                                                      | Unique Docker `/24` selected after network inspection         | Different unique Docker `/24`                              |
-| `FAIRBOORU_WEB_IP`                                                                              | Static web IP inside development subnet                       | Static web IP inside production subnet                     |
-| `FAIRBOORU_WEB_BIND_IP`                                                                         | `172.17.0.1` (Docker bridge host gateway)                     | `172.17.0.1` (Docker bridge host gateway)                  |
-| `FAIRBOORU_WEB_PORT`                                                                            | `8091`                                                        | `8092`                                                     |
-| `FAIRBOORU_CADDY_TRUSTED_IP`                                                                    | Caddy peer IP/CIDR seen by inner web after route verification | Same confirmed source where applicable                     |
-| `FAIRBOORU_CADDY_REACHABILITY_CONFIRMED`                                                        | `true` only after a separate Caddy-to-host route test         | `true` only after a separate Caddy-to-host route test      |
-| `PGUSER`, `PGDATABASE`                                                                          | Development database name/user                                | Different production database name/user                    |
-| `S3_REGION`, `S3_SCHEME`, `S3_PORT`                                                             | `auto`, `https`, `443`                                        | `auto`, `https`, `443`                                     |
-| `S3_HOST`, `S3_BUCKET`                                                                          | Private R2 account endpoint and dedicated dev bucket          | Private R2 account endpoint and separate production bucket |
-| `MAILER_ADDRESS`, `SMTP_RELAY`, `GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_HOSTED_DOMAINS` | Environment's non-secret settings                             | Environment's non-secret settings                          |
+| Key                                                                                             | Development                                                   | Production                                            |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
+| `APP_ORIGIN`                                                                                    | `https://dev.fairbooru.org`                                   | `https://fairbooru.org`                               |
+| `FAIRBOORU_BASE_PATH`                                                                           | Empty                                                         | Empty                                                 |
+| `SITE_DOMAINS`, `CDN_HOST`                                                                      | `dev.fairbooru.org`                                           | `fairbooru.org`                                       |
+| `GOOGLE_WORKSPACE_CLIENT_ID`                                                                    | Same public Workspace OAuth client ID for both                | Same public Workspace OAuth client ID for both        |
+| `GOOGLE_WORKSPACE_REDIRECT_URI`                                                                 | `https://dev.fairbooru.org/auth/google/callback`              | `https://fairbooru.org/auth/google/callback`          |
+| `FAIRBOORU_PROJECT_NAME`                                                                        | `fairbooru-dev`                                               | `fairbooru-prod`                                      |
+| `FAIRBOORU_PRIVATE_SUBNET`                                                                      | Unique Docker `/24` selected after network inspection         | Different unique Docker `/24`                         |
+| `FAIRBOORU_WEB_IP`                                                                              | Static web IP inside development subnet                       | Static web IP inside production subnet                |
+| `FAIRBOORU_WEB_BIND_IP`                                                                         | `172.17.0.1` (Docker bridge host gateway)                     | `172.17.0.1` (Docker bridge host gateway)             |
+| `FAIRBOORU_WEB_PORT`                                                                            | `8091`                                                        | `8092`                                                |
+| `FAIRBOORU_CADDY_TRUSTED_IP`                                                                    | Caddy peer IP/CIDR seen by inner web after route verification | Same confirmed source where applicable                |
+| `FAIRBOORU_CADDY_REACHABILITY_CONFIRMED`                                                        | `true` only after a separate Caddy-to-host route test         | `true` only after a separate Caddy-to-host route test |
+| `PGUSER`, `PGDATABASE`                                                                          | Development database name/user                                | Different production database name/user               |
+| `S3_REGION`, `S3_SCHEME`, `S3_PORT`                                                             | `auto`, `https`, `443`                                        | `auto`, `https`, `443`                                |
+| `S3_HOST`, `S3_BUCKET`                                                                          | Private R2 account endpoint and shared Fairbooru bucket name  | Same endpoint and bucket name                         |
+| `MAILER_ADDRESS`, `SMTP_RELAY`, `GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_HOSTED_DOMAINS` | Environment's non-secret settings                             | Environment's non-secret settings                     |
 
 Use the same Google Workspace OAuth client ID and one shared Key Vault client
 secret value for both targets. Register
@@ -330,12 +339,54 @@ Never start the new stack against empty bind directories while expecting the
 old database to be present, and never let this deploy script perform the
 migration or cleanup.
 
-Create a separate private Cloudflare R2 bucket for each environment. Disable
-public bucket access. Scope app/worker write credentials and web read-only
-credentials to that target bucket. The web service receives only its read-only
-credentials and serves only the configured avatar/advert/badge/tag paths.
-Archive `/img` requests continue through Phoenix authorization; no public R2
-image URLs or Caddy direct image-tree serving are permitted.
+## Shared private R2 bucket
+
+Configure the same private R2 endpoint and bare bucket name on both managed
+targets. Keep public bucket access disabled. The workflow sets
+`FAIRBOORU_OBJECT_PREFIX` to the exact Compose project name without a trailing
+slash. Preflight checks this against the selected target and rejects a manual
+prefix in the host `.env`. Leave `S3_BUCKET` free of paths. The application and
+inner Caddy add the slash when resolving object keys. Public URLs stay the same.
+Local Compose continues to use unprefixed keys in its S3 proxy.
+
+| Browser path   | Object key under the target prefix              | Reader                      |
+| -------------- | ----------------------------------------------- | --------------------------- |
+| `/img/…`       | `images/…` including full files and derivatives | Phoenix after authorization |
+| `/avatars/…`   | `avatars/…`                                     | Web                         |
+| `/spns/…`      | `adverts/…`                                     | Web                         |
+| `/badge-img/…` | `badges/…`                                      | Web                         |
+| `/tag-img/…`   | `tags/…`                                        | Web                         |
+
+For example, `/tag-img/sample.png` uses `fairbooru-dev/tags/sample.png` on
+development and `fairbooru-prod/tags/sample.png` on production. Missing files
+stay missing. No reader retries an unprefixed key or the other target's key.
+
+**Credential scope matters.** Ordinary [R2 API tokens](https://developers.cloudflare.com/r2/api/tokens/)
+grant object access at bucket scope.
+Prefixes separate application operations but cannot restrict what a credential
+holder can access directly. Restrict app/worker access to the target prefix
+and web reads to its four public asset directories using provider-enforced
+permissions or an equivalent enforcing intermediary. A bucket-wide read-only
+key would also expose private archive images to web. Verify the effective
+permissions before enabling media. Keep web away from archive objects, even
+for published images. R2 supports [temporary credentials](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+with narrower scope. This deployment has no mechanism to refresh session tokens.
+
+**Upgrade development in two releases.** Keep `FAIRBOORU_SIGN_IN_ONLY=true`
+and the disabled endpoints for the first deployment of the prefix-aware
+images. Confirm that revision is healthy and recorded as the active release.
+Enable storage only on a subsequent deployment. Its rollback target will
+then understand the prefixes. Rolling back directly to an older unprefixed
+release with storage enabled could write objects at the bucket root.
+
+**Before switching storage**, inventory existing objects in the previous
+location, the bucket root and both target prefixes. If any exist, identify
+their owner and back them up before copying. Pause writes and workers, resolve
+collisions, then copy only confirmed objects to the matching prefix and verify
+counts and checksums. The deployment never moves objects automatically. Keep
+the source intact for rollback. If rolling back after new writes, reconcile
+those writes before restoring the prior key layout. Follow the
+[media cutover checks](archive-media-delivery.md) using synthetic assets.
 
 ## Existing Caddy and DNS
 
@@ -421,4 +472,4 @@ previous release.
 - Check that both reported appdata mounts remain writable in `fairbooru-dev`.
 - Verify the Caddy gateway path, public DNS, router forwarding and TLS.
 - Verify Azure CLI, OIDC login, the approved role assignments, vault access and required secret values through the workflow.
-- Check each private R2 bucket, scoped credentials and OAuth callback with synthetic assets and accounts.
+- Check the shared private bucket, both prefixes, credential restrictions and each OAuth callback with synthetic assets and accounts.

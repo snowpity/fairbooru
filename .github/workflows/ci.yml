@@ -10,6 +10,19 @@ on:
   pull_request:
 
 jobs:
+  unraid:
+    name: 'Check deployment and shared bucket isolation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 test/deployment/unraid-compose-test.py
+      - run: bash test/deployment/unraid-deploy-test.sh
+      - run: bash test/deployment/unraid-media-test.sh
+
   build:
     name: 'Build Elixir app'
     runs-on: ubuntu-latest
@@ -37,7 +50,7 @@ jobs:
       # Artifacts from docker bind mount are owned by root, but cache action
       # can only save artifacts running under the default user:
       - name: Change artifact ownership for cache action
-        run: sudo chown -R $USER $GITHUB_WORKSPACE
+        run: sudo chown -R "$USER" "$GITHUB_WORKSPACE"
 
   typos:
     name: 'Check for spelling errors'

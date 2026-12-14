@@ -14,7 +14,7 @@
 
 (s3path) {
 	handle {args[0]} {
-		rewrite {args[0]} {args[1]}
+		rewrite {args[0]} /{$FAIRBOORU_OBJECT_PREFIX}{args[1]}
 		file_server {
 			fs philomena
 		}

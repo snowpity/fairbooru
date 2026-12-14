@@ -21,6 +21,7 @@ As the Fairbooru operator, I can maintain and deploy a development environment s
 1. **Given** both environments are configured, **when** a development deployment is requested, **then** only `dev.fairbooru.org` is updated and development database, search, queue, and application state remain separate from production.
 2. **Given** both environments are configured, **when** either environment is stopped or updated, **then** the other environment's containers, volumes, and stored state are not removed or modified.
 3. **Given** host routing or environment configuration is missing or ambiguous, **when** deployment preflight runs, **then** it fails before changing either environment.
+4. **Given** the same relative media key on both targets, **when** either target reads, writes or deletes that key, **then** it uses only its own prefix. A missing object stays missing even if the same key exists at the bucket root or under the other prefix.
 
 ### User Story 2 - Protect production releases and credentials (Priority: P1)
 
@@ -46,7 +47,8 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - One target is configured while the other is incomplete; the incomplete target must not fall back to the other target's paths, secrets, or state.
 - The production approval is declined or absent; production remains unchanged.
 - OIDC login succeeds but Key Vault secret retrieval fails, returns an empty value, or returns malformed content; no Compose update occurs and values are not printed.
-- Development and production use different R2 buckets and credentials; each service uses only its own credentials. A vault-wide deployment role can also read credentials stored for other services.
+- R2 prefixes separate application operations in one private bucket. Ordinary bucket-wide keys can still access both prefixes. A vault-wide deployment role can also read credentials stored for other services.
+- If the active release predates object prefixes, preflight blocks enabling storage because a rollback could write unprefixed objects. Upgrade development first with sign-in-only mode still enabled.
 - The existing Caddy host-gateway pattern is known, but Fairbooru's specific gateway ports are unverified; deployment remains blocked until those are checked and any route changes are reviewed.
 
 ## Requirements (mandatory)
@@ -54,7 +56,7 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - **FR-001:** The operator can manage development and production as distinct environments on the same designated Crucible host.
 - **FR-002:** Development uses `dev.fairbooru.org`; production uses `fairbooru.org`; both are planned as HTTPS root-host deployments.
 - **FR-003:** Each environment has its own persistent application, database, search, and queue state under its matching `/mnt/user/appdata/fairbooru-{dev,prod}` directory. Database, search, and queue data use host bind mounts rather than Docker named volumes, so persistent state is not stored in the Docker vDisk. Deployment or teardown of one environment cannot delete or replace the other's state.
-- **FR-004:** Each environment uses its own private Fairbooru R2 bucket and scoped credentials; Janny's bucket and credentials are not used.
+- **FR-004:** Use one private Fairbooru R2 bucket, separate from Janny. Deployment automatically prefixes every managed media key with `fairbooru-dev/` or `fairbooru-prod/` according to the target's Compose project. This includes archive originals, derivatives and public assets served by web. Keep credentials separate by environment and role, public URLs unchanged and local Compose keys unprefixed.
 - **FR-005:** Application secrets are retrieved from Azure Key Vault through environment-specific GitHub OIDC trust. If identity, authorization, or retrieval is unavailable, the deployment fails closed without a secret-bearing `.env` fallback.
 - **FR-006:** Secret values are not written to workflow logs, repository files, image build context, or release artifacts. Any runtime secret files on Crucible are restricted to the deployment service account and are not exposed to the web service beyond its distinct read-only R2 credentials.
 - **FR-007:** Build and pull-request validation work runs on GitHub-hosted runners. Development may deploy automatically on pushes to `master`; production deploys only from trusted manual dispatch through its protected GitHub Environment.
@@ -68,7 +70,7 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 ### Key entities (if applicable)
 
 - **Environment:** One of development or production, with a hostname, independent persistent state, target-specific configuration, and target-specific Key Vault access.
-- **Release:** The immutable application images associated with one full source revision.
+- **Release:** The immutable application images associated with one full source revision, public base path and target-specific object prefix.
 - **Runtime secret set:** The environment-specific values retrieved from Key Vault and made available only to the services that require them.
 - **Proxy route:** The operator-approved mapping from one public hostname to exactly one environment's private web endpoint.
 
@@ -87,7 +89,7 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - **Confirmed:** Both targets use `janny-keys`, separate OIDC identities and the prefixes `fairbooru-development-` and `fairbooru-production-`. Google Workspace uses one shared OAuth client secret with distinct redirect URIs.
 - **Development decision:** Use `shared-rbac-vault-wide` on the RBAC-enabled vault. The development identity can read every value in the vault once granted, including production and Janny secrets. Keep the fetcher limited to the selected prefix and shared Google secret. Confirm the actual role assignments and record approval separately.
 - **Production decision:** Keep production disabled pending its own role scope, permissions and protected environment.
-- **Assumption:** Each target has distinct private R2 buckets and credentials. Effective role grants and credential validity require live verification.
+- **Storage decision:** The operator selects a single private bucket. Inventory existing keys and verify effective access restrictions for both roles before enabling media. Live R2 access remains unverified.
 - **Open decision:** The complete active Caddyfile, bridge-container reachability to `172.17.0.1:8091/8092`, and TLS/DNS state are not verified. The operator must confirm the host-gateway route and separately approve exact live Caddy and DNS changes before activation.
 - **Open decision:** The existing runner's exact GitHub runner labels, installed Azure CLI version, Docker Compose version, OIDC reachability, and writable appdata mounts must be verified before deployment is enabled.
 - **Out of scope:** Provisioning Azure resources, reading or writing secrets, changing Unraid containers or Caddy, changing DNS, or deploying either environment.

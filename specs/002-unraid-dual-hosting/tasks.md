@@ -35,7 +35,7 @@ Each task has one observable result and a real repo-relative path. Use sequentia
 
 **Independent test**: Static documentation/config checks confirm the requested hostnames and separate host-gateway ports; no test or task edits the live Caddyfile or DNS or proposes exact Caddy syntax before inspecting the complete active file.
 
-- [x] T010 [P] [US3] Document complete Caddyfile inspection and Caddy-to-`172.17.0.1` port verification prerequisites, DNS/TLS, OIDC/Key Vault setup, separate R2 buckets, and separate approval before live changes in `docs/unraid-deployment.md`; do not include exact Caddy syntax until the full active file is reviewed. Cite `Environment.publicHostname`, `Environment.publicBasePath`, `Environment.hostGatewayBinding`, `Environment.r2Bucket`, and `Environment.approval` in `data-model.md`.
+- [x] T010 [P] [US3] Document complete Caddyfile inspection and Caddy-to-`172.17.0.1` port verification prerequisites, DNS/TLS, OIDC/Key Vault setup, the shared private R2 bucket with target-specific prefixes, and separate approval before live changes in `docs/unraid-deployment.md`. Review the full active file before giving exact Caddy syntax. Cite `Environment.publicHostname`, `Environment.publicBasePath`, `Environment.hostGatewayBinding`, `Environment.r2Bucket`, `Environment.objectPrefix`, and `Environment.approval` in `data-model.md`.
 - [x] T011 [P] [US3] Update root-path OAuth and archive delivery guidance for `dev.fairbooru.org` and `fairbooru.org` in `docs/archive-access.md` and `docs/archive-media-delivery.md`, without weakening R2 privacy or archive authorization.
 
 ## Final phase: Cross-cutting verification

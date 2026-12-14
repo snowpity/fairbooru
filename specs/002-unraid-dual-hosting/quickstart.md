@@ -35,6 +35,13 @@ The Compose test uses synthetic environment files and checks both project
 names, private state, distinct bind mounts under each appdata directory,
 host-gateway-only web ports, and service secret scoping.
 
+Use the same synthetic bucket name for both targets. Confirm that the workflow
+sets `FAIRBOORU_OBJECT_PREFIX` to the matching Compose project name and that
+app, worker and web agree. Check rejection of a mismatched or missing prefix,
+a manual host override and a storage-enabled rollback to an older release
+without a prefix. Test the same relative key in each target and verify that
+local Compose still uses the unprefixed key.
+
 Preflight also warns below 20 GiB free on the appdata filesystem, stops below
 10 GiB, and refuses to deploy if legacy named volumes for the target are still
 present. It never copies or deletes old volumes. A one-time root helper in the
@@ -56,20 +63,25 @@ checks approval, 12 development names, the shared Google secret and health
 requests for the rendered Phoenix asset URLs. Actual role scope and live
 asset delivery require separate verification.
 
-## Verification recorded for this change
+## Original scaffolding verification
 
 - `bash -n scripts/unraid/fetch-key-vault-secrets.sh scripts/unraid/deploy.sh test/deployment/unraid-deploy-test.sh` — passed.
 - `bash test/deployment/unraid-deploy-test.sh` — passed with synthetic Azure CLI and Docker CLI; includes shared-vault environment prefixes, placeholder/missing/malformed secret rejection, missing OIDC identity, unconfirmed Caddy-to-host reachability, production gate, appdata storage checks, and rollback.
 - `python test/deployment/unraid-compose-test.py` — passed; Compose model verified with synthetic secrets and environment values.
 - `python test/deployment/unraid-workflow-test.py` — passed; verifies master-push development routing, manual target choice, and deploy-only OIDC permission.
 - Local documentation links and `git diff --check` — passed.
-- No live Unraid, Caddy, DNS, Key Vault, R2, or deployment validation was performed. The operator gates above remain unresolved.
+- This original synthetic run included no live Unraid, Caddy, DNS, Key Vault, R2 or deployment validation.
 
-## Before any live activation
+## Before enabling media
 
-Do not run the workflow until the operator separately confirms all required
-GitHub Environment identities/vars and protections, Azure CLI/OIDC/Key Vault
-permissions, environment-specific R2 buckets, host `.env` files, a unique
+The operator subsequently confirmed Workspace sign-in on development. Live
+R2 storage remains unverified. Keep sign-in-only mode through the first
+prefix-aware development upgrade. Before enabling storage on a later release,
+follow the [shared R2 checklist](../../docs/unraid-deployment.md#shared-private-r2-bucket)
+for object inventory and effective permissions.
+
+For each target confirm the GitHub Environment identities, variables and
+protections, Azure CLI/OIDC/Key Vault permissions, host `.env` files, a unique
 private subnet for each environment, and Caddy's reachability to the Docker
 bridge host gateway. Inspect the complete active Caddyfile before drafting any
 route. The exact Caddy edit and DNS changes require their own approval.

@@ -185,6 +185,20 @@ if config_env() == :prod do
     raise "APP_ORIGIN must contain only the external origin; configure FAIRBOORU_BASE_PATH separately."
   end
 
+  # Both Unraid targets run releases built with MIX_ENV=prod.
+  object_prefix =
+    case host do
+      "dev.fairbooru.org" -> "fairbooru-dev"
+      "fairbooru.org" -> "fairbooru-prod"
+      _ -> nil
+    end
+
+  if System.get_env("FAIRBOORU_OBJECT_PREFIX") != object_prefix do
+    raise "FAIRBOORU_OBJECT_PREFIX must match the deployment origin."
+  end
+
+  config :philomena, :s3_object_prefix, object_prefix
+
   google_redirect_uri = System.get_env("GOOGLE_WORKSPACE_REDIRECT_URI")
   expected_callback_path = fairbooru_base_path <> "/auth/google/callback"
 
