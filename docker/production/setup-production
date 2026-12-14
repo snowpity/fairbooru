@@ -135,7 +135,13 @@ fi
 if [ "$initialized" = false ]; then
   echo "database appears to be uninitialized (table public.schema_migrations is missing), setting up..."
   psql -X -q -v ON_ERROR_STOP=1 < priv/repo/structure.sql
-  philomena eval 'Philomena.Release.seed()'
+  # Keep the bootstrap password inside the seed process when none was supplied.
+  philomena eval '
+    if System.get_env("ADMIN_PASSWORD") in [nil, ""] do
+      System.put_env("ADMIN_PASSWORD", Base.url_encode64(:crypto.strong_rand_bytes(24), padding: false))
+    end
+    Philomena.Release.seed()
+  '
 else
   echo "database appears to be initialized, skipping setup"
 fi

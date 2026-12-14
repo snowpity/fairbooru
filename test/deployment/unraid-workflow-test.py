@@ -33,7 +33,12 @@ def main() -> None:
     assert "needs.development.outputs.ready == 'true'" in deploy["if"]
     assert "github.event_name == 'workflow_dispatch' && inputs.target == 'production'" in deploy["if"]
     assert "AZURE_CONFIG_DIR" not in deploy["env"]
-    assert "AZURE_CONFIG_DIR=$RUNNER_TEMP" in deploy["steps"][2]["run"]
+    assert "probe-development-proxy.sh" in development["steps"][-1]["run"]
+    steps = {step["name"]: step for step in deploy["steps"]}
+    assert "AZURE_CONFIG_DIR=$RUNNER_TEMP" in steps["Validate target host without reading secrets"]["run"]
+    cli = steps["Prepare Azure CLI when missing on the development runner"]
+    assert cli["if"] == "env.FAIRBOORU_TARGET == 'development'"
+    assert "prepare-azure-cli.sh" in cli["run"]
     assert build["runs-on"] == "ubuntu-latest"
     assert "id-token" not in build["permissions"]
     assert deploy["runs-on"] == ["self-hosted", "fairbooru-dev"]

@@ -70,6 +70,16 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$APPROVED" == true ]]; then
+            dev_dir=/mnt/user/appdata/fairbooru-dev
+            if [[ ! -f "$dev_dir/active-release.env" ]] &&
+              grep -Fxq 'FAIRBOORU_CADDY_TRUSTED_IP=REPLACE_WITH_CONFIRMED_CADDY_PEER_IP' "$dev_dir/.env"; then
+              peer=$(bash scripts/unraid/probe-development-proxy.sh)
+              echo "Development web peer verified from Caddy: $peer"
+            fi
+            docker compose version --short
+            if ! command -v az >/dev/null; then
+              echo 'Using the temporary Azure CLI for development.'
+            fi
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             echo 'ready=false' >> "$GITHUB_OUTPUT"
@@ -216,6 +226,26 @@ jobs:
         with:
           name: fairbooru-release-${{ github.sha }}
           path: ${{ runner.temp }}/fairbooru-release
+
+      - name: Check for the development runner's Azure tools
+        id: tooling
+        if: env.FAIRBOORU_TARGET == 'development'
+        shell: bash
+        run: |
+          if ! command -v az >/dev/null && ! python3 -I -c 'import ensurepip, sys, venv; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+            echo 'python=needed' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Supply Python for the temporary Azure CLI
+        if: steps.tooling.outputs.python == 'needed'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Prepare Azure CLI when missing on the development runner
+        if: env.FAIRBOORU_TARGET == 'development'
+        shell: bash
+        run: bash scripts/unraid/prepare-azure-cli.sh
 
       - name: Validate target host without reading secrets
         shell: bash

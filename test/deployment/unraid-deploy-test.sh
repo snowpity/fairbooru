@@ -773,6 +773,94 @@ test_shared_google_secret_for_both_targets() {
   grep -qx 'GOOGLE_WORKSPACE_REDIRECT_URI=https://fairbooru.org/auth/google/callback' "$prod/.env"
 }
 
+make_sign_in_only_release() {
+  local directory=$1 target=$2 revision=$3
+  if [ "$target" = production ]; then
+    make_env "$directory" prod fairbooru.org 172.30.7.0/24 172.30.7.2
+  else
+    make_env "$directory" dev dev.fairbooru.org 172.30.6.0/24 172.30.6.2
+  fi
+  sed -e 's/^S3_HOST=.*/S3_HOST=storage.invalid/' \
+    -e 's/^S3_BUCKET=.*/S3_BUCKET=disabled/' \
+    -e 's/^SMTP_RELAY=.*/SMTP_RELAY=mail.invalid/' "$directory/.env" >"$directory/.env.login"
+  mv "$directory/.env.login" "$directory/.env"
+  printf 'FAIRBOORU_SIGN_IN_ONLY=true\n' >>"$directory/.env"
+  make_release "$directory" "$revision" 4848484848484848484848484848484848484848484848484848484848484848
+  : >"$directory/docker.log"
+  : >"$directory/azure-secret-names.log"
+}
+
+test_sign_in_only_requests_exactly_seven_secrets() {
+  printf 'Testing development sign-in with only application, database and Google secrets...\n'
+  local directory="$TMP/sign-in-only" revision=4848484848484848484848484848484848484848 suffix
+  make_sign_in_only_release "$directory" development "$revision"
+  run_preflight development "$directory" "$revision" >"$directory/preflight.log"
+  [ ! -s "$directory/azure-secret-names.log" ]
+  FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-vault-wide \
+    FAIRBOORU_TEST_KEYVAULT_RBAC=true \
+    run_deploy development "$directory" "$revision" >"$directory/deploy.log"
+
+  for suffix in secret-key-base database-url anonymous-name-salt password-pepper otp-secret-key postgres-password; do
+    grep -Fxq "fairbooru-development-$suffix" "$directory/azure-secret-names.log"
+  done
+  grep -Fxq 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
+  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 7 ]
+  grep -Fxq 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$directory/.google-workspace.secrets.env"
+  grep -Fxq "FAIRBOORU_RELEASE_REVISION=$revision" "$directory/active-release.env"
+  assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/deploy.log" "$directory/docker.log"
+}
+
+test_sign_in_only_rejects_other_integrations_and_production() {
+  local scenario directory target optional revision=4949494949494949494949494949494949494949
+  for scenario in production optional janny storage bucket mail sender; do
+    printf 'Testing sign-in-only rejection before secret retrieval: %s...\n' "$scenario"
+    directory="$TMP/sign-in-only-$scenario"
+    target=development
+    optional=
+    if [ "$scenario" = production ]; then
+      target=production
+    fi
+    make_sign_in_only_release "$directory" "$target" "$revision"
+    case "$scenario" in
+      optional) optional=camo-key ;;
+      janny) printf 'FAIRBOORU_JANNY_ORIGIN=https://janny.example.test\n' >>"$directory/.env" ;;
+      storage) sed -i 's/^S3_HOST=.*/S3_HOST=0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/' "$directory/.env" ;;
+      bucket) sed -i 's/^S3_BUCKET=.*/S3_BUCKET=fairbooru-dev/' "$directory/.env" ;;
+      mail) sed -i 's/^SMTP_RELAY=.*/SMTP_RELAY=smtp.example.test/' "$directory/.env" ;;
+      sender) sed -i 's/^MAILER_ADDRESS=.*/MAILER_ADDRESS=/' "$directory/.env" ;;
+    esac
+    # Enable the normal production gate so it cannot mask a missing mode check.
+    if FAIRBOORU_PRODUCTION_ENABLED=true FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS="$optional" \
+      run_deploy "$target" "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+      printf 'Expected sign-in-only deployment to reject %s.\n' "$scenario" >&2
+      exit 1
+    fi
+    [ ! -s "$directory/azure-secret-names.log" ]
+    assert_absent -Eq 'compose.* (pull|run|up) ' "$directory/docker.log"
+    [ ! -f "$directory/active-release.env" ]
+  done
+}
+
+test_sign_in_only_requires_google_secret() {
+  printf 'Testing sign-in-only deployment with a missing shared Google secret...\n'
+  local directory="$TMP/sign-in-only-missing-google" revision=5050505050505050505050505050505050505050
+  make_sign_in_only_release "$directory" development "$revision"
+  if FAIRBOORU_TEST_MISSING_SECRET=fairbooru-google-workspace-client-secret \
+    run_deploy development "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+    printf 'Expected missing Google credentials to stop the sign-in-only deployment.\n' >&2
+    exit 1
+  fi
+  grep -Fxq 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
+  grep -Fq 'fairbooru-google-workspace-client-secret' "$directory/failure.log"
+  assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/failure.log"
+  assert_absent -Eq 'compose.* (pull|run|up) ' "$directory/docker.log"
+  [ ! -f "$directory/.secrets.env" ]
+  [ ! -f "$directory/active-release.env" ]
+}
+
+test_sign_in_only_requests_exactly_seven_secrets
+test_sign_in_only_rejects_other_integrations_and_production
+test_sign_in_only_requires_google_secret
 test_dev_and_production_are_separate
 test_missing_secret_preserves_old_files
 test_malformed_secret_fails_closed
