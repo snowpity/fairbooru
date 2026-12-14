@@ -37,16 +37,19 @@ html lang="en"
               span.hide-mobile Search
 
           .flex.flex--centered.flex--no-wrap.header__force-right
-            = if @conn.assigns[:workspace_authenticated?] do
-              a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/new") title="Submit art"
-                i.fas.fa-upload aria-hidden="true"
-                span.fa__text.hide-limited-desktop Submit
-              a.header__link.hide-mobile href=PhilomenaWeb.ArchivePaths.path(@conn, "/archive/actions") title="Manage an asset"
-                i.fas.fa-wrench aria-hidden="true"
-                span.fa__text Actions
-              a.header__link.hide-mobile href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/binding")
-                i.fas.fa-link aria-hidden="true"
-                span.fa__text Account
+            = if @conn.assigns[:archive_authenticated?] do
+              = if PhilomenaWeb.ArchiveView.permitted?(@conn, :create_asset) do
+                a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/new") title="Submit art"
+                  i.fas.fa-upload aria-hidden="true"
+                  span.fa__text.hide-limited-desktop Submit
+              = if PhilomenaWeb.ArchiveView.actions(@conn) != [] do
+                a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/archive/actions") title="Manage an asset"
+                  i.fas.fa-wrench aria-hidden="true"
+                  span.fa__text.hide-limited-desktop Actions
+              = if @conn.assigns[:workspace_authenticated?] do
+                a.header__link.hide-mobile href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/binding")
+                  i.fas.fa-link aria-hidden="true"
+                  span.fa__text Account
               = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/sessions"), [method: :delete, as: :logout], fn _ ->
                 = submit "Sign out", class: "button button--state-primary"
             - else
@@ -59,6 +62,10 @@ html lang="en"
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if(@conn.request_path in ["/", "/images"], do: "page", else: nil)
             i.fas.fa-images.hide-desktop aria-hidden="true"
             span Images
+          = if @conn.assigns[:archive_access] && PhilomenaWeb.ArchiveView.permitted?(@conn, :view_private) do
+            a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?scope=all")
+              i.fas.fa-lock.hide-desktop aria-hidden="true"
+              span Include private
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(String.starts_with?(@conn.request_path, "/tags"), do: "page", else: nil)
             i.fas.fa-tags.hide-desktop aria-hidden="true"
             span Tags

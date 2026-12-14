@@ -67,7 +67,8 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - **FR-011:** Before pulling images or starting services, deployment checks free space on the selected appdata filesystem, warns below 20 GiB, and fails below 10 GiB; it also refuses deployment if legacy named volumes for the target are detected until an operator migrates them.
 - **FR-012:** Before Azure login or secret retrieval, deployment requires an explicit Key Vault access-mode approval marker. After login and before reading any secret value, it verifies the selected access mode matches the vault's authorization model.
 - **FR-013:** Both environments retrieve the Google Workspace OAuth client secret from exactly one shared `janny-keys` secret named `fairbooru-google-workspace-client-secret`; other secrets remain environment-prefixed. The Google client ID may be shared, but callbacks remain specific to each hostname.
-- **FR-014:** Development may use the isolated disk 3 S3Proxy bucket with the `fairbooru-dev/` prefix. Only app and worker receive storage access. Keep objects and S3Proxy credentials off appdata, disable R2 and mail, and preserve Workspace and Janny authorization. Reject this mode in production.
+- **FR-014:** Development may use the isolated disk 3 S3Proxy bucket with the `fairbooru-dev/` prefix. Only app and worker receive storage access. Keep objects and S3Proxy credentials off appdata, disable R2, default to disabled mail and preserve Workspace and Janny authorization. Reject this mode in production.
+- **FR-015:** On disk 3 development, require paired Art access and Workspace relay opt-ins, a compatible rollback release, Janny v2 authentication and a verified STARTTLS relay before starting invitation processing. Leave both features off after a failed activation or opt-out.
 
 ### Key entities (if applicable)
 

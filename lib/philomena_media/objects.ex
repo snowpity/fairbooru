@@ -246,33 +246,22 @@ defmodule PhilomenaMedia.Objects do
       {:ok, output} ->
         {:ok, output}
 
-      # Specially handle the `:http_error` case. This is the most frequent error
-      # that can happen when the S3 backend responds with an error like
-      # `BucketNotFound` or `InvalidRequest`. In this case we are most
-      # interested in the response status and body which fully describe the
-      # error. We do it this way to provide nicer formatting for such errors.
-      {:error, {:http_error, status_code, %{body: body}} = err} ->
-        Logger.warning(
-          "S3.#{operation_name} failed (HTTP #{inspect(status_code)})\nError: #{body}"
-        )
-
+      # Backend bodies may echo signed request data.
+      {:error, {:http_error, status_code, _} = err} when is_integer(status_code) ->
+        Logger.warning("S3.#{operation_name} failed (HTTP #{status_code})")
         {:error, err}
 
       # This is a less likely generic case of an error like connection timeout
       {:error, err} ->
-        Logger.warning("S3.#{operation_name} failed\nError: #{inspect(err, pretty: true)}")
+        Logger.warning("S3.#{operation_name} failed")
         {:error, err}
     end
   end
 
   # Run the S3 request across the primary and replica backends. This is only
   # useful for mutating operations that need to write the new changes to both
-  # destinations. Any errors will be just logged and **not** propagated to the
-  # caller.
-  #
-  # Ideally, a pro-active alert could be triggered to notify the ops about the
-  # issue immediately so they fix the problem and retry the upload. We'll leave
-  # this improvement for another day.
+  # destinations. A total write failure must reach the uploader's retry loop
+  # before it queues processing or releases the temporary file.
   @spec replicate_request(operation_fn(), (keyword() -> [term()])) :: :ok
   defp replicate_request(operation, args) do
     {:name, operation_name} = Function.info(operation, :name)
@@ -285,6 +274,9 @@ defmodule PhilomenaMedia.Objects do
       |> Enum.count()
 
     cond do
+      operation_name == :put_object and total_err == length(backends) ->
+        raise "Object upload failed on every storage backend"
+
       total_err > 0 and total_err == length(backends) ->
         Logger.error("S3.#{operation_name} failed for all (#{total_err}) backends")
 

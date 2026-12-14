@@ -16,6 +16,10 @@ ACCESS_MODE=${FAIRBOORU_KEY_VAULT_ACCESS_MODE:-}
 ACCESS_APPROVED=${FAIRBOORU_KEY_VAULT_ACCESS_APPROVED:-}
 sign_in_only=${FAIRBOORU_SIGN_IN_ONLY:-false}
 local_storage=${FAIRBOORU_LOCAL_STORAGE:-false}
+art_access=${FAIRBOORU_ART_ACCESS:-false}
+if [[ $art_access == true && ( $local_storage != true || $OPTIONAL_SECRETS != janny-token ) ]]; then
+  fail 'Art access requires the development storage mode and its Janny token.'
+fi
 if [[ $local_storage == true && ( $TARGET != development || $sign_in_only != false ||
       ( -n $OPTIONAL_SECRETS && $OPTIONAL_SECRETS != janny-token ) ) ]]; then
   fail 'Local storage is development-only and permits only the optional Janny integration.'
@@ -174,7 +178,9 @@ if [[ $sign_in_only == true || $local_storage == true ]]; then
   # The release requires these env names even when no provider is configured.
   # Never forward working storage or SMTP credentials to disabled endpoints.
   write_secret_file .secrets.env "${app_secrets[@]}"
-  printf '%s\n' SMTP_USERNAME=disabled SMTP_PASSWORD=disabled >>"$WORK_DIR/.secrets.env"
+  if [[ $art_access != true ]]; then
+    printf '%s\n' SMTP_USERNAME=disabled SMTP_PASSWORD=disabled >>"$WORK_DIR/.secrets.env"
+  fi
   printf '%s\n' AWS_ACCESS_KEY_ID=disabled AWS_SECRET_ACCESS_KEY=disabled >"$WORK_DIR/.web.secrets.env"
   cat "$WORK_DIR/.web.secrets.env" >>"$WORK_DIR/.secrets.env"
 else

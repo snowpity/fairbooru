@@ -2372,6 +2372,24 @@ ALTER SEQUENCE public.versions_id_seq OWNED BY public.versions_legacy.id;
 
 
 --
+-- Name: volunteer_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.volunteer_accounts (
+    subject uuid NOT NULL,
+    email public.citext NOT NULL,
+    version bigint NOT NULL,
+    user_id integer,
+    invitation_digest bytea,
+    invitation_expires_at timestamp(0) without time zone,
+    reset_request_id uuid,
+    reset_requested_at timestamp(0) without time zone,
+    reset_digest bytea,
+    reset_expires_at timestamp(0) without time zone
+);
+
+
+--
 -- Name: vpns; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3207,6 +3225,14 @@ ALTER TABLE ONLY public.users
 
 ALTER TABLE ONLY public.versions_legacy
     ADD CONSTRAINT versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: volunteer_accounts volunteer_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.volunteer_accounts
+    ADD CONSTRAINT volunteer_accounts_pkey PRIMARY KEY (subject);
 
 
 --
@@ -4856,6 +4882,41 @@ CREATE INDEX user_tokens_user_id_index ON public.user_tokens USING btree (user_i
 
 
 --
+-- Name: volunteer_accounts_email_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX volunteer_accounts_email_index ON public.volunteer_accounts USING btree (email);
+
+
+--
+-- Name: volunteer_accounts_invitation_digest_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX volunteer_accounts_invitation_digest_index ON public.volunteer_accounts USING btree (invitation_digest);
+
+
+--
+-- Name: volunteer_accounts_reset_digest_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX volunteer_accounts_reset_digest_index ON public.volunteer_accounts USING btree (reset_digest);
+
+
+--
+-- Name: volunteer_accounts_reset_request_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX volunteer_accounts_reset_request_id_index ON public.volunteer_accounts USING btree (reset_request_id);
+
+
+--
+-- Name: volunteer_accounts_user_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX volunteer_accounts_user_id_index ON public.volunteer_accounts USING btree (user_id);
+
+
+--
 -- Name: workspace_login_states_expires_at_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6007,6 +6068,14 @@ ALTER TABLE ONLY public.users
 
 
 --
+-- Name: volunteer_accounts volunteer_accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.volunteer_accounts
+    ADD CONSTRAINT volunteer_accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -6060,3 +6129,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20261001000000);
 INSERT INTO public."schema_migrations" (version) VALUES (20261106213604);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000002);
+INSERT INTO public."schema_migrations" (version) VALUES (20261214000001);

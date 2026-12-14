@@ -10,6 +10,8 @@ x-local-storage: &local-storage
     - storage
   environment:
     FAIRBOORU_LOCAL_STORAGE: 'true'
+    FAIRBOORU_ART_ACCESS: ${FAIRBOORU_ART_RELEASE:-false}
+    FAIRBOORU_WORKSPACE_RELAY: ${FAIRBOORU_ART_RELEASE:-false}
     S3_HOST: store
     S3_PORT: '8080'
     S3_SCHEME: http

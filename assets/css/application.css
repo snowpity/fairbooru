@@ -39,6 +39,7 @@
 /* Style elements specific to certain pages. */
 @import "views/adverts";
 @import "views/approval";
+@import "views/archive";
 @import "views/badges";
 @import "views/channels";
 @import "views/comments";

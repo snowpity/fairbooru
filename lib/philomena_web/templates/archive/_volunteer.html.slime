@@ -1,0 +1,49 @@
+.archive-sign-in
+  section.block
+    header.block__header
+      h1.block__header__title = %{login: "Volunteer sign-in", invitation: "Accept your invitation", forgot: "Forgot your password?", password: "Reset your password"}[@section]
+    .block__content
+      = if @section == :login do
+        p Use the email address from your invitation. New volunteers can set a password by opening the link in that email.
+      = if @section == :forgot do
+        p Enter the email address you use to sign in to Fairbooru. The reset link expires in 30 minutes.
+      - path = %{login: "/auth/volunteer", invitation: "/invitations/accept", forgot: "/password/forgot", password: "/password/reset"}[@section]
+      = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, path), [method: :post, as: :volunteer], fn f ->
+        = if @section in [:login, :forgot] do
+          .field
+            = label f, :email, "Email address"
+            = email_input f, :email, autocomplete: "username", required: true, maxlength: 160, class: "input input--wide"
+        = if @section == :login do
+          .field
+            = label f, :password, "Password"
+            = password_input f, :password, autocomplete: "current-password", required: true, class: "input input--wide"
+        = if @section in [:invitation, :password] do
+          = hidden_input f, :token, value: @data.token, autocomplete: "off"
+          noscript Please enable JavaScript and reopen the link in your email.
+          p#archive-link-error hidden=true role="alert" Open the complete link from your email to continue.
+          = if @section == :invitation do
+            .field
+              = label f, :name, "Display name"
+              = text_input f, :name, autocomplete: "nickname", required: true, maxlength: 50, class: "input input--wide"
+          .field
+            = label f, :password, "New password"
+            = password_input f, :password, autocomplete: "new-password", required: true, minlength: 12, maxlength: 72, class: "input input--wide"
+            small Use at least 12 characters and no more than 72 bytes.
+          .field
+            = label f, :password_confirmation, "Confirm new password"
+            = password_input f, :password_confirmation, autocomplete: "new-password", required: true, minlength: 12, maxlength: 72, class: "input input--wide"
+        .flex.flex--centered.flex--gap-normal.flex--wrap
+          = submit %{login: "Sign in", invitation: "Accept invitation", forgot: "Send reset link", password: "Save password"}[@section], class: "button button--state-primary"
+          = if @section == :login do
+            = link "Forgot your password?", to: PhilomenaWeb.ArchivePaths.path(@conn, "/password/forgot")
+          - else
+            = link "Back to sign-in", to: PhilomenaWeb.ArchivePaths.path(@conn, "/sessions/new")
+  = if @section == :login do
+    section.block
+      header.block__header
+        h2.block__header__title Art leads
+      .block__content
+        p Sign in with the Snowpity account assigned the Art role in Janny Tools.
+        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
+          = submit "Sign in with Google Workspace", class: "button"
+    = link "Browse published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images")

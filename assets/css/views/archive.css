@@ -1,0 +1,19 @@
+.archive-sign-in {
+  max-width: 30rem;
+  margin: 2rem auto;
+}
+
+.archive-sign-in .block__content {
+  padding: 1rem;
+}
+
+.archive-sign-in .field {
+  display: grid;
+  gap: 0.35rem;
+  margin-bottom: 1rem;
+}
+
+.archive-sign-in .input {
+  min-width: 0;
+  box-sizing: border-box;
+}

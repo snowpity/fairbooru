@@ -61,6 +61,17 @@ defmodule PhilomenaMedia.ObjectKeyTest do
     refute_received {:s3, _, _, _}
   end
 
+  test "a rejected upload reaches the retry loop instead of reporting success" do
+    assert_raise RuntimeError, "Object upload failed on every storage backend", fn ->
+      Objects.upload("unavailable.png", @fixture)
+    end
+
+    for bucket <- ["primary", "replica"] do
+      key = "/#{bucket}/fairbooru-dev/unavailable.png"
+      assert_received {:s3, :put, ^key, _}
+    end
+  end
+
   test "production reads and local reads retain the expected layout on replica fallback" do
     file = Briefly.create!()
 
@@ -144,6 +155,16 @@ defmodule PhilomenaMedia.ObjectKeyTest do
     path = URI.parse(url).path
     send(opts[:owner], {:s3, method, String.trim_trailing(path, "/"), IO.iodata_to_binary(body)})
 
+    case {method, Path.basename(path)} do
+      {:put, "unavailable.png"} ->
+        {:ok, %{status_code: 403, headers: [], body: "<Error><Code>AccessDenied</Code></Error>"}}
+
+      _ ->
+        respond(method, path, url, body, headers, opts)
+    end
+  end
+
+  defp respond(method, path, url, body, headers, opts) do
     case {method, path} do
       {:get, "/primary/" <> _} ->
         {:ok, %{status_code: 404, headers: [], body: "<Error><Code>NoSuchKey</Code></Error>"}}

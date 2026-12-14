@@ -56,6 +56,15 @@ defmodule Philomena.Application do
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Philomena.Supervisor]
+
+    children =
+      if Application.get_env(:philomena, :art_access, false) and
+           System.get_env("START_WORKER") == "true" do
+        children ++ [Philomena.Volunteers.Poller]
+      else
+        children
+      end
+
     Supervisor.start_link(children, opts)
   end
 

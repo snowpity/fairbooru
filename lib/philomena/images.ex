@@ -81,13 +81,13 @@ defmodule Philomena.Images do
 
   ## Shared locators
 
-  # Workspace actors cannot use inherited role abilities for routes outside
-  # ArchiveRouter. Non-Workspace actors retain the upstream policy for trusted
+  # Archive actors cannot use inherited role abilities for routes outside
+  # ArchiveRouter. Other actors retain the upstream policy for trusted
   # internal callers; the production endpoint never mounts those routes.
   @workspace_read_actions [:show, :index_watched]
 
-  defp authorize(%Actor{workspace_subject: subject}, action, _resource)
-       when is_binary(subject) and action not in @workspace_read_actions,
+  defp authorize(%Actor{workspace_subject: subject, archive_access: access}, action, _resource)
+       when (is_binary(subject) or is_map(access)) and action not in @workspace_read_actions,
        do: {:error, :unauthorized}
 
   defp authorize(%Actor{} = actor, action, resource),
@@ -103,8 +103,13 @@ defmodule Philomena.Images do
   defp load_image_member(%Actor{}, :destroy, _image_id, _preloads),
     do: {:error, :unauthorized}
 
-  defp load_image_member(%Actor{workspace_subject: subject}, _action, _image_id, _preloads)
-       when is_binary(subject),
+  defp load_image_member(
+         %Actor{workspace_subject: subject, archive_access: access},
+         _action,
+         _image_id,
+         _preloads
+       )
+       when is_binary(subject) or is_map(access),
        do: {:error, :unauthorized}
 
   defp load_image_member(%Actor{} = actor, action, image_id, preloads) do
@@ -435,7 +440,7 @@ defmodule Philomena.Images do
       repair_image(image)
     rescue
       e ->
-        Logger.error("Upload failed: #{inspect(e)} [try ##{retry_count}]")
+        Logger.error("Upload failed: #{inspect(e.__struct__)} [try ##{retry_count}]")
         Process.sleep(5000)
         try_upload(image, retry_count + 1)
     end
@@ -753,7 +758,7 @@ defmodule Philomena.Images do
   @spec show_api_image(Actor.t(), IntegerId.integer_id()) ::
           {:ok, Image.t()} | {:error, :not_found}
   def show_api_image(%Actor{} = actor, image_id) do
-    Philomena.Archive.fetch(%{actor | workspace_subject: nil}, image_id)
+    Philomena.Archive.fetch(%{actor | workspace_subject: nil, archive_access: nil}, image_id)
   end
 
   @doc group: "Browsing and discovery"
@@ -771,7 +776,11 @@ defmodule Philomena.Images do
           {:ok, Scrivener.Page.t()} | {:error, :unauthorized | String.t()}
   def list_watched_images(%Actor{} = actor, scope) do
     with :ok <- authorize(actor, :index_watched, Image) do
-      Philomena.Archive.page(%{actor | workspace_subject: nil}, scope, "my:watched")
+      Philomena.Archive.page(
+        %{actor | workspace_subject: nil, archive_access: nil},
+        scope,
+        "my:watched"
+      )
     end
   end
 

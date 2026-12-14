@@ -1,5 +1,5 @@
 defmodule PhilomenaWeb.WorkspaceControllerTest do
-  use PhilomenaWeb.ConnCase, async: true
+  use PhilomenaWeb.ConnCase, async: false
 
   import Ecto.Query
   import Philomena.UsersFixtures
@@ -16,6 +16,47 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
 
   setup_all do
     %{key: :public_key.generate_key({:rsa, 2048, 65_537})}
+  end
+
+  test "Art mode requires a current appointment before creating a Workspace user and on every request",
+       ctx do
+    old = Application.get_env(:philomena, :art_access, false)
+    Application.put_env(:philomena, :art_access, true)
+    on_exit(fn -> Application.put_env(:philomena, :art_access, old) end)
+    all = ~w(view_private create_asset edit_tags publish_asset delete_asset)
+
+    for {active, grants} <- [{false, []}, {true, ["create_asset"]}] do
+      {session, params} = start_flow(ctx.key)
+      stub_callback(ctx.key, session, %{})
+      expect_lead(active, grants, 1)
+      rejected = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+      assert rejected.status == 403
+      refute get_session(rejected, :workspace_session)
+      refute Repo.get_by(User, google_subject: @subject)
+    end
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(true, all, 7)
+    signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(signed) == "/"
+    assert get_session(signed, :workspace_session).version == 7
+    expect_lead(true, all, 7)
+    assert html_response(get(signed, "/archive/actions"), 200) =~ "Publish"
+    expect_lead(true, all, 8)
+    assert get(signed, "/account/binding").status == 401
+    expect_lead(false, [], 0)
+    assert get(signed, "/images/new").status == 403
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
+  defp expect_lead(active, grants, version) do
+    Req.Test.expect(Philomena.Archive.Grants, fn conn ->
+      assert conn.request_path == "/internal/fairbooru/v2/grants/resolve"
+      {:ok, body, conn} = read_body(conn)
+      assert JSON.decode!(body) == %{"issuer" => @issuer, "subject" => @subject}
+      Req.Test.json(conn, %{active: active, grants: grants, version: version})
+    end)
   end
 
   test "mounted archive routes enforce CSRF, authenticate the actor and revoke copied sessions",

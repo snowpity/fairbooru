@@ -347,7 +347,7 @@ migration or cleanup.
 Use only on `dev.fairbooru.org` after a prefix-aware release is active. In
 the development host `.env` set `FAIRBOORU_LOCAL_STORAGE=true` and remove
 `FAIRBOORU_SIGN_IN_ONLY` or set it to `false`. Keep `S3_HOST=storage.invalid`,
-`S3_BUCKET=disabled` and `SMTP_RELAY=mail.invalid`. Omit `ALT_S3_BUCKET`.
+`S3_BUCKET=disabled` and initially `SMTP_RELAY=mail.invalid`. Omit `ALT_S3_BUCKET`.
 Leave the other host settings intact. This mode uses the same seven Key Vault
 values as sign-in-only mode. For staff uploads, set `FAIRBOORU_JANNY_ORIGIN`
 to the HTTPS origin in the host `.env` and set
@@ -369,6 +369,43 @@ Before stopping the previous app or migrating, the deployment verifies a
 signed synthetic PNG upload, archive HEAD, range reads and deletion. Failure
 leaves the previous release running. This check grants no user permissions.
 There is no automatic copy or fallback between disk 3 and R2.
+
+### Art access and invitation email
+
+Art access is an opt-in for disk 3 development only. Keep it off on the
+first upgrade so the previous release is safe to restore. The first rollout
+applies the volunteer account migration and records `FAIRBOORU_ART_RELEASE=false`
+in `active-release.env`. It does not start the invitation worker.
+
+Before activation, confirm that Janny serves the v2 contract, its service
+token matches `fairbooru-development-janny-token` in Key Vault and the
+development GitHub Environment has `FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token`.
+Authorize Crucible's outbound IP and the sender in the Workspace SMTP relay.
+On a later release, set these values together in the development host `.env`.
+
+```dotenv
+FAIRBOORU_ART_ACCESS=true
+FAIRBOORU_WORKSPACE_RELAY=true
+FAIRBOORU_JANNY_ORIGIN=https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net
+SMTP_RELAY=smtp-relay.gmail.com
+SMTP_PORT=587
+MAILER_ADDRESS=fairbooru@snowpity.org
+```
+
+The eight Key Vault reads include Janny and the seven sign-in settings.
+This relay uses IP authorization without SMTP credentials. The deployment
+checks Janny authentication and a verified STARTTLS handshake with the approved
+envelope sender before downtime. It resets the envelope without submitting
+a recipient or message. A passing check does not prove inbox delivery.
+Test an invitation and password reset with an approved test recipient.
+Never paste links, tokens, email content or raw relay responses into logs.
+
+To disable, set both opt-ins to `false` and restore `SMTP_RELAY=mail.invalid`
+together, then redeploy. Automatic rollback requires both the current host
+opt-in and the previous installed release's opt-in to restart the invitation
+worker. If the two differ, reconcile the host settings with the disabled
+state before any manual service recreation. Keep the disk 3 storage and
+standard Workspace sign-in settings in place.
 
 ## Shared private R2 bucket
 
