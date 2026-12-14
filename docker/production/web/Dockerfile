@@ -39,6 +39,7 @@ RUN cd /tmp/philomena \
 #
 
 FROM caddy:$CADDY_VERSION-builder-alpine AS builder
+ARG CADDY_FS_S3_VERSION
 
 RUN xcaddy build \
     --with github.com/sagikazarmark/caddy-fs-s3@${CADDY_FS_S3_VERSION} \

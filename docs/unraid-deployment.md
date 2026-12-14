@@ -1,274 +1,401 @@
-# Manual Unraid deployment
+# Fairbooru deployment on Crucible Unraid
 
-This runbook describes the repository's manual deployment path; it does not mean
-that a host, Caddy route, GitHub Environment, or release has been configured.
-The development target is `/fairbooru` at `https://marefairdev.org`. Production
-is intentionally unavailable until a separate host, runner, and protected
-GitHub Environment are configured.
+## First development deployment
 
-## What the workflow does
+Until the development Environment has `FAIRBOORU_KEY_VAULT_ACCESS_APPROVED=true`,
+a trusted `master` push or manual development run serves a static setup page at
+`172.17.0.1:8091` on Crucible. It skips an existing application release.
+This job needs no application credentials or access to the vault. The image build
+runs separately. A successful setup page does not verify Phoenix, R2 or sign-in.
 
-`.github/workflows/deploy.yml` runs only on `workflow_dispatch`, accepts
-`development` or `production`, and rejects any ref other than `master`. The
-build runs on GitHub-hosted runners and checks out the exact dispatched
-`github.sha`. It publishes the app, web, and media-processor images to GHCR,
-with tags unique to the commit, workflow run, and attempt, then passes their
-immutable digests to the deploy job. It never deploys a floating tag or fetches
-a newer `master` during deployment. Existing CI and tag build workflows are
-independent.
+Before enabling the full release, verify Caddy can reach the private endpoint,
+the proxy address, dev configuration, Azure roles, and populated secret names.
+On the first application deployment, the release script retires only the labelled
+setup container after database setup and before the web service starts.
+The production target has no placeholder deployment.
 
-The development deploy uses the repository-level self-hosted runner named and
-labelled `fairbooru-dev`, the GitHub Environment `development`, Compose project
-`fairbooru-dev`, and persistent state under
-`/mnt/user/appdata/fairbooru-dev`. The runner's Docker socket is used by the
-workflow; it is not mounted into Fairbooru's app, web, or media-processor
-containers. The runner must see that same persistent path. The deployment
-script uses a filesystem lock as a second serialization guard.
+## Target environments
 
-The workflow reads application settings from the host-managed
-`/mnt/user/appdata/fairbooru-dev/.env`. It does not write or print those values.
-The release manifest and generated Compose files contain image digests and
-release metadata, not application credentials. The appdata directory must
-already exist; `.env` is not created by the workflow.
+The requested target is two independent Fairbooru environments on the Crucible
+Unraid server:
 
-## GitHub setup
+| Environment | Public hostname     | Appdata directory                  | Compose project  | R2 bucket                                     |
+| ----------- | ------------------- | ---------------------------------- | ---------------- | --------------------------------------------- |
+| Development | `dev.fairbooru.org` | `/mnt/user/appdata/fairbooru-dev`  | `fairbooru-dev`  | Separate private Fairbooru development bucket |
+| Production  | `fairbooru.org`     | `/mnt/user/appdata/fairbooru-prod` | `fairbooru-prod` | Separate private Fairbooru production bucket  |
 
-| GitHub Environment | Required variables or secrets                                                                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `development`      | None. The workflow uses fixed development paths and the host `.env`; do not put application secrets in GitHub.                                                                                                                                                                        |
-| `production`       | `FAIRBOORU_PRODUCTION_ENABLED=true`, `FAIRBOORU_PRODUCTION_RUNNER_READY=true`, `FAIRBOORU_PRODUCTION_DEPLOY_DIR=/mnt/user/appdata/<chosen-production-directory>`, and `FAIRBOORU_PRODUCTION_BASE_PATH=/<chosen-normalized-path>`. No production values are configured by this change. |
+Both use the public root path and Cloudflare R2. Runtime secrets use the
+existing `janny-keys` Azure Key Vault with environment-prefixed secret names,
+retrieved through separate GitHub OIDC identities. There is no fallback to a
+host `.env` containing secrets.
 
-Configure the `production` Environment with required reviewers and restrict its
-deployment branches to `master` **before** setting the production variables.
-The production deploy job requires a separate self-hosted runner with the
-`fairbooru-production` label. `FAIRBOORU_PRODUCTION_RUNNER_READY` is an explicit
-operator gate, not proof that the runner exists. Until the host, runner,
-appdata `.env`, variables, and Environment protection are deliberately set,
-the production preflight fails closed; it never falls back to development.
-There is no runner-registration token or application secret in the workflow.
-GHCR uses the run-scoped `GITHUB_TOKEN`.
+Read-only host evidence reported an Unraid 7.2.4 server at LAN address
+`192.168.4.67`, an existing Caddy container binding host ports 80/443, Caddy
+on Docker's `bridge` network at `172.17.0.4` with host gateway
+`172.17.0.1`, configuration under `/mnt/user/caddy`, and Caddy state under
+`/mnt/user/appdata/caddy`. Existing `mlptg.net` and `numget.net` vhosts must be
+preserved. The repository has one self-hosted runner registration labelled
+`fairbooru-dev`; the current runner container is named `fairbooru-dev` and has
+the Docker socket plus both `/mnt/user/appdata/fairbooru-dev` and
+`/mnt/user/appdata/fairbooru-prod` mounted. Do not register another runner.
+The runner is reported online with labels `self-hosted`, `Linux`, and `X64`.
+A read-only dashboard observation reported 32 GiB RAM,
+21.5 GiB free memory, and the Docker vDisk at 73% used at that time; these
+values can change and are not deployment guarantees.
 
-The already-registered development runner is expected to use the exact
-`fairbooru-dev` name and label and to have
-`/mnt/user/appdata/fairbooru-dev` mounted. Before a manual dispatch, confirm in
-**Settings → Actions → Runners** that it is online and idle. This runbook and
-workflow do not modify the runner or the live Unraid host.
+The workflow uses existing runner mounts, appdata roots, outer Caddy routes,
+DNS and Azure resources. The static page can run before the application
+credentials are ready. A full deployment checks the target configuration,
+runner access and gateway settings before Azure login. It retrieves required
+secrets before starting the application services.
 
-## Development host `.env`
+## Deployment and trust model
 
-Create this file outside Git at
-`/mnt/user/appdata/fairbooru-dev/.env`, using the organization's secret manager
-for secret values. The workflow preflight requires the following keys exactly
-once and rejects empty values:
+`.github/workflows/deploy.yml` runs on pushes to `master` and on
+`workflow_dispatch` from `master`. Push-triggered runs always select
+development; manual dispatch can select either target. The build job runs on
+GitHub-hosted runners and publishes immutable app, inner Caddy/web, and
+media-processor image digests from the exact triggering commit. Its short-lived
+artifact contains image digests and the full commit SHA only.
+Pull-request validation and image builds run on GitHub-hosted runners without
+Key Vault access. The development setup and application deployment jobs use
+the existing `[self-hosted, fairbooru-dev]` runner on Crucible. Only the
+application deployment job requests an OIDC token.
 
-| Key                                                        | Expected format                                                      |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `APP_ORIGIN`                                               | `https://marefairdev.org` (origin only; no path)                     |
-| `FAIRBOORU_BASE_PATH`                                      | `/fairbooru`                                                         |
-| `SECRET_KEY_BASE`                                          | A strong, randomly generated Phoenix release secret                  |
-| `DATABASE_URL`                                             | `ecto://<PGUSER>:<URL-encoded-password>@postgres:5432/<PGDATABASE>`  |
-| `PGUSER`, `PGPASSWORD`, `PGDATABASE`                       | Matching credentials/database for the Compose `postgres` service     |
-| `SITE_DOMAINS`                                             | `marefairdev.org`                                                    |
-| `CDN_HOST`                                                 | `marefairdev.org`                                                    |
-| `ANONYMOUS_NAME_SALT`, `PASSWORD_PEPPER`, `OTP_SECRET_KEY` | Independent high-entropy secret values                               |
-| `MAILER_ADDRESS`                                           | A sender address, e.g. `noreply@marefair.org`                        |
-| `SMTP_RELAY`, `SMTP_USERNAME`, `SMTP_PASSWORD`             | The approved SMTP relay and credentials                              |
-| `S3_REGION`                                                | `auto` (required by the Cloudflare R2 S3 client)                     |
-| `S3_SCHEME`                                                | `https`                                                              |
-| `S3_HOST`                                                  | `<account-id>[.<jurisdiction>].r2.cloudflarestorage.com` (host only) |
-| `S3_PORT`                                                  | `443`                                                                |
-| `S3_BUCKET`                                                | A dedicated private Fairbooru R2 bucket; do not reuse Janny's bucket |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`               | R2 Object Read & Write token scoped only to the Fairbooru bucket     |
-| `WEB_AWS_ACCESS_KEY_ID`, `WEB_AWS_SECRET_ACCESS_KEY`       | Separate R2 Object Read Only token scoped only to that bucket        |
-| `GOOGLE_WORKSPACE_CLIENT_ID`                               | The OAuth web-client ID                                              |
-| `GOOGLE_WORKSPACE_CLIENT_SECRET`                           | The OAuth web-client secret                                          |
-| `GOOGLE_WORKSPACE_REDIRECT_URI`                            | `https://marefairdev.org/fairbooru/auth/google/callback`             |
-| `GOOGLE_WORKSPACE_HOSTED_DOMAINS`                          | Comma-separated allowed Workspace domains, without `@`               |
+Development uses the `development` GitHub Environment and is deployed
+automatically on `master` pushes. Production uses the
+`production` Environment, which must be configured with required reviewers,
+prevent-self-review, and a `master` deployment branch rule before use. The
+development and production jobs share the same Unraid host and Docker socket;
+Compose projects and data are isolated, but this host is a shared trust
+boundary. Only trusted deployment workflows may execute on the runner.
+Keep production disabled until an independent review gate is configured and
+tested. Setting the environment flag alone does not enforce reviewer approval.
 
-`SMTP_PORT` is optional and defaults to `587`. `OPENSEARCH_JAVA_OPTS` is
-optional and defaults to `-Xms1g -Xmx1g`. The web binding defaults to
-`FAIRBOORU_WEB_BIND_IP=127.0.0.1` and `FAIRBOORU_WEB_PORT=8091`; keep it
-loopback-only when the outer Caddy can reach the Unraid host network. The
-optional `FAIRBOORU_CADDY_TRUSTED_IP` defaults to `172.29.246.1/32` and must
-match the actual trusted outer-proxy peer seen by the inner Caddy.
+Both appdata paths must be mounted into the existing runner container at the
+same absolute paths. Read-only evidence reports these mounts are present; this
+scaffold does not recreate or edit the runner container.
 
-`FAIRBOORU_JANNY_ORIGIN` and `FAIRBOORU_JANNY_TOKEN` are separate host-managed
-settings for grant-protected archive actions. They are intentionally not needed
-for Workspace sign-in or public reads. If they are absent or Janny is
-unavailable, protected archive actions remain denied; do not replace them with
-a local role, password, or API-key fallback.
+## Azure Key Vault and GitHub OIDC prerequisites
 
-`TUMBLR_API_KEY` is not required: the Tumblr scraper is retained for inherited
-code, but it declines Tumblr URLs without a configured key. hCaptcha keys are
-also not required by the mounted `ArchiveRouter`; its active controllers do not
-use `CaptchaPlug` or `CheckCaptchaPlug`. Those legacy plugs remain unchanged
-and continue to reject invalid challenges if a route using them is deliberately
-restored.
+Use the existing RBAC-enabled Key Vault named `janny-keys`; do not create a
+second vault or another runner for Fairbooru. Use the separate Entra federated
+identity registered for each GitHub Environment. The runner must already have Azure CLI
+2.30+ installed and be able to reach `janny-keys` over HTTPS. Neither identity
+nor vault access has been tested by this change.
 
-Create a separate R2 bucket for Fairbooru in the Cloudflare account, with public
-access and public custom domains disabled. Create two API tokens restricted to
-that bucket: Object Read & Write for the app/worker, and Object Read Only for
-the Caddy web container. Do not reuse Janny's bucket or credentials: its
-checked-in service performs caller-keyed object listing/move/delete operations,
-so a shared bucket is not a safe namespace boundary. Cloudflare documents the
-default S3 endpoint as
-`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`; use `S3_HOST` for the hostname,
-`S3_SCHEME=https`, `S3_PORT=443`, and `S3_REGION=auto`. If the bucket is in a
-specific jurisdiction, use the matching endpoint documented by Cloudflare. The
-AWS-compatible credential names do not require an AWS account. See
-[R2 S3 API setup](https://developers.cloudflare.com/r2/get-started/s3/) and
-[R2 API token scope](https://developers.cloudflare.com/r2/api/tokens/).
+Set these **non-secret identifiers/configuration values** in each GitHub
+Environment's variables:
 
-The Unraid Compose file uses this remote R2 endpoint; it has no local `files`
-S3 proxy or file-data volume. The development `docker-compose.yml` remains on
-its separate local S3proxy stack. Compose injects `.env` into the app and
-worker. The web container gets only the explicit proxy, base-path, bucket, and
-read-only S3 settings it needs; it does not receive the entire application
-`.env`. The database, search, and queue services have no host-published ports;
-R2 is reached only over outbound TLS from app/worker and the inner Caddy.
+| Variable                               | Purpose                                                                                                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `AZURE_CLIENT_ID`                      | That environment's Entra federated identity                                                              |
+| `AZURE_TENANT_ID`                      | Entra tenant                                                                                             |
+| `AZURE_SUBSCRIPTION_ID`                | Subscription containing `janny-keys`                                                                     |
+| `FAIRBOORU_KEY_VAULT_NAME`             | `janny-keys` in both environments                                                                        |
+| `FAIRBOORU_KEY_VAULT_ACCESS_MODE`      | `shared-rbac-vault-wide` for development. Select an approved mode below for production.                  |
+| `FAIRBOORU_KEY_VAULT_ACCESS_APPROVED`  | Keep unset/false until the access-model decision and corresponding permissions are explicitly approved   |
+| `FAIRBOORU_KEY_VAULT_SECRET_PREFIX`    | `fairbooru-development-` for `development`; `fairbooru-production-` for `production`                     |
+| `FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS` | Optional comma-separated suffixes to retrieve, e.g. `camo-key,janny-token`                               |
+| `FAIRBOORU_PRODUCTION_ENABLED`         | Set to `true` only in `production` after required protection rules are configured; otherwise unset/false |
 
-## `/fairbooru` proxy contract
+In addition, set `FAIRBOORU_PRODUCTION_ENABLED=true` in the `production`
+Environment only after required reviewers, prevent-self-review, and the
+`master` deployment branch restriction have been configured. An absent
+production environment variable makes the repository deployment preflight
+fail closed, including when GitHub auto-creates an Environment on first use.
+Keep this variable unset until those GitHub controls are active.
 
-The outer Caddy must terminate HTTPS, preserve the original host, and strip the
-public path exactly once before proxying to the private web binding. Add this
-route before any broader catch-all in the existing `marefairdev.org` site:
+### Required Key Vault access decision
 
-```caddyfile
-@fairbooru_root path /fairbooru
-redir @fairbooru_root /fairbooru/ 308
-handle_path /fairbooru/* {
-    reverse_proxy 127.0.0.1:8091
-}
-```
+Development uses `shared-rbac-vault-wide` on the existing RBAC-enabled
+`janny-keys` vault in `janny-tools`. The requested roles for the
+`fairbooru-development` service principal are [Reader](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/general#reader)
+for the vault metadata check and [Key Vault Secrets User](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide)
+for secret values, both at the vault resource scope. An Azure administrator
+must confirm the assignments. The workflow does not grant any roles.
 
-This upstream address assumes Caddy runs on the Unraid host or in host network
-mode. If Caddy runs in an isolated bridge container, do not change the binding
-to `0.0.0.0` as a workaround; establish and verify a private proxy-only route
-before deployment. The exact network path depends on the host's Caddy topology,
-which this repository change does not alter.
+**Vault-wide access lets this identity read all secrets in the vault**,
+including production credentials and `service-account-information`.
+The fetcher requests only the target names and the shared Google secret.
+Those name checks do not limit the identity’s Azure permissions.
+Choose and approve the production identity’s scope separately.
 
-The versioned inner Caddy image uses
-[`docker/unraid/Caddyfile`](../docker/unraid/Caddyfile). It removes any incoming
-`X-Forwarded-Prefix` and sets the configured `/fairbooru` value when proxying to
-Phoenix. The endpoint accepts that prefix only from the fixed web-container IP
-`172.29.246.2`, only when the request path is already stripped, and before
-forwarded-IP rewriting; missing, untrusted, duplicate, or still-prefixed
-requests are rejected. The private R2 bucket has no public URL configured; the
-inner Caddy only reads its explicit avatar/advert/badge/tag prefixes. Archive
-`/img` requests continue through the application authorization path, and the
-Caddy object-tree deny must remain in place. The externally visible route is
-`https://marefairdev.org/fairbooru`; generated HTML, CSS/JS links, API/media
-URLs, session cookies, and the Workspace callback include the prefix. The
-inner Caddy keeps `/img` private and no-store and denies direct object-tree
-paths. It never redirects archive media to R2 or exposes R2 credentials to
-clients.
+Other supported modes are available for deployments with different permissions.
 
-The Google OAuth client must be an Internal Workspace client with the exact
-authorized redirect URI
-`https://marefairdev.org/fairbooru/auth/google/callback`. The host `.env` must
-use that URI and `APP_ORIGIN=https://marefairdev.org`; do not include
-`/fairbooru` in `APP_ORIGIN`. A missing OAuth setting blocks sign-in rather than
-enabling a legacy login.
+- `shared-rbac-secret-scope` uses `janny-keys` with **Key Vault Secrets User**
+  on individual target secrets and the shared Google secret.
+- `dedicated-vault-rbac` requires an explicitly configured, RBAC-enabled vault
+  with access to the required secrets.
+- `shared-access-policy-broad` applies only if `janny-keys` uses Access
+  Policies. Its secret read access is also vault-wide.
 
-## Manual first deployment and verification
+Every mode requires permission to read vault metadata. Preflight checks
+`FAIRBOORU_KEY_VAULT_ACCESS_APPROVED=true` and the selected mode before
+Azure login. Before downloading any secret, the fetcher checks the vault’s
+authorization model. This check cannot verify the scope of a role assignment.
+Confirm that scope separately with the administrator.
 
-1. Confirm the `fairbooru-dev` runner is online and idle, the appdata directory
-   and `.env` exist on the runner host, and the `development` Environment is
-   available. Check only that required values are present; never print the
-   `.env`, resolved Compose configuration, or container environment.
-2. From the GitHub Actions page, run **Fairbooru manual deployment** on
-   `master` with target `development`. The build/deploy must use the exact
-   dispatched commit. Verify the run SHA with:
+Configure each Entra federation for the exact GitHub repository and Environment
+subject: `repo:<owner>/<repo>:environment:development` and
+`repo:<owner>/<repo>:environment:production` (or the immutable subject form
+actually emitted by this repository). The issuer is
+`https://token.actions.githubusercontent.com` and the
+audience is `api://AzureADTokenExchange`. The subject format may be name-based
+or immutable depending on repository settings; verify the actual emitted
+`sub` claim rather than guessing it. Use separate identities for
+`development` and `production`. Verify vault firewall and endpoint reachability from Crucible.
+
+No Azure client secret or Fairbooru application secret belongs in GitHub
+variables, GitHub secrets, repository files, image build arguments, or build
+artifacts. If OIDC, Azure CLI, vault permissions, network reachability, or any
+required secret is missing, preflight fails closed. Do not substitute `.env`
+secret values or another vault.
+
+The fetcher downloads each value directly to a temporary file with restrictive
+permissions, rejects empty/multiline values, stages the complete set, then
+atomically replaces each service-scoped file:
+
+- `.secrets.env` for app/worker only;
+- `.google-workspace.secrets.env` for the one shared Google client secret, app/worker only;
+- `.postgres.secrets.env` for PostgreSQL only; and
+- `.web.secrets.env` for the web proxy's R2 read-only credential only.
+
+The files live inside the corresponding target appdata directory with mode
+`0600`. The workflow never prints their values or uploads them. They remain on
+the host for service recreation; container inspection and Docker socket access
+are therefore privileged operations.
+
+### Key Vault secret names
+
+Use the existing `janny-keys` vault. Prefix every secret suffix below with
+`fairbooru-development-` for development or `fairbooru-production-` for
+production. Values are separate per environment. Do not change any existing
+Janny secret. R2 credentials and buckets must be Fairbooru-specific per
+environment; neither may reuse Janny's bucket.
+
+| Purpose                                  | Secret name                                                                                                            |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Phoenix secret                           | `secret-key-base`                                                                                                      |
+| Database connection URL                  | `database-url`                                                                                                         |
+| Anonymous salt, password pepper, OTP key | `anonymous-name-salt`, `password-pepper`, `otp-secret-key`                                                             |
+| SMTP user/password                       | `smtp-username`, `smtp-password`                                                                                       |
+| App/worker R2 write credentials          | `s3-access-key-id`, `s3-secret-access-key`                                                                             |
+| Web R2 read-only credentials             | `web-s3-access-key-id`, `web-s3-secret-access-key`                                                                     |
+| PostgreSQL password                      | `postgres-password`                                                                                                    |
+| Shared Google OAuth client secret        | `fairbooru-google-workspace-client-secret` (same secret for both targets)                                              |
+| Optional integrations                    | `alt-s3-access-key-id`, `alt-s3-secret-access-key`, `camo-key`, `janny-token`, `hcaptcha-secret-key`, `tumblr-api-key` |
+
+For example, the development Phoenix key is
+`fairbooru-development-secret-key-base`; the production key is
+`fairbooru-production-secret-key-base`. The Google client secret is shared at
+the application level and is not environment-prefixed.
+
+### Placeholder secrets to fill
+
+The required set consists of 12 names per environment plus the single shared
+`fairbooru-google-workspace-client-secret`. Both deployment identities need
+access to that shared secret. Keep the other 24 names environment-specific.
+Check for existing entries by name before adding a missing one. Never replace
+an existing value with a placeholder. For new names, the operator can use
+`__FAIRBOORU_FILL_ME__` during setup. The fetcher rejects that marker and
+reports the name to fill before starting services.
+
+Optional integration suffixes should be created only when the integration is
+enabled. List selected suffixes (comma-separated, without the environment
+prefix) in that GitHub Environment's `FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS`;
+the fetcher adds the appropriate prefix. The two `alt-s3-*` names must be
+selected together. In per-secret RBAC mode, include a grant for each optional
+secret the target uses.
+
+`PGUSER`, `PGDATABASE`,
+OAuth client IDs, callback URLs, mail relay host, and R2 endpoint/bucket names
+are non-secret settings in the target `.env`.
+
+## Non-secret host configuration
+
+The operator creates one non-secret `.env` in each appdata directory. Do not
+paste secret values into it. If the existing development `.env` has secrets,
+do not print, copy, or commit it; migrate values to its Key Vault out of band.
+The deployment preflight rejects known secret-key names in `.env`.
+
+Required values are target-specific:
+
+| Key                                                                                             | Development                                                   | Production                                                 |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------- |
+| `APP_ORIGIN`                                                                                    | `https://dev.fairbooru.org`                                   | `https://fairbooru.org`                                    |
+| `FAIRBOORU_BASE_PATH`                                                                           | Empty                                                         | Empty                                                      |
+| `SITE_DOMAINS`, `CDN_HOST`                                                                      | `dev.fairbooru.org`                                           | `fairbooru.org`                                            |
+| `GOOGLE_WORKSPACE_CLIENT_ID`                                                                    | Same public Workspace OAuth client ID for both                | Same public Workspace OAuth client ID for both             |
+| `GOOGLE_WORKSPACE_REDIRECT_URI`                                                                 | `https://dev.fairbooru.org/auth/google/callback`              | `https://fairbooru.org/auth/google/callback`               |
+| `FAIRBOORU_PROJECT_NAME`                                                                        | `fairbooru-dev`                                               | `fairbooru-prod`                                           |
+| `FAIRBOORU_PRIVATE_SUBNET`                                                                      | Unique Docker `/24` selected after network inspection         | Different unique Docker `/24`                              |
+| `FAIRBOORU_WEB_IP`                                                                              | Static web IP inside development subnet                       | Static web IP inside production subnet                     |
+| `FAIRBOORU_WEB_BIND_IP`                                                                         | `172.17.0.1` (Docker bridge host gateway)                     | `172.17.0.1` (Docker bridge host gateway)                  |
+| `FAIRBOORU_WEB_PORT`                                                                            | `8091`                                                        | `8092`                                                     |
+| `FAIRBOORU_CADDY_TRUSTED_IP`                                                                    | Caddy peer IP/CIDR seen by inner web after route verification | Same confirmed source where applicable                     |
+| `FAIRBOORU_CADDY_REACHABILITY_CONFIRMED`                                                        | `true` only after a separate Caddy-to-host route test         | `true` only after a separate Caddy-to-host route test      |
+| `PGUSER`, `PGDATABASE`                                                                          | Development database name/user                                | Different production database name/user                    |
+| `S3_REGION`, `S3_SCHEME`, `S3_PORT`                                                             | `auto`, `https`, `443`                                        | `auto`, `https`, `443`                                     |
+| `S3_HOST`, `S3_BUCKET`                                                                          | Private R2 account endpoint and dedicated dev bucket          | Private R2 account endpoint and separate production bucket |
+| `MAILER_ADDRESS`, `SMTP_RELAY`, `GOOGLE_WORKSPACE_CLIENT_ID`, `GOOGLE_WORKSPACE_HOSTED_DOMAINS` | Environment's non-secret settings                             | Environment's non-secret settings                          |
+
+Use the same Google Workspace OAuth client ID and one shared Key Vault client
+secret value for both targets. Register
+both redirect URIs on the OAuth client. The host `.env` files keep distinct
+redirect URIs because the hostnames differ.
+
+`FAIRBOORU_PRIVATE_SUBNET` must not overlap any existing Crucible Docker
+network or the other Fairbooru target. `FAIRBOORU_WEB_IP` must be available in
+that subnet. The web service binds its published host port only to Docker's
+bridge host gateway `172.17.0.1`; do not change it to `0.0.0.0` or the LAN
+address. The current Caddy container is reported at `172.17.0.4`, and the
+existing Caddyfile uses the `172.17.0.1` host-gateway pattern for other
+services. Keep the explicit route-confirmation gate until the Fairbooru ports
+have been checked from Caddy.
+
+## Compose and storage isolation
+
+`docker/unraid/compose.yml` is shared by both targets, but the deployment
+script supplies fixed project names and appdata paths. PostgreSQL, OpenSearch
+and Valkey use bind mounts under each target's appdata directory:
+
+| Service    | Development path                                  | Production path                                    |
+| ---------- | ------------------------------------------------- | -------------------------------------------------- |
+| PostgreSQL | `/mnt/user/appdata/fairbooru-dev/data/postgres`   | `/mnt/user/appdata/fairbooru-prod/data/postgres`   |
+| OpenSearch | `/mnt/user/appdata/fairbooru-dev/data/opensearch` | `/mnt/user/appdata/fairbooru-prod/data/opensearch` |
+| Valkey     | `/mnt/user/appdata/fairbooru-dev/data/valkey`     | `/mnt/user/appdata/fairbooru-prod/data/valkey`     |
+
+These are real host directories, not Docker named volumes, so database/index/
+queue data stays outside Docker's vDisk. The deploy script creates the
+directories under the selected appdata root and sets the directory ownership
+required by each image without recursively changing ownership of existing
+files. No service state is stored in the repository checkout. The web service
+binds container port 80 to `172.17.0.1:8091` for development or
+`172.17.0.1:8092` for production; it does not bind to `0.0.0.0` or the LAN
+address. App, worker,
+media processing, database, search and queue remain on their target's private
+Docker network. The inner Caddy serves HTTP on port 80; the existing outer
+Caddy owns public TLS on ports 80/443.
+
+The existing Caddy container is reported on Docker's `bridge` network. Whether
+it can reach the Fairbooru listeners on the host gateway is not yet verified.
+The host-gateway route pattern exists in the current Caddyfile for other
+services, but Fairbooru must be tested separately. The deployment preflight requires
+`FAIRBOORU_CADDY_REACHABILITY_CONFIRMED=true`, which the operator may set only
+after confirming Caddy can reach `172.17.0.1:8091` and `172.17.0.1:8092`. If
+either route is unreachable, keep deployments disabled and obtain approval for
+another host-gateway-based design rather than widening the host binding.
+
+Preflight checks the free space on the target appdata filesystem: below 20 GiB
+it warns, and below 10 GiB it blocks deployment. This is a conservative floor,
+not a sizing estimate; verify actual PostgreSQL/OpenSearch needs and all other
+Unraid shares before activation. Monitor Docker vDisk separately in Unraid:
+the runner cannot reliably infer the host vDisk's overall capacity from its
+container namespace. The reported 73% usage is a point-in-time observation,
+not an automated preflight measurement. Container logs remain on Docker's
+storage and have per-container rotation limits.
+
+The prior Compose template used named volumes such as
+`fairbooru-dev-postgres`, which reside in Docker storage. Before enabling the
+new bind-mount deployment, preflight checks for those legacy volume names and
+stops if any are found. It does not copy, delete, or migrate them. The operator
+must separately plan and approve a verified data migration into the
+corresponding appdata `data/` directories, confirm database/index integrity,
+and then explicitly remove only the migrated legacy volumes before deployment.
+Never start the new stack against empty bind directories while expecting the
+old database to be present, and never let this deploy script perform the
+migration or cleanup.
+
+Create a separate private Cloudflare R2 bucket for each environment. Disable
+public bucket access. Scope app/worker write credentials and web read-only
+credentials to that target bucket. The web service receives only its read-only
+credentials and serves only the configured avatar/advert/badge/tag paths.
+Archive `/img` requests continue through Phoenix authorization; no public R2
+image URLs or Caddy direct image-tree serving are permitted.
+
+## Existing Caddy and DNS
+
+Squarespace A records for `dev.fairbooru.org` and `fairbooru.org` point to
+the public Crucible ingress. Outer Caddy listens on the LAN at
+`192.168.4.67:80/443`. Keep the LAN address out of public DNS. Preserve the
+existing `mlptg.net` and `numget.net` sites when changing the proxy.
+
+The development route proxies to `172.17.0.1:8091`. The apex returns a
+maintenance response (HTTP 503) until production is approved. The planned
+production upstream is `172.17.0.1:8092`. Check the active Caddy configuration
+and the actual HTTPS responses after any route change. A saved configuration
+alone does not prove that the server has loaded it.
+
+Before a full deployment, verify the gateway paths from outer Caddy and
+confirm its source address at the inner proxy. Leave
+`FAIRBOORU_CADDY_REACHABILITY_CONFIRMED` disabled if either route is unverified.
+The development placeholder cannot verify the production upstream. Register
+each Workspace OAuth callback only after checking its public TLS certificate.
+
+## Manual deployment and verification
+
+1. Confirm the GitHub runner is online and the production appdata path is
+   mounted into that runner at `/mnt/user/appdata/fairbooru-prod`. Confirm
+   Azure CLI 2.30+, Docker, and Compose 2.30+ are installed in the runner
+   container. Confirm the Caddy host binding, the tested Caddy-to-host route,
+   and operator-made non-secret `.env` values. Do not create/attach Docker
+   networks or print `.env` or any runtime secret file.
+2. Resolve and approve one Key Vault access decision above. Configure separate
+   Azure OIDC identities, the selected vault authorization mode and access
+   grants (including shared access to `fairbooru-google-workspace-client-secret`),
+   and GitHub Environment variables. Keep
+   `FAIRBOORU_KEY_VAULT_ACCESS_APPROVED` unset until the decision and
+   permissions are finalized.
+   Configure required reviewers and branch restrictions on `production`.
+   OIDC subject must exactly match the claim emitted for that GitHub
+   Environment.
+3. Only after the Caddy-to-host port path has been verified, the exact Caddy
+   edit is separately approved, and DNS, Key Vault, R2 and runner prerequisites
+   have been separately approved and configured, dispatch **Fairbooru Unraid
+   deployment** from `master` and choose `development` or `production`.
+   Production waits for its required reviewer approval. The build job publishes
+   image digests; the deploy uses those digests and the exact dispatched SHA.
+4. Verify the run SHA without printing secrets:
 
    ```sh
    gh run view <run-id> --json headSha,status,conclusion
    ```
 
-   `headSha` must equal the dispatched 40-character commit SHA, and the run
-   must complete successfully.
+   `headSha` must equal the full SHA selected when the workflow was dispatched.
 
-3. On Unraid, inspect service state without dumping container environments:
+5. After a successful deployment, inspect only service status and health:
 
    ```sh
    cd /mnt/user/appdata/fairbooru-dev
-   docker compose --project-name fairbooru-dev -f compose.yml config --quiet
-   docker compose --project-name fairbooru-dev -f compose.yml ps
+   revision=$(awk -F= '$1 == "FAIRBOORU_RELEASE_REVISION" { print $2 }' \
+     active-release.env)
+   docker compose --project-name fairbooru-dev \
+     --project-directory /mnt/user/appdata/fairbooru-dev \
+     --env-file .env --env-file active-release.env \
+     -f "compose-$revision.yml" ps
    ```
 
-   PostgreSQL, OpenSearch, and Valkey should be healthy; `mediaproc`, `app`,
-   `worker`, and `web` should be running, with the web health check passing.
-   The generated Compose file and release manifest live under appdata, not the
-   temporary Actions checkout. R2 is external and has no Compose container.
+   Use `fairbooru-prod` and `/mnt/user/appdata/fairbooru-prod` for production.
+   Do not run `docker compose config` without `--quiet`, `docker inspect` on
+   service environments, `env`, or commands that print secret files.
 
-4. From an authorized host outside the Unraid server, check the page, assets,
-   and read-only search API. These commands print status codes only:
+6. After separately approved DNS/TLS configuration, test each HTTPS hostname,
+   Workspace sign-in, and protected archive media with synthetic fixtures.
+   Follow the media authorization checks in
+   [`archive-media-delivery.md`](archive-media-delivery.md); do not use real
+   artwork or expose R2 object URLs.
 
-   ```sh
-   base=https://marefairdev.org
-   for path in \
-     /fairbooru/sessions/new \
-     /fairbooru/css/application.css \
-     /fairbooru/js/archive.js \
-     /fairbooru/api/v1/json/search/images
-   do
-     curl --fail --silent --show-error --output /dev/null \
-       --write-out "$path %{http_code}\n" "$base$path"
-   done
-   ```
+Never use `docker compose down -v`, remove appdata directories, or remove
+legacy volumes before a separately planned and verified migration. Reuse
+neither target's release files in the other, and do not test rollback by
+deliberately breaking a live release. SQL/search migrations are not automatically reversed when
+image digests are rolled back; schema changes must remain compatible with the
+previous release.
 
-   Each request should return `200`. In a synthetic staging fixture only,
-   follow a public image's generated `/fairbooru/img/...` URL and verify
-   GET/HEAD and a single-range GET (`206`). Verify a private asset and a
-   previously issued direct media URL cannot return bytes or range/size
-   metadata to an unauthorized actor. A direct, unauthenticated request for the
-   same synthetic object at the R2 S3 endpoint should return `403`:
+## What to verify on each rollout
 
-   ```sh
-   curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' \
-     'https://<account-id>.r2.cloudflarestorage.com/<bucket>/<synthetic-object-key>'
-   ```
-
-   Do not use real art for this check.
-
-5. To verify the OAuth path, use the rendered Workspace sign-in form and check
-   that Google's authorization request contains the exact callback URI above.
-   Do not copy OAuth codes, state, tokens, cookies, or secrets into logs or
-   tickets. This repository change does not execute a real sign-in; the OAuth
-   client settings and HTTPS callback must be configured by the operator.
-6. The deploy script runs
-   `/usr/local/bin/setup-production --preflight` before stopping app services,
-   then one serialized setup/migration while app, worker, web, and media
-   processor are stopped. For an initialized database, the preflight should
-   report `Ready to upgrade.`; a fresh database reports that there is no
-   initialized schema to preflight. The setup run loads the base structure on a
-   fresh database, applies SQL/release migrations, and migrates search indexes.
-   Afterward, inspect search status:
-
-   ```sh
-   docker compose --project-name fairbooru-dev -f compose.yml exec -T app \
-     philomena eval 'Philomena.Release.search_status()'
-   ```
-
-   It should show the desired search-index versions live with no required
-   migration action.
-
-The isolated fake-Docker test
-[`test/deployment/unraid-deploy-test.sh`](../test/deployment/unraid-deploy-test.sh)
-exercises the migration ordering and image-digest rollback branches without
-starting services or touching host volumes. A first deployment has no previous
-image digest: if setup or health verification fails, the script stops candidate
-application services and preserves the volumes, but there is no image to
-restore. On later upgrades, a failed migration or post-deploy health check
-restores the previous image digests without deleting volumes. SQL and search
-migrations are not automatically reversed; database changes must remain
-compatible with the previous application image for image rollback to be useful.
-Do not deliberately cause a live failure to test rollback.
-
-The operator must separately install the outer Caddy route and complete the
-existing media-origin/cache cutover in
-[`archive-media-delivery.md`](archive-media-delivery.md). This change has not
-modified live Caddy, deployed the workflow, created/inspected an R2 bucket or
-credentials, made an R2 request, or tested real Google sign-in. A dedicated
-private bucket and its two bucket-scoped tokens must be created and configured
-locally before the development preflight passes. Never use
-`docker compose down -v`; it deletes persistent data.
+- Check that both reported appdata mounts remain writable in `fairbooru-dev`.
+- Verify the Caddy gateway path, public DNS, router forwarding and TLS.
+- Verify Azure CLI, OIDC login, the approved role assignments, vault access and required secret values through the workflow.
+- Check each private R2 bucket, scoped credentials and OAuth callback with synthetic assets and accounts.
