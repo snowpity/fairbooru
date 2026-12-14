@@ -82,6 +82,16 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def edit_tags(conn, _), do: failure(conn, {:error, :invalid})
 
+  # The browser form nests every field under "change". Keep the flat POST
+  # contract for existing callers and pass only editable tag fields onward.
+  def transition(conn, %{"change" => %{"id" => id, "action" => action} = change}) do
+    transition(conn, %{
+      "id" => id,
+      "action" => action,
+      "image" => Map.take(change, ["old_tag_input", "tag_input"])
+    })
+  end
+
   def transition(conn, %{"id" => id, "action" => action} = params) do
     actor = conn.assigns.actor
 
