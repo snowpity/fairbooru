@@ -359,7 +359,8 @@ Only app and worker join the existing internal `fairbooru-storage_default`
 network and use S3Proxy at `http://store:8080`, bucket `fairbooru`, prefix
 `fairbooru-dev/`. Web proxies protected archive requests to Phoenix. Its direct
 object routes stay disabled. Bucket data and storage keys stay on disk 3,
-outside appdata. The helper checks the root-owned XFS directory
+outside appdata. The helper verifies the healthy store's image and writable
+disk 3 mount and rejects nested mounts under `/state`. It checks the root-owned XFS directory
 `/mnt/disk3/fairbooru/state/private` (`0700`) and its root-owned `identity` and
 `credential` files (`0600`). It creates `0400` copies for UID 1000 under
 `private/phoenix`, mounted read-only at `/run/fairbooru-storage`.

@@ -13,3 +13,7 @@ output = "/tmp/download.png"
 :ok = Objects.download_file(key, output)
 true = File.read!(input) == File.read!(output)
 :ok = Objects.delete(key)
+
+{:error, {:http_error, 404, _}} =
+  ExAws.S3.head_object("fairbooru", PhilomenaMedia.ObjectKey.resolve!(key))
+  |> ExAws.request(Application.fetch_env!(:philomena, :s3_primary_options))

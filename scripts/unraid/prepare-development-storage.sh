@@ -5,9 +5,30 @@ set -Eeuo pipefail
 # secrets into runner output, Compose environment, appdata or the checkout.
 [[ ${1:-} == development && ${GITHUB_REF:-} == refs/heads/master ]] || exit 1
 docker_bin=${DOCKER_BIN:-docker}
-image=andrewgaul/s3proxy:4.2.0@sha256:2ea6a1178aecdfdda5caa2b37e10fc73c9359f066b4a0a3f8ff1efbac9634159
+image=andrewgaul/s3proxy@sha256:2ea6a1178aecdfdda5caa2b37e10fc73c9359f066b4a0a3f8ff1efbac9634159
 [[ $("$docker_bin" network inspect --format '{{.Internal}}' fairbooru-storage_default) == true ]] ||
   { printf 'Development storage network must be internal.\n' >&2; exit 1; }
+
+# A signed write could also succeed on another disk or in a container layer.
+# Verify the running store before delivering credentials or writing any data.
+store=$("$docker_bin" ps --no-trunc --quiet --filter network=fairbooru-storage_default \
+  --filter label=com.docker.compose.project=fairbooru-storage \
+  --filter label=com.docker.compose.service=store --filter health=healthy)
+[[ $store =~ ^[a-f0-9]{64}$ ]] ||
+  { printf 'Expected one healthy development store.\n' >&2; exit 1; }
+image_id=$("$docker_bin" image inspect --format '{{.Id}}' "$image")
+mounts=$("$docker_bin" container inspect --format \
+  '{{.Image}}{{range .Mounts}}{{println}}{{.Destination}}:{{.Type}}:{{.Source}}:{{.RW}}{{end}}' "$store")
+[[ ${mounts%%$'\n'*} == "$image_id" ]] ||
+  { printf 'Unexpected development storage image.\n' >&2; exit 1; }
+if ! awk -F: '
+  $1 == "/state" && $0 == "/state:bind:/mnt/disk3/fairbooru/state:true" { valid++ }
+  $1 ~ /^\/state\// { nested++ }
+  END { exit !(valid == 1 && !nested) }
+' <<<"$mounts"; then
+  printf 'Expected the development store to use only its disk 3 state bind.\n' >&2
+  exit 1
+fi
 
 # The original keys are root-only. Only a read-only delivery directory
 # under that same private directory is mounted by Phoenix (UID 1000).

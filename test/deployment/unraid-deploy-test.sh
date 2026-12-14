@@ -87,6 +87,16 @@ case "$*" in
   "network inspect --format {{.Internal}} fairbooru-storage_default")
     printf '%s\n' "${FAIRBOORU_TEST_STORAGE_INTERNAL:-true}"
     ;;
+  "ps --no-trunc --quiet --filter network=fairbooru-storage_default "*)
+    printf '%064d\n' 1
+    ;;
+  "image inspect --format {{.Id}} andrewgaul/s3proxy@"*)
+    printf 'sha256:%064d\n' 2
+    ;;
+  "container inspect --format {{.Image}}"*)
+    printf 'sha256:%064d\n' 2
+    printf '/state:bind:%s:true\n' "${FAIRBOORU_TEST_STORE_PATH:-/mnt/disk3/fairbooru/state}"
+    ;;
   "volume ls --format {{.Name}}")
     if [ "${FAIRBOORU_TEST_LEGACY_VOLUME:-0}" = '1' ]; then
       printf '%s-postgres\n' "$FAIRBOORU_TEST_PROJECT"
@@ -950,6 +960,16 @@ test_development_storage_upgrade() {
   fi
   grep -Fq 'network inspect --format {{.Internal}} fairbooru-storage_default' "$directory/docker.log"
   assert_absent -Eq '/mnt/disk3/|verify_development_storage| stop |setup-production$' "$directory/docker.log"
+  cmp "$directory/original-release.env" "$directory/active-release.env"
+  : >"$directory/docker.log"
+
+  if FAIRBOORU_TEST_STORE_PATH=/mnt/cache/fairbooru/state \
+    run_deploy development "$directory" "$revision" >"$directory/mount-failure.log" 2>&1; then
+    printf 'Expected the running store to require its disk 3 bind.\n' >&2
+    exit 1
+  fi
+  grep -Fq 'disk 3 state bind' "$directory/mount-failure.log"
+  assert_absent -Eq 'src=/mnt/disk3/|verify_development_storage| stop |setup-production$' "$directory/docker.log"
   cmp "$directory/original-release.env" "$directory/active-release.env"
   : >"$directory/docker.log"
 

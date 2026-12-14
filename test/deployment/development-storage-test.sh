@@ -20,8 +20,10 @@ docker compose run --rm --no-deps -T -e MIX_ENV=test \
     mkdir /run/fairbooru-storage
     printf %s "$S3PROXY_IDENTITY" >/run/fairbooru-storage/identity
     printf %s "$S3PROXY_CREDENTIAL" >/run/fairbooru-storage/credential
-    curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://store:8080/healthz
+    curl --retry 20 --retry-connrefused --retry-delay 1 -fs -o /dev/null http://store:8080/healthz
     curl --aws-sigv4 aws:amz:us-east-1:s3 -u "$S3PROXY_IDENTITY:$S3PROXY_CREDENTIAL" \
       -fsS -X PUT http://store:8080/fairbooru
-    mix run --no-start test/deployment/development_storage.exs
+    # Compose discards the previous test container and its local Hex archive.
+    mix local.hex --force
+    mix run --no-start --no-compile test/deployment/development_storage.exs
   '
