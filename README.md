@@ -5,8 +5,7 @@
 **Developing Fairbooru for Mare Fair?** Start with the [architecture and asset lifecycle](docs/architecture.md)
 to see where data lives and which access checks apply. Use the [team's Spec Kit guide](docs/spec-kit.md)
 to take a proposed change from requirements to implementation. The instructions below describe the inherited Philomena stack.
-For the manual Crucible Unraid deployment, see the
-[deployment runbook](docs/unraid-deployment.md).
+See the [Crucible deployment runbook](docs/unraid-deployment.md) for host setup and release steps.
 
 ## Getting Started
 
@@ -70,16 +69,13 @@ If you are using a platform which uses cgroups v2 by default (Fedora 31+), use `
 
 ## Deployment
 
-The `git push production master` instructions inherited from upstream Philomena
-are not the Fairbooru release path. Fairbooru uses a trusted manual GitHub
-Actions workflow to deploy separate development and production Compose
-projects to Crucible Unraid. Builds run on GitHub-hosted runners; `master`
-pushes deploy development through the existing `fairbooru-dev` self-hosted
-runner, while production remains manual and requires Environment approval.
-Runtime secrets come from prefix-scoped entries in the existing `janny-keys`
-Azure Key Vault through separate environment OIDC identities. The live Unraid
-server, Caddy configuration, DNS and Key Vault are not configured by this
-repository change; the workflow fails closed until its host and cloud
-prerequisites are supplied. See the
-[Unraid deployment runbook](docs/unraid-deployment.md) for prerequisites and
-approval gates.
+[Fairbooru Unraid deployment](.github/workflows/deploy.yml) runs on pushes to
+`master`. GitHub-hosted runners build the release images. The `fairbooru-dev`
+runner on Crucible serves a static development page until vault access is
+approved. It leaves an existing archive release in place. Production requires
+a manual dispatch from `master` and independent approval.
+
+Each environment uses its own OIDC identity and secret prefix in `janny-keys`.
+Both read the same Google Workspace client secret. The
+[Unraid deployment runbook](docs/unraid-deployment.md) lists the required
+names, host settings and checks before switching to the full archive.

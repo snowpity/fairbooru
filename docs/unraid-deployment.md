@@ -43,13 +43,11 @@ A read-only dashboard observation reported 32 GiB RAM,
 21.5 GiB free memory, and the Docker vDisk at 73% used at that time; these
 values can change and are not deployment guarantees.
 
-This repository change does **not** create appdata directories or edit their
-contents, change runner mounts, join the Caddy container to a network, edit or
-reload its live Caddyfile, add DNS records, inspect secret values, provision
-Azure, or deploy. Those are separate operator actions requiring explicit
-approval. The workflow fails before changing services unless its target
-configuration, runner access, OIDC identity, Key Vault secrets, host-gateway
-binding and the operator's Caddy-reachability confirmation pass preflight.
+The workflow uses existing runner mounts, appdata roots, outer Caddy routes,
+DNS and Azure resources. The static page can run before the application
+credentials are ready. A full deployment checks the target configuration,
+runner access and gateway settings before Azure login. It retrieves required
+secrets before starting the application services.
 
 ## Deployment and trust model
 
@@ -59,11 +57,11 @@ development; manual dispatch can select either target. The build job runs on
 GitHub-hosted runners and publishes immutable app, inner Caddy/web, and
 media-processor image digests from the exact triggering commit. Its short-lived
 artifact contains image digests and the full commit SHA only.
-Pull-request validation and image builds run on GitHub-hosted runners and do
-not receive Key Vault access. Only the dedicated deployment job in this
-workflow runs on the Crucible runner.
+Pull-request validation and image builds run on GitHub-hosted runners without
+Key Vault access. The development setup and application deployment jobs use
+the existing `[self-hosted, fairbooru-dev]` runner on Crucible. Only the
+application deployment job requests an OIDC token.
 
-The deploy job runs on the existing `[self-hosted, fairbooru-dev]` runner.
 Development uses the `development` GitHub Environment and is deployed
 automatically on `master` pushes. Production uses the
 `production` Environment, which must be configured with required reviewers,
@@ -71,9 +69,8 @@ prevent-self-review, and a `master` deployment branch rule before use. The
 development and production jobs share the same Unraid host and Docker socket;
 Compose projects and data are isolated, but this host is a shared trust
 boundary. Only trusted deployment workflows may execute on the runner.
-Verify that the repository's GitHub plan supports required reviewers for this
-private repository. If it does not, keep production disabled until an approved
-review gate is available; the environment flag alone is not reviewer approval.
+Keep production disabled until an independent review gate is configured and
+tested. Setting the environment flag alone does not enforce reviewer approval.
 
 Both appdata paths must be mounted into the existing runner container at the
 same absolute paths. Read-only evidence reports these mounts are present; this
@@ -319,29 +316,22 @@ image URLs or Caddy direct image-tree serving are permitted.
 
 ## Existing Caddy and DNS
 
-The current Caddy container binds `192.168.4.67:80/443`; that is a LAN address,
-not a confirmed public DNS target. Read-only evidence reports existing
-`mlptg.net` and `numget.net` site blocks. Preserve them.
+Squarespace A records for `dev.fairbooru.org` and `fairbooru.org` point to
+the public Crucible ingress. Outer Caddy listens on the LAN at
+`192.168.4.67:80/443`. Keep the LAN address out of public DNS. Preserve the
+existing `mlptg.net` and `numget.net` sites when changing the proxy.
 
-Review the active Caddyfile and its includes before changing its routes.
-The host-gateway candidates
-are `172.17.0.1:8091` (development) and `172.17.0.1:8092` (production), matching
-the gateway pattern already used in the existing Caddyfile. Verify both routes
-from Caddy first. Then inspect the complete live Caddyfile, preserve its
-existing vhosts, and obtain separate user approval for the exact append-only
-route and any required server action. Do not edit, reload, restart, or recreate
-Caddy here.
+The development route proxies to `172.17.0.1:8091`. The apex returns a
+maintenance response (HTTP 503) until production is approved. The planned
+production upstream is `172.17.0.1:8092`. Check the active Caddy configuration
+and the actual HTTPS responses after any route change. A saved configuration
+alone does not prove that the server has loaded it.
 
-If either route cannot be verified, do not set
-`FAIRBOORU_CADDY_REACHABILITY_CONFIRMED=true` or dispatch deployment. Agree on
-a separately approved connectivity probe or alternative binding design first.
-
-The domain's DNS provider and public ingress are not verified. The operator
-must separately arrange the correct public A/AAAA records and router
-forwarding to the existing Caddy ingress, then verify both domains resolve and
-Caddy issues valid HTTPS certificates. Do not use the LAN IP as a public DNS
-address. Only after HTTPS is verified should the corresponding Workspace OAuth
-callback be registered. No DNS record or route was changed by this scaffold.
+Before a full deployment, verify the gateway paths from outer Caddy and
+confirm its source address at the inner proxy. Leave
+`FAIRBOORU_CADDY_REACHABILITY_CONFIRMED` disabled if either route is unverified.
+The development placeholder cannot verify the production upstream. Register
+each Workspace OAuth callback only after checking its public TLS certificate.
 
 ## Manual deployment and verification
 
