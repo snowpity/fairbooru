@@ -30,9 +30,9 @@ The runner uses OIDC to read the five application and database settings
 (`secret-key-base`, `database-url`, `anonymous-name-salt`, `password-pepper`,
 `otp-secret-key`), `postgres-password` and the shared Google secret. Mail and
 storage use disabled credentials. No staff grants are provided. Only test
-sign-in and browsing. Before enabling uploads, complete the
-[shared R2 setup](#shared-private-r2-bucket), configure mail and verify the
-full secret set. Remove the flag and replace the disabled settings together.
+sign-in and browsing. For development media, switch to
+[disk 3](#development-storage-on-disk-3) or complete the
+[shared R2 setup](#shared-private-r2-bucket) with mail and the full secret set.
 
 On the first approved deployment, a pending proxy address
 (`FAIRBOORU_CADDY_TRUSTED_IP=REPLACE_WITH_CONFIRMED_CADDY_PEER_IP`) triggers
@@ -51,7 +51,9 @@ Unraid server:
 | Development | `dev.fairbooru.org` | `/mnt/user/appdata/fairbooru-dev`  | `fairbooru-dev`  | `fairbooru-dev/`        |
 | Production  | `fairbooru.org`     | `/mnt/user/appdata/fairbooru-prod` | `fairbooru-prod` | `fairbooru-prod/`       |
 
-Both use the public root path and one private Fairbooru R2 bucket. Runtime secrets use the
+Both use the public root path. The standard storage configuration shares one
+private R2 bucket. Development can use an isolated S3Proxy on disk 3 instead.
+Application secrets use the
 existing `janny-keys` Azure Key Vault with environment-prefixed secret names,
 retrieved through separate GitHub OIDC identities. There is no fallback to a
 host `.env` containing secrets.
@@ -190,7 +192,7 @@ atomically replaces each service-scoped file:
 - `.secrets.env` for app/worker only;
 - `.google-workspace.secrets.env` for the one shared Google client secret, app/worker only;
 - `.postgres.secrets.env` for PostgreSQL only; and
-- `.web.secrets.env` for the web proxy's R2 read-only credential only.
+- `.web.secrets.env` for the web proxy's read-only R2 credential or disabled values in sign-in-only and disk 3 modes.
 
 The files live inside the corresponding target appdata directory with mode
 `0600`. The workflow never prints their values or uploads them. They remain on
@@ -251,7 +253,8 @@ paste secret values into it. If the existing development `.env` has secrets,
 do not print, copy, or commit it; migrate values to its Key Vault out of band.
 The deployment preflight rejects known secret-key names in `.env`.
 
-Required values are target-specific:
+The table shows standard R2 settings. For development with disabled cloud
+endpoints, use the overrides in the [disk 3 instructions](#development-storage-on-disk-3).
 
 | Key                                                                                             | Development                                                   | Production                                            |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------- |
@@ -339,6 +342,33 @@ Never start the new stack against empty bind directories while expecting the
 old database to be present, and never let this deploy script perform the
 migration or cleanup.
 
+## Development storage on disk 3
+
+Use only on `dev.fairbooru.org` after a prefix-aware release is active. In
+the development host `.env` set `FAIRBOORU_LOCAL_STORAGE=true` and remove
+`FAIRBOORU_SIGN_IN_ONLY` or set it to `false`. Keep `S3_HOST=storage.invalid`,
+`S3_BUCKET=disabled` and `SMTP_RELAY=mail.invalid`. Omit `ALT_S3_BUCKET`.
+Leave the other host settings intact. This mode uses the same seven Key Vault
+values as sign-in-only mode. For staff uploads, set `FAIRBOORU_JANNY_ORIGIN`
+to the HTTPS origin in the host `.env` and set
+`FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token` in the development
+GitHub Environment. The uploader also needs the
+[`create_asset` grant](archive-access.md). Otherwise omit both settings.
+
+Only app and worker join the existing internal `fairbooru-storage_default`
+network and use S3Proxy at `http://store:8080`, bucket `fairbooru`, prefix
+`fairbooru-dev/`. Web proxies protected archive requests to Phoenix. Its direct
+object routes stay disabled. Bucket data and storage keys stay on disk 3,
+outside appdata. The helper checks the root-owned XFS directory
+`/mnt/disk3/fairbooru/state/private` (`0700`) and its root-owned `identity` and
+`credential` files (`0600`). It creates `0400` copies for UID 1000 under
+`private/phoenix`, mounted read-only at `/run/fairbooru-storage`.
+
+Before stopping the previous app or migrating, the deployment verifies a
+signed synthetic PNG upload, archive HEAD, range reads and deletion. Failure
+leaves the previous release running. This check grants no user permissions.
+There is no automatic copy or fallback between disk 3 and R2.
+
 ## Shared private R2 bucket
 
 Configure the same private R2 endpoint and bare bucket name on both managed
@@ -425,7 +455,7 @@ each Workspace OAuth callback only after checking its public TLS certificate.
    OIDC subject must exactly match the claim emitted for that GitHub
    Environment.
 3. Only after the Caddy-to-host port path has been verified, the exact Caddy
-   edit is separately approved, and DNS, Key Vault, R2 and runner prerequisites
+   edit is separately approved, and DNS, Key Vault, storage and runner prerequisites
    have been separately approved and configured, dispatch **Fairbooru Unraid
    deployment** from `master` and choose `development` or `production`.
    Production waits for its required reviewer approval. The build job publishes
@@ -440,14 +470,18 @@ each Workspace OAuth callback only after checking its public TLS certificate.
 
 5. After a successful deployment, inspect only service status and health:
 
-   ```sh
-   cd /mnt/user/appdata/fairbooru-dev
+   ```bash
+   cd /mnt/user/appdata/fairbooru-dev || exit 1
    revision=$(awk -F= '$1 == "FAIRBOORU_RELEASE_REVISION" { print $2 }' \
      active-release.env)
+   files=(-f "compose-$revision.yml")
+   if grep -Fxq 'FAIRBOORU_DISK3_RELEASE=true' active-release.env; then
+     files+=(-f "compose-$revision.yml.storage.yml")
+   fi
    docker compose --project-name fairbooru-dev \
      --project-directory /mnt/user/appdata/fairbooru-dev \
      --env-file .env --env-file active-release.env \
-     -f "compose-$revision.yml" ps
+     "${files[@]}" ps
    ```
 
    Use `fairbooru-prod` and `/mnt/user/appdata/fairbooru-prod` for production.
@@ -459,6 +493,14 @@ each Workspace OAuth callback only after checking its public TLS certificate.
    Follow the media authorization checks in
    [`archive-media-delivery.md`](archive-media-delivery.md); do not use real
    artwork or expose R2 object URLs.
+
+**Rollback.** On a failed upgrade the controller restores the previous images
+using `.previous-release.env` and that revision's saved Compose files.
+For manual recovery after a failed upgrade, first verify `active-release.env`
+still names the previous healthy revision. Use the status command above with
+its exact files, replacing `ps` with
+`up -d --no-deps --force-recreate --wait --wait-timeout 240 app worker mediaproc web`.
+Stop if a required overlay is missing. Recheck health and storage afterward.
 
 Never use `docker compose down -v`, remove appdata directories, or remove
 legacy volumes before a separately planned and verified migration. Reuse
@@ -472,4 +514,4 @@ previous release.
 - Check that both reported appdata mounts remain writable in `fairbooru-dev`.
 - Verify the Caddy gateway path, public DNS, router forwarding and TLS.
 - Verify Azure CLI, OIDC login, the approved role assignments, vault access and required secret values through the workflow.
-- Check the shared private bucket, both prefixes, credential restrictions and each OAuth callback with synthetic assets and accounts.
+- Check the selected store, prefix, credential restrictions and OAuth callback with synthetic assets and accounts.

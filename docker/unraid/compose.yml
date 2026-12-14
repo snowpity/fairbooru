@@ -31,6 +31,7 @@ x-app-environment: &app-environment
   S3_PORT: ${S3_PORT:?Set S3_PORT in .env}
   S3_BUCKET: ${S3_BUCKET:?Set S3_BUCKET in .env}
   FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing target prefix in release manifest}
+  FAIRBOORU_LOCAL_STORAGE: 'false'
   OPENSEARCH_URL: http://opensearch:9200
   REDIS_HOST: valkey
   MEDIAPROC_ADDR: mediaproc:1500

@@ -44,6 +44,13 @@ defmodule Philomena.Release do
     PhilomenaMedia.Objects.create_buckets()
   end
 
+  @doc "Check the private development store without starting the database or workers."
+  @spec verify_development_storage() :: :ok
+  def verify_development_storage do
+    load_app()
+    Philomena.Release.DevelopmentStorage.verify!()
+  end
+
   def update_channels do
     start_app()
     Philomena.Channels.update_tracked_channels!()

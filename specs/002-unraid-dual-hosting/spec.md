@@ -8,7 +8,7 @@
 
 - **Baseline:** The merged deployment workflow supports manual Unraid deployment at the legacy development path. Read-only host evidence reports an existing Unraid Caddy container on Docker's `bridge` network at `172.17.0.4`, bound to host LAN address `192.168.4.67` on ports 80/443, with host gateway `172.17.0.1` and existing `mlptg.net` and `numget.net` vhosts. The Caddyfile uses the host-gateway pattern for other services. A running `fairbooru-dev` runner with Docker socket and both Fairbooru appdata mounts is present and labeled `self-hosted`, `Linux`, and `X64`. Fairbooru's gateway ports and the complete active Caddyfile have not been verified.
 - **Change:** Provide a reviewed, repeatable way for the operator to host distinct development and production environments on Crucible, reachable at `dev.fairbooru.org` and `fairbooru.org`. Deployments use the exact requested source revision; production requires an explicit approval.
-- **Unchanged:** Cloudflare R2 remains the private image origin and Azure Key Vault remains the intended application-secret store. No Janny bucket is reused. No live Unraid container, host configuration, Caddy route, DNS record, credential, secret value, or Azure resource is changed by repository preparation.
+- **Unchanged:** Cloudflare R2 remains the standard private image origin and Azure Key Vault the application-secret store. No Janny bucket is reused. No live Unraid container, host configuration, Caddy route, DNS record, credential, secret value, or Azure resource is changed by repository preparation.
 
 ## User Scenarios & Testing (mandatory)
 
@@ -22,6 +22,7 @@ As the Fairbooru operator, I can maintain and deploy a development environment s
 2. **Given** both environments are configured, **when** either environment is stopped or updated, **then** the other environment's containers, volumes, and stored state are not removed or modified.
 3. **Given** host routing or environment configuration is missing or ambiguous, **when** deployment preflight runs, **then** it fails before changing either environment.
 4. **Given** the same relative media key on both targets, **when** either target reads, writes or deletes that key, **then** it uses only its own prefix. A missing object stays missing even if the same key exists at the bucket root or under the other prefix.
+5. **Given** development selects disk 3, **when** network isolation or the storage probe fails, **then** the previous release stays running and no migration begins.
 
 ### User Story 2 - Protect production releases and credentials (Priority: P1)
 
@@ -58,7 +59,7 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - **FR-003:** Each environment has its own persistent application, database, search, and queue state under its matching `/mnt/user/appdata/fairbooru-{dev,prod}` directory. Database, search, and queue data use host bind mounts rather than Docker named volumes, so persistent state is not stored in the Docker vDisk. Deployment or teardown of one environment cannot delete or replace the other's state.
 - **FR-004:** Use one private Fairbooru R2 bucket, separate from Janny. Deployment automatically prefixes every managed media key with `fairbooru-dev/` or `fairbooru-prod/` according to the target's Compose project. This includes archive originals, derivatives and public assets served by web. Keep credentials separate by environment and role, public URLs unchanged and local Compose keys unprefixed.
 - **FR-005:** Application secrets are retrieved from Azure Key Vault through environment-specific GitHub OIDC trust. If identity, authorization, or retrieval is unavailable, the deployment fails closed without a secret-bearing `.env` fallback.
-- **FR-006:** Secret values are not written to workflow logs, repository files, image build context, or release artifacts. Any runtime secret files on Crucible are restricted to the deployment service account and are not exposed to the web service beyond its distinct read-only R2 credentials.
+- **FR-006:** Keep secret values out of workflow logs, repository files, image build context and release artifacts. Restrict runtime credentials to the services that need them. Web receives only its read-only R2 credentials or disabled values.
 - **FR-007:** Build and pull-request validation work runs on GitHub-hosted runners. Development may deploy automatically on pushes to `master`; production deploys only from trusted manual dispatch through its protected GitHub Environment.
 - **FR-008:** A deployment is pinned to the exact source revision dispatched by the operator. Production requires approval through its protected deployment environment.
 - **FR-009:** Deployment preflight verifies the selected target, host-side non-secret configuration, Key Vault access, required secrets, runner identity, Compose configuration, and host proxy prerequisites before changing services.
@@ -66,6 +67,7 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 - **FR-011:** Before pulling images or starting services, deployment checks free space on the selected appdata filesystem, warns below 20 GiB, and fails below 10 GiB; it also refuses deployment if legacy named volumes for the target are detected until an operator migrates them.
 - **FR-012:** Before Azure login or secret retrieval, deployment requires an explicit Key Vault access-mode approval marker. After login and before reading any secret value, it verifies the selected access mode matches the vault's authorization model.
 - **FR-013:** Both environments retrieve the Google Workspace OAuth client secret from exactly one shared `janny-keys` secret named `fairbooru-google-workspace-client-secret`; other secrets remain environment-prefixed. The Google client ID may be shared, but callbacks remain specific to each hostname.
+- **FR-014:** Development may use the isolated disk 3 S3Proxy bucket with the `fairbooru-dev/` prefix. Only app and worker receive storage access. Keep objects and S3Proxy credentials off appdata, disable R2 and mail, and preserve Workspace and Janny authorization. Reject this mode in production.
 
 ### Key entities (if applicable)
 
@@ -85,11 +87,11 @@ As an authorized Fairbooru user, I can reach development at `dev.fairbooru.org` 
 ## Assumptions and open decisions
 
 - **Confirmed:** The intended host is the Crucible Unraid server; the requested public names are `dev.fairbooru.org` and `fairbooru.org`; the existing `fairbooru-dev` runner and Caddy container must not be modified during this repository task. Preserve the existing Caddy vhosts.
-- **Confirmed:** Cloudflare R2 remains in use, Azure Key Vault remains the intended secret system, and secret access must fail closed if OIDC/Key Vault configuration cannot be established.
+- **Confirmed:** Cloudflare R2 remains the cloud storage option. Application secret access must fail closed if OIDC or Azure Key Vault configuration cannot be established.
 - **Confirmed:** Both targets use `janny-keys`, separate OIDC identities and the prefixes `fairbooru-development-` and `fairbooru-production-`. Google Workspace uses one shared OAuth client secret with distinct redirect URIs.
 - **Development decision:** Use `shared-rbac-vault-wide` on the RBAC-enabled vault. The development identity can read every value in the vault once granted, including production and Janny secrets. Keep the fetcher limited to the selected prefix and shared Google secret. Confirm the actual role assignments and record approval separately.
 - **Production decision:** Keep production disabled pending its own role scope, permissions and protected environment.
-- **Storage decision:** The operator selects a single private bucket. Inventory existing keys and verify effective access restrictions for both roles before enabling media. Live R2 access remains unverified.
+- **Storage decision:** The operator selects one private R2 bucket for cloud storage or [disk 3 for development](../../docs/unraid-deployment.md#development-storage-on-disk-3). Inventory existing keys before switching stores. Live R2 access remains unverified.
 - **Open decision:** The complete active Caddyfile, bridge-container reachability to `172.17.0.1:8091/8092`, and TLS/DNS state are not verified. The operator must confirm the host-gateway route and separately approve exact live Caddy and DNS changes before activation.
 - **Open decision:** The existing runner's exact GitHub runner labels, installed Azure CLI version, Docker Compose version, OIDC reachability, and writable appdata mounts must be verified before deployment is enabled.
 - **Out of scope:** Provisioning Azure resources, reading or writing secrets, changing Unraid containers or Caddy, changing DNS, or deploying either environment.

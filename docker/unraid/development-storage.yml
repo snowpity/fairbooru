@@ -1,0 +1,30 @@
+# Only the two Phoenix processes can see the private development object store.
+# Credential files are provisioned by prepare-development-storage.sh on disk 3.
+networks:
+  storage:
+    name: fairbooru-storage_default
+    external: true
+
+x-local-storage: &local-storage
+  networks:
+    - storage
+  environment:
+    FAIRBOORU_LOCAL_STORAGE: 'true'
+    S3_HOST: store
+    S3_PORT: '8080'
+    S3_SCHEME: http
+    S3_REGION: us-east-1
+    S3_BUCKET: fairbooru
+    AWS_ACCESS_KEY_ID: disabled
+    AWS_SECRET_ACCESS_KEY: disabled
+  volumes:
+    - type: bind
+      source: /mnt/disk3/fairbooru/state/private/phoenix
+      target: /run/fairbooru-storage
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  app: *local-storage
+  worker: *local-storage

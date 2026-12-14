@@ -122,13 +122,39 @@ if is_nil(System.get_env("START_WORKER")) do
 end
 
 # S3/Object store config
+{storage_id, storage_secret} =
+  if System.get_env("FAIRBOORU_LOCAL_STORAGE") == "true" do
+    unless System.fetch_env!("APP_ORIGIN") == "https://dev.fairbooru.org" and
+             System.fetch_env!("FAIRBOORU_OBJECT_PREFIX") == "fairbooru-dev" and
+             System.fetch_env!("S3_HOST") == "store" and
+             System.fetch_env!("S3_PORT") == "8080" and
+             System.fetch_env!("S3_SCHEME") == "http" and
+             System.fetch_env!("S3_BUCKET") == "fairbooru" and
+             System.fetch_env!("S3_REGION") == "us-east-1" and
+             is_nil(System.get_env("ALT_S3_BUCKET")) do
+      raise "Local storage requires the isolated Crucible development deployment."
+    end
+
+    identity = File.read!("/run/fairbooru-storage/identity")
+    credential = File.read!("/run/fairbooru-storage/credential")
+
+    unless Regex.match?(~r/\A[0-9a-f]{20}\z/, identity) and
+             Regex.match?(~r/\A[0-9a-f]{64}\z/, credential) do
+      raise "Invalid local storage credential files."
+    end
+
+    {identity, credential}
+  else
+    {System.fetch_env!("AWS_ACCESS_KEY_ID"), System.fetch_env!("AWS_SECRET_ACCESS_KEY")}
+  end
+
 config :philomena, :s3_primary_options,
   region: System.get_env("S3_REGION", "us-east-1"),
   scheme: System.fetch_env!("S3_SCHEME"),
   host: System.fetch_env!("S3_HOST"),
   port: System.fetch_env!("S3_PORT"),
-  access_key_id: System.fetch_env!("AWS_ACCESS_KEY_ID"),
-  secret_access_key: System.fetch_env!("AWS_SECRET_ACCESS_KEY")
+  access_key_id: storage_id,
+  secret_access_key: storage_secret
 
 config :philomena, :s3_primary_bucket, System.fetch_env!("S3_BUCKET")
 

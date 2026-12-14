@@ -42,6 +42,11 @@ a manual host override and a storage-enabled rollback to an older release
 without a prefix. Test the same relative key in each target and verify that
 local Compose still uses the unprefixed key.
 
+For disk 3, the synthetic deployment test checks seven required secret reads,
+disabled web credentials, the optional paired Janny configuration, internal
+network enforcement and rollback with the saved overlay. It simulates a failed
+probe before app shutdown. A live deployment must verify the actual store.
+
 Preflight also warns below 20 GiB free on the appdata filesystem, stops below
 10 GiB, and refuses to deploy if legacy named volumes for the target are still
 present. It never copies or deletes old volumes. A one-time root helper in the
@@ -76,9 +81,9 @@ asset delivery require separate verification.
 
 The operator subsequently confirmed Workspace sign-in on development. Live
 R2 storage remains unverified. Keep sign-in-only mode through the first
-prefix-aware development upgrade. Before enabling storage on a later release,
-follow the [shared R2 checklist](../../docs/unraid-deployment.md#shared-private-r2-bucket)
-for object inventory and effective permissions.
+prefix-aware development upgrade. On a later release follow the
+[disk 3 instructions](../../docs/unraid-deployment.md#development-storage-on-disk-3)
+for development or the [shared R2 checklist](../../docs/unraid-deployment.md#shared-private-r2-bucket).
 
 For each target confirm the GitHub Environment identities, variables and
 protections, Azure CLI/OIDC/Key Vault permissions, host `.env` files, a unique

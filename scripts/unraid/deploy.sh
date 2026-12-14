@@ -53,7 +53,14 @@ validate_image() {
 compose_with() {
   local compose_file=$1
   local release_file=$2
+  local -a storage_files=()
   shift 2
+  if key_exists FAIRBOORU_DISK3_RELEASE "$release_file"; then
+    [[ $TARGET == development &&
+       $(read_value FAIRBOORU_DISK3_RELEASE "$release_file") == true &&
+       -f "$compose_file.storage.yml" ]] || return 1
+    storage_files=(--file "$compose_file.storage.yml")
+  fi
   # Runner environment variables otherwise override both Compose env files.
   FAIRBOORU_PROJECT_NAME="$PROJECT" FAIRBOORU_OBJECT_PREFIX="$PROJECT" \
     APP_ORIGIN="https://$DOMAIN" S3_BUCKET="$s3_bucket" S3_HOST="$s3_host" \
@@ -62,7 +69,7 @@ compose_with() {
     --project-directory "$DEPLOY_DIR" \
     --env-file "$ENV_FILE" \
     --env-file "$release_file" \
-    --file "$compose_file" \
+    --file "$compose_file" "${storage_files[@]}" \
     "$@"
 }
 
@@ -266,6 +273,11 @@ esac
 [ "$(read_value S3_PORT "$ENV_FILE")" = '443' ] ||
   fail 'S3_PORT must be 443 for the private Cloudflare R2 endpoint.'
 sign_in_only=false
+local_storage=false
+if key_exists FAIRBOORU_LOCAL_STORAGE "$ENV_FILE"; then
+  local_storage=$(read_value FAIRBOORU_LOCAL_STORAGE "$ENV_FILE") ||
+    fail 'Duplicate FAIRBOORU_LOCAL_STORAGE option.'
+fi
 if key_exists FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE"; then
   sign_in_only=$(read_value FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE") ||
     fail 'Duplicate FAIRBOORU_SIGN_IN_ONLY option.'
@@ -288,6 +300,28 @@ case "$sign_in_only" in
   *) fail 'Invalid FAIRBOORU_SIGN_IN_ONLY option.' ;;
 esac
 
+case "$local_storage" in
+  true)
+    [[ $TARGET == development && $sign_in_only == false &&
+       $s3_host == storage.invalid && $s3_bucket == disabled &&
+       $(read_value SMTP_RELAY "$ENV_FILE") == mail.invalid ]] ||
+      fail 'Local storage requires development with sign-in-only off, R2 disabled and mail disabled.'
+    if key_exists ALT_S3_BUCKET "$ENV_FILE"; then
+      fail 'Local storage cannot use a replica.'
+    fi
+    if [[ -n $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS ]] || key_exists FAIRBOORU_JANNY_ORIGIN "$ENV_FILE"; then
+      [[ $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS == janny-token &&
+         $(read_value FAIRBOORU_JANNY_ORIGIN "$ENV_FILE") =~ ^https://[a-zA-Z0-9.-]+$ ]] ||
+        fail 'Local storage accepts only a paired Janny HTTPS origin and janny-token.'
+    fi
+    ;;
+  false) ;;
+  *) fail 'Invalid FAIRBOORU_LOCAL_STORAGE option.' ;;
+esac
+if key_exists FAIRBOORU_DISK3_RELEASE "$RELEASE_SOURCE" || key_exists FAIRBOORU_DISK3_RELEASE "$ENV_FILE"; then
+  fail 'FAIRBOORU_DISK3_RELEASE is reserved for the installed release.'
+fi
+
 # Rollback recreates the previous containers with today's host settings and
 # secrets. Never give real storage to a release that used bare object keys.
 ACTIVE_RELEASE=$DEPLOY_DIR/active-release.env
@@ -307,7 +341,7 @@ case "$s3_host" in
   *[!A-Za-z0-9.-]* | *..* | *. | .*)
     fail 'S3_HOST must be a hostname without a scheme, path, or malformed labels.'
     ;;
-  storage.invalid) [[ $sign_in_only == true ]] || fail 'Disabling storage requires the development sign-in setting.' ;;
+  storage.invalid) [[ $sign_in_only == true || $local_storage == true ]] || fail 'Disabling R2 requires a development mode.' ;;
   *.r2.cloudflarestorage.com) ;;
   *) fail 'S3_HOST must use the private Cloudflare R2 account endpoint.' ;;
 esac
@@ -411,7 +445,8 @@ trap 'exit 1' HUP INT TERM
 export AZURE_CLI FAIRBOORU_KEY_VAULT_NAME AZURE_SUBSCRIPTION_ID
 export FAIRBOORU_KEY_VAULT_SECRET_PREFIX FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS
 export FAIRBOORU_KEY_VAULT_ACCESS_MODE FAIRBOORU_KEY_VAULT_ACCESS_APPROVED
-FAIRBOORU_SIGN_IN_ONLY="$sign_in_only" bash "$SCRIPT_DIR/fetch-key-vault-secrets.sh" "$TARGET"
+FAIRBOORU_SIGN_IN_ONLY="$sign_in_only" FAIRBOORU_LOCAL_STORAGE="$local_storage" \
+  bash "$SCRIPT_DIR/fetch-key-vault-secrets.sh" "$TARGET"
 
 for file in .secrets.env .postgres.secrets.env .web.secrets.env .google-workspace.secrets.env; do
   [ -f "$DEPLOY_DIR/$file" ] && [ -r "$DEPLOY_DIR/$file" ] ||
@@ -433,6 +468,10 @@ cp "$RELEASE_SOURCE" "$CANDIDATE_RELEASE"
 chmod 600 "$CANDIDATE_RELEASE"
 cp "$REPO_ROOT/docker/unraid/compose.yml" "$CANDIDATE_COMPOSE"
 chmod 644 "$CANDIDATE_COMPOSE"
+if [[ $local_storage == true ]]; then
+  printf '\nFAIRBOORU_DISK3_RELEASE=true\n' >>"$CANDIDATE_RELEASE"
+  cp "$REPO_ROOT/docker/unraid/development-storage.yml" "$CANDIDATE_COMPOSE.storage.yml"
+fi
 
 compose_candidate() {
   compose_with "$CANDIDATE_COMPOSE" "$CANDIDATE_RELEASE" "$@"
@@ -456,6 +495,11 @@ if [ -f "$ACTIVE_RELEASE" ]; then
   PREVIOUS_COMPOSE=$DEPLOY_DIR/compose-$previous_revision.yml
   [ -f "$PREVIOUS_COMPOSE" ] ||
     fail 'the active release Compose file is missing; refusing to guess the running configuration.'
+  if key_exists FAIRBOORU_DISK3_RELEASE "$ACTIVE_RELEASE"; then
+    [[ $TARGET == development && -f "$PREVIOUS_COMPOSE.storage.yml" &&
+       $(read_value FAIRBOORU_DISK3_RELEASE "$ACTIVE_RELEASE") == true ]] ||
+      fail 'The previous disk 3 release has no valid development storage configuration.'
+  fi
   PREVIOUS_RELEASE=$DEPLOY_DIR/.previous-release.env
   cp "$ACTIVE_RELEASE" "$PREVIOUS_RELEASE"
   chmod 600 "$PREVIOUS_RELEASE"
@@ -472,6 +516,19 @@ else
 fi
 
 compose_candidate pull postgres opensearch valkey app worker mediaproc web
+if [[ $local_storage == true ]]; then
+  DOCKER_BIN="$DOCKER_BIN" bash "$SCRIPT_DIR/prepare-development-storage.sh" "$TARGET" ||
+    fail 'Private disk 3 storage is unavailable. Existing application services were not stopped.'
+  # A write alone does not prove the archive can serve a byte range. Keep
+  # raw request details and private object names out of the Actions log.
+  compose_candidate run --rm --no-deps -T app philomena eval \
+    'Philomena.Release.verify_development_storage()' 2>&1 |
+    awk 'match($0, /Development storage check failed during (target validation|startup|key validation|initial absence|upload|archive read|cleanup)\./) {
+      print substr($0, RSTART, RLENGTH)
+    }' >&2 ||
+    fail 'Development storage probe failed. Existing application services were not stopped.'
+  printf 'Development storage verified: signed image upload, archive HEAD and range, cleanup.\n'
+fi
 # Resolve the account inside the service image.
 # shellcheck disable=SC2016
 prepare_bind_directory postgres \
@@ -554,5 +611,8 @@ fi
 cp "$CANDIDATE_RELEASE" "$DEPLOY_DIR/.active-release.env.new"
 chmod 600 "$DEPLOY_DIR/.active-release.env.new"
 mv "$CANDIDATE_COMPOSE" "$DEPLOY_DIR/compose-$revision.yml"
+if [[ $local_storage == true ]]; then
+  mv "$CANDIDATE_COMPOSE.storage.yml" "$DEPLOY_DIR/compose-$revision.yml.storage.yml"
+fi
 mv "$DEPLOY_DIR/.active-release.env.new" "$ACTIVE_RELEASE"
 printf 'Fairbooru %s deployment %s is healthy.\n' "$TARGET" "$revision"

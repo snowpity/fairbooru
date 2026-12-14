@@ -84,6 +84,9 @@ case "$*" in
   "info --format {{.DockerRootDir}}")
     printf '%s\n' "$FAIRBOORU_TEST_DOCKER_ROOT"
     ;;
+  "network inspect --format {{.Internal}} fairbooru-storage_default")
+    printf '%s\n' "${FAIRBOORU_TEST_STORAGE_INTERNAL:-true}"
+    ;;
   "volume ls --format {{.Name}}")
     if [ "${FAIRBOORU_TEST_LEGACY_VOLUME:-0}" = '1' ]; then
       printf '%s-postgres\n' "$FAIRBOORU_TEST_PROJECT"
@@ -91,6 +94,12 @@ case "$*" in
     ;;
   "compose version --short")
     printf '2.30.0\n'
+    ;;
+  *"philomena eval Philomena.Release.verify_development_storage()"*)
+    printf 'synthetic-secret-storage-probe\n' >&2
+    if [ "${FAIRBOORU_TEST_FAIL_STORAGE_PROBE:-0}" = 1 ]; then
+      exit 1
+    fi
     ;;
   *"run --rm --no-deps -e PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production"*)
     test "${PGPASSWORD:-}" = 'synthetic-secret-postgres-password'
@@ -297,6 +306,7 @@ test_dev_and_production_are_separate() {
   prod_sha=2222222222222222222222222222222222222222
   make_env "$dev" dev dev.fairbooru.org 172.29.246.0/24 172.29.246.2
   make_env "$prod" prod fairbooru.org 172.29.247.0/24 172.29.247.2
+  printf 'FAIRBOORU_LOCAL_STORAGE=false\n' >>"$dev/.env"
   make_release "$dev" "$dev_sha" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   make_release "$prod" "$prod_sha" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   : >"$dev/docker.log"
@@ -311,6 +321,7 @@ test_dev_and_production_are_separate() {
     run_deploy development "$dev" "$dev_sha" >"$dev/deploy.log"
   FAIRBOORU_PRODUCTION_ENABLED=true \
     run_deploy production "$prod" "$prod_sha" >"$prod/deploy.log"
+  assert_absent -Eq '\.storage\.yml|verify_development_storage|/mnt/disk3/' "$dev/docker.log" "$prod/docker.log"
 
   for data_name in postgres opensearch valkey; do
     test -d "$dev/data/$data_name"
@@ -810,8 +821,8 @@ test_shared_google_secret_for_both_targets() {
   grep -qx 'GOOGLE_WORKSPACE_REDIRECT_URI=https://fairbooru.org/auth/google/callback' "$prod/.env"
 }
 
-make_sign_in_only_release() {
-  local directory=$1 target=$2 revision=$3
+make_inert_release() {
+  local directory=$1 target=$2 revision=$3 mode=$4
   if [ "$target" = production ]; then
     make_env "$directory" prod fairbooru.org 172.30.7.0/24 172.30.7.2
   else
@@ -821,16 +832,26 @@ make_sign_in_only_release() {
     -e 's/^S3_BUCKET=.*/S3_BUCKET=disabled/' \
     -e 's/^SMTP_RELAY=.*/SMTP_RELAY=mail.invalid/' "$directory/.env" >"$directory/.env.login"
   mv "$directory/.env.login" "$directory/.env"
-  printf 'FAIRBOORU_SIGN_IN_ONLY=true\n' >>"$directory/.env"
+  printf '%s=true\n' "$mode" >>"$directory/.env"
   make_release "$directory" "$revision" 4848484848484848484848484848484848484848484848484848484848484848
   : >"$directory/docker.log"
   : >"$directory/azure-secret-names.log"
 }
 
+assert_core_development_secrets() {
+  local directory=$1 suffix
+  for suffix in secret-key-base database-url anonymous-name-salt password-pepper otp-secret-key postgres-password; do
+    grep -Fxq "fairbooru-development-$suffix" "$directory/azure-secret-names.log"
+  done
+  grep -Fxq 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
+  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 7 ]
+  grep -Fxq 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$directory/.google-workspace.secrets.env"
+}
+
 test_sign_in_only_requests_exactly_seven_secrets() {
   printf 'Testing development sign-in with only application, database and Google secrets...\n'
-  local directory="$TMP/sign-in-only" revision=4848484848484848484848484848484848484848 suffix
-  make_sign_in_only_release "$directory" development "$revision"
+  local directory="$TMP/sign-in-only" revision=4848484848484848484848484848484848484848
+  make_inert_release "$directory" development "$revision" FAIRBOORU_SIGN_IN_ONLY
   # The current login-only deployment predates the prefix. Upgrading is safe
   # only when the previous containers can be restored without R2 access.
   sed -e '/^FAIRBOORU_OBJECT_PREFIX=/d' -e "s/$revision/1111111111111111111111111111111111111111/" \
@@ -842,28 +863,37 @@ test_sign_in_only_requests_exactly_seven_secrets() {
     FAIRBOORU_TEST_KEYVAULT_RBAC=true \
     run_deploy development "$directory" "$revision" >"$directory/deploy.log"
 
-  for suffix in secret-key-base database-url anonymous-name-salt password-pepper otp-secret-key postgres-password; do
-    grep -Fxq "fairbooru-development-$suffix" "$directory/azure-secret-names.log"
-  done
-  grep -Fxq 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
-  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 7 ]
-  grep -Fxq 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$directory/.google-workspace.secrets.env"
+  assert_core_development_secrets "$directory"
+  assert_absent -Eq '\.storage\.yml|verify_development_storage|/mnt/disk3/' "$directory/docker.log"
   grep -Fxq "FAIRBOORU_RELEASE_REVISION=$revision" "$directory/active-release.env"
   assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/deploy.log" "$directory/docker.log"
 }
 
-test_sign_in_only_rejects_other_integrations_and_production() {
+test_restricted_development_mode() {
+  local mode=$1 runner=$2
+  shift 2
   local scenario directory target optional revision=4949494949494949494949494949494949494949
-  for scenario in production optional janny storage bucket mail sender; do
-    printf 'Testing sign-in-only rejection before secret retrieval: %s...\n' "$scenario"
-    directory="$TMP/sign-in-only-$scenario"
+  for scenario in production optional janny storage bucket mail sender "$@"; do
+    printf 'Testing %s rejection before secret retrieval: %s...\n' "$mode" "$scenario"
+    directory="$TMP/$mode-$scenario"
     target=development
     optional=
     if [ "$scenario" = production ]; then
       target=production
     fi
-    make_sign_in_only_release "$directory" "$target" "$revision"
+    make_inert_release "$directory" "$target" "$revision" "$mode"
     case "$scenario" in
+      invalid)
+        # Use otherwise valid R2 settings so treating an invalid value as false would pass.
+        make_env "$directory" dev dev.fairbooru.org 172.30.6.0/24 172.30.6.2
+        printf '%s=yes\n' "$mode" >>"$directory/.env"
+        ;;
+      duplicate) printf '%s=true\n' "$mode" >>"$directory/.env" ;;
+      both) printf 'FAIRBOORU_SIGN_IN_ONLY=true\n' >>"$directory/.env" ;;
+      replica) printf 'ALT_S3_BUCKET=other-bucket\n' >>"$directory/.env" ;;
+      host-marker) printf 'FAIRBOORU_DISK3_RELEASE=true\n' >>"$directory/.env" ;;
+      artifact-marker) printf 'FAIRBOORU_DISK3_RELEASE=true\n' >>"$directory/release.env" ;;
+      token) optional=janny-token ;;
       optional) optional=camo-key ;;
       janny) printf 'FAIRBOORU_JANNY_ORIGIN=https://janny.example.test\n' >>"$directory/.env" ;;
       storage) sed -i 's/^S3_HOST=.*/S3_HOST=0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/' "$directory/.env" ;;
@@ -873,8 +903,8 @@ test_sign_in_only_rejects_other_integrations_and_production() {
     esac
     # Enable the normal production gate so it cannot mask a missing mode check.
     if FAIRBOORU_PRODUCTION_ENABLED=true FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS="$optional" \
-      run_deploy "$target" "$directory" "$revision" >"$directory/failure.log" 2>&1; then
-      printf 'Expected sign-in-only deployment to reject %s.\n' "$scenario" >&2
+      "$runner" "$target" "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+      printf 'Expected %s to reject %s.\n' "$mode" "$scenario" >&2
       exit 1
     fi
     [ ! -s "$directory/azure-secret-names.log" ]
@@ -886,7 +916,7 @@ test_sign_in_only_rejects_other_integrations_and_production() {
 test_sign_in_only_requires_google_secret() {
   printf 'Testing sign-in-only deployment with a missing shared Google secret...\n'
   local directory="$TMP/sign-in-only-missing-google" revision=5050505050505050505050505050505050505050
-  make_sign_in_only_release "$directory" development "$revision"
+  make_inert_release "$directory" development "$revision" FAIRBOORU_SIGN_IN_ONLY
   if FAIRBOORU_TEST_MISSING_SECRET=fairbooru-google-workspace-client-secret \
     run_deploy development "$directory" "$revision" >"$directory/failure.log" 2>&1; then
     printf 'Expected missing Google credentials to stop the sign-in-only deployment.\n' >&2
@@ -900,9 +930,90 @@ test_sign_in_only_requires_google_secret() {
   [ ! -f "$directory/active-release.env" ]
 }
 
+test_development_storage_upgrade() {
+  printf 'Testing local storage probe before replacing the development release...\n'
+  local directory="$TMP/local-storage" previous=5151515151515151515151515151515151515151
+  local revision=5252525252525252525252525252525252525252 next=5353535353535353535353535353535353535353
+  local probe='philomena eval Philomena.Release.verify_development_storage()'
+  make_inert_release "$directory" development "$revision" FAIRBOORU_LOCAL_STORAGE
+  sed "s/$revision/$previous/" "$directory/release.env" >"$directory/active-release.env"
+  cp "$directory/active-release.env" "$directory/original-release.env"
+  printf 'previous compose\n' >"$directory/compose-$previous.yml"
+  run_preflight development "$directory" "$revision" >"$directory/preflight.log"
+  [ ! -s "$directory/azure-secret-names.log" ]
+  assert_absent -Eq '(^run |compose.* (pull|run|up|stop) )' "$directory/docker.log"
+
+  if FAIRBOORU_TEST_STORAGE_INTERNAL=false \
+    run_deploy development "$directory" "$revision" >"$directory/network-failure.log" 2>&1; then
+    printf 'Expected the storage network to require isolation.\n' >&2
+    exit 1
+  fi
+  grep -Fq 'network inspect --format {{.Internal}} fairbooru-storage_default' "$directory/docker.log"
+  assert_absent -Eq '/mnt/disk3/|verify_development_storage| stop |setup-production$' "$directory/docker.log"
+  cmp "$directory/original-release.env" "$directory/active-release.env"
+  : >"$directory/docker.log"
+
+  if FAIRBOORU_TEST_FAIL_STORAGE_PROBE=1 \
+    run_deploy development "$directory" "$revision" >"$directory/failure.log" 2>&1; then
+    printf 'Expected a failed storage probe to keep the previous release online.\n' >&2
+    exit 1
+  fi
+  grep -Fq "$probe" "$directory/docker.log"
+  cmp "$directory/original-release.env" "$directory/active-release.env"
+  grep -Fxq 'previous compose' "$directory/compose-$previous.yml"
+  assert_absent -Eq ' (stop|down|restart|kill)( |$)| up .* app( |$)|setup-production$' "$directory/docker.log"
+  assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/failure.log" "$directory/docker.log"
+
+  printf 'Testing local storage with inert cloud endpoints and seven Key Vault reads...\n'
+  printf 'FAIRBOORU_SIGN_IN_ONLY=false\n' >>"$directory/.env"
+  : >"$directory/docker.log"
+  : >"$directory/azure-secret-names.log"
+  run_deploy development "$directory" "$revision" >"$directory/deploy.log" 2>&1
+  assert_core_development_secrets "$directory"
+  grep -Fxq 'AWS_ACCESS_KEY_ID=disabled' "$directory/.web.secrets.env"
+  grep -Fxq 'AWS_SECRET_ACCESS_KEY=disabled' "$directory/.web.secrets.env"
+  [ "$(wc -l <"$directory/.web.secrets.env")" -eq 2 ]
+  grep -Fxq "FAIRBOORU_RELEASE_REVISION=$revision" "$directory/active-release.env"
+  grep -Fxq 'FAIRBOORU_DISK3_RELEASE=true' "$directory/active-release.env"
+  assert_absent -q '^FAIRBOORU_DISK3_RELEASE=' "$directory/release.env"
+  [ -s "$directory/compose-$revision.yml.storage.yml" ]
+  assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/deploy.log" "$directory/docker.log"
+
+  # All candidate commands need the overlay. The previous sign-in-only
+  # release must keep its original Compose configuration when stopped.
+  awk -v probe="$probe" '
+    /[.]candidate-release[.]env/ && !/ --file .* --file .*\.yml\.storage\.yml / { exit 1 }
+    /[.]previous-release[.]env/ && /[.]storage[.]yml/ { exit 1 }
+    /src=\/mnt\/disk3\/fairbooru\/state\/private,/ { prepared = NR }
+    index($0, probe) { checked = NR }
+    / stop app worker mediaproc web/ { stopped = NR }
+    /setup-production$/ { migrated = NR }
+    END { if (!(prepared && prepared < checked && checked < stopped && stopped < migrated)) exit 1 }
+  ' "$directory/docker.log"
+
+  printf 'Testing rollback with the previous local storage overlay...\n'
+  : >"$directory/docker.log"
+  : >"$directory/azure-secret-names.log"
+  make_release "$directory" "$next" 5353535353535353535353535353535353535353535353535353535353535353
+  printf 'FAIRBOORU_JANNY_ORIGIN=https://janny.example.test\n' >>"$directory/.env"
+  if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS=janny-token \
+    run_deploy development "$directory" "$next" >"$directory/rollback.log" 2>&1; then
+    printf 'Expected a simulated application health failure with local storage.\n' >&2
+    exit 1
+  fi
+  grep -Fxq 'fairbooru-development-janny-token' "$directory/azure-secret-names.log"
+  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 8 ]
+  assert_absent -Eq 'synthetic-(shared-google|secret-)' "$directory/rollback.log" "$directory/docker.log"
+  grep -Fxq "FAIRBOORU_RELEASE_REVISION=$revision" "$directory/active-release.env"
+  grep -Fq -- "--file $directory/compose-$revision.yml.storage.yml up " "$directory/docker.log"
+}
+
 test_sign_in_only_requests_exactly_seven_secrets
-test_sign_in_only_rejects_other_integrations_and_production
+test_restricted_development_mode FAIRBOORU_SIGN_IN_ONLY run_deploy
+test_restricted_development_mode FAIRBOORU_LOCAL_STORAGE run_preflight \
+  invalid duplicate both replica host-marker artifact-marker token
 test_sign_in_only_requires_google_secret
+test_development_storage_upgrade
 test_dev_and_production_are_separate
 test_missing_secret_preserves_old_files
 test_malformed_secret_fails_closed

@@ -12,7 +12,7 @@ existing `fairbooru-dev` self-hosted runner handles deployments; production
 uses a protected GitHub Environment. Both GitHub
 Environments use the existing `janny-keys` vault with separate OIDC identities,
 secret prefixes, and an explicit access mode per target. Each target has its own
-appdata directory, database, OpenSearch and Valkey. The targets share one
+appdata directory, database, OpenSearch and Valkey. The R2 configuration shares one
 private Fairbooru R2 bucket, with separate credentials and an automatic
 object prefix derived from each Compose project name.
 
@@ -63,6 +63,11 @@ fairbooru-dev]` with the selected GitHub Environment. The deploy job alone
   Compose project. The application and inner Caddy use `fairbooru-dev/` or
   `fairbooru-prod/` for every managed media key. Preserve local Compose keys
   and user-facing URLs. Never retry at the bucket root or in the other target.
+- **Development alternative:** `docker/unraid/development-storage.yml` connects
+  app and worker to the internal S3Proxy network. The preparation script keeps
+  credential copies on disk 3. Probe signed writes, archive reads and deletion
+  before downtime. Record the overlay with the installed revision for rollback.
+  See the [runbook](../../docs/unraid-deployment.md#development-storage-on-disk-3).
 - **Azure OIDC:** Separate Entra federated identities and environment-scoped
   non-secret identifiers for development and production. Both identities use
   the existing `janny-keys` vault. Development uses `shared-rbac-vault-wide`.

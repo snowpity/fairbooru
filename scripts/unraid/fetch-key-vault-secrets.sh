@@ -15,6 +15,11 @@ OPTIONAL_SECRETS=${FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS:-}
 ACCESS_MODE=${FAIRBOORU_KEY_VAULT_ACCESS_MODE:-}
 ACCESS_APPROVED=${FAIRBOORU_KEY_VAULT_ACCESS_APPROVED:-}
 sign_in_only=${FAIRBOORU_SIGN_IN_ONLY:-false}
+local_storage=${FAIRBOORU_LOCAL_STORAGE:-false}
+if [[ $local_storage == true && ( $TARGET != development || $sign_in_only != false ||
+      ( -n $OPTIONAL_SECRETS && $OPTIONAL_SECRETS != janny-token ) ) ]]; then
+  fail 'Local storage is development-only and permits only the optional Janny integration.'
+fi
 if [[ $sign_in_only == true && ( $TARGET != development || -n $OPTIONAL_SECRETS ) ]]; then
   fail 'The sign-in trial is limited to development without optional integrations.'
 fi
@@ -165,7 +170,7 @@ app_secrets=(
   PASSWORD_PEPPER password-pepper
   OTP_SECRET_KEY otp-secret-key
 )
-if [[ $sign_in_only == true ]]; then
+if [[ $sign_in_only == true || $local_storage == true ]]; then
   # The release requires these env names even when no provider is configured.
   # Never forward working storage or SMTP credentials to disabled endpoints.
   write_secret_file .secrets.env "${app_secrets[@]}"
