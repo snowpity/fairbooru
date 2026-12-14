@@ -5,7 +5,8 @@
 **Developing Fairbooru for Mare Fair?** Start with the [architecture and asset lifecycle](docs/architecture.md)
 to see where data lives and which access checks apply. Use the [team's Spec Kit guide](docs/spec-kit.md)
 to take a proposed change from requirements to implementation. The instructions below describe the inherited Philomena stack.
-For the manual Unraid deployment, use the [deployment runbook](docs/unraid-deployment.md).
+For the manual Crucible Unraid deployment, see the
+[deployment runbook](docs/unraid-deployment.md).
 
 ## Getting Started
 
@@ -70,9 +71,15 @@ If you are using a platform which uses cgroups v2 by default (Fedora 31+), use `
 ## Deployment
 
 The `git push production master` instructions inherited from upstream Philomena
-are not the Fairbooru Unraid release path. Fairbooru's development deployment is
-manual through GitHub Actions, uses the dedicated `fairbooru-dev` runner and
-digest-pinned images, and requires an explicit `workflow_dispatch` from
-`master`. Follow the [Unraid deployment runbook](docs/unraid-deployment.md).
-Production is a separate protected target and remains fail-closed until
-deliberately configured.
+are not the Fairbooru release path. Fairbooru uses a trusted manual GitHub
+Actions workflow to deploy separate development and production Compose
+projects to Crucible Unraid. Builds run on GitHub-hosted runners; `master`
+pushes deploy development through the existing `fairbooru-dev` self-hosted
+runner, while production remains manual and requires Environment approval.
+Runtime secrets come from prefix-scoped entries in the existing `janny-keys`
+Azure Key Vault through separate environment OIDC identities. The live Unraid
+server, Caddy configuration, DNS and Key Vault are not configured by this
+repository change; the workflow fails closed until its host and cloud
+prerequisites are supplied. See the
+[Unraid deployment runbook](docs/unraid-deployment.md) for prerequisites and
+approval gates.

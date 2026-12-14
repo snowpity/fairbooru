@@ -1,6 +1,4 @@
 {
-	auto_https off
-
 	filesystem philomena s3 {
 		bucket {$S3_BUCKET}
 		endpoint {$S3_ENDPOINT}
@@ -27,6 +25,13 @@
 :80 {
 	@archive_media path /img /img/*
 	header @archive_media Cache-Control "private, no-store"
+	header {
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	request_body {
+		max_size 130MiB
+	}
 
 	@archive_routes {
 		path /img /img/* /images /images/*
@@ -45,7 +50,6 @@
 
 		reverse_proxy app:4000 {
 			header_up -X-Forwarded-Prefix
-			header_up X-Forwarded-Prefix {$FAIRBOORU_BASE_PATH}
 			header_up X-Real-Ip {client_ip}
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Ssl on
@@ -75,7 +79,6 @@
 
 		reverse_proxy app:4000 {
 			header_up -X-Forwarded-Prefix
-			header_up X-Forwarded-Prefix {$FAIRBOORU_BASE_PATH}
 			header_up X-Real-Ip {client_ip}
 			header_up X-Forwarded-For {client_ip}
 			header_up X-Forwarded-Ssl on

@@ -1,209 +1,797 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env bash
+set -Eeuo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/fairbooru-deploy-test.XXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/fairbooru-unraid-deploy-test.XXXXXX")
 
 case "$TMP" in
-  "${TMPDIR:-/tmp}"/fairbooru-deploy-test.*) ;;
+  "${TMPDIR:-/tmp}"/fairbooru-unraid-deploy-test.*) ;;
   *) printf 'Unexpected test directory.\n' >&2; exit 1 ;;
 esac
 
 cleanup() {
   rm -rf "$TMP"
 }
-
 trap cleanup EXIT
 
-cat > "$TMP/fake-docker" <<'EOF'
-#!/bin/sh
-printf '%s\n' "$*" >> "$FAIRBOORU_TEST_DOCKER_LOG"
+cat >"$TMP/fake-az" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$*" >>"$FAIRBOORU_TEST_AZURE_LOG"
+case "$1 $2" in
+  "account show")
+    printf '%s\n' "$FAIRBOORU_TEST_SUBSCRIPTION_ID"
+    ;;
+  "keyvault show")
+    printf '%s\n' "${FAIRBOORU_TEST_KEYVAULT_RBAC:-false}"
+    ;;
+  "keyvault secret")
+    case "${3:-}" in
+      download)
+        full_name=
+        file=
+        while (($#)); do
+          case "$1" in
+            --name) full_name=$2; shift 2 ;;
+            --file) file=$2; shift 2 ;;
+            *) shift ;;
+          esac
+        done
+        printf '%s\n' "$full_name" >>"$FAIRBOORU_TEST_AZURE_SECRET_NAMES"
+        case "$full_name" in
+          fairbooru-google-workspace-client-secret) name=$full_name ;;
+          "$FAIRBOORU_TEST_SECRET_PREFIX"*) name=${full_name#"$FAIRBOORU_TEST_SECRET_PREFIX"} ;;
+          *) exit 1 ;;
+        esac
+        [ "${FAIRBOORU_TEST_FAIL_SECRET:-}" != "$name" ] || exit 1
+        [ "${FAIRBOORU_TEST_MISSING_SECRET:-}" != "$name" ] || exit 1
+        if [ "${FAIRBOORU_TEST_PLACEHOLDER_SECRET:-}" = "$name" ]; then
+          value='__FAIRBOORU_FILL_ME__'
+        else
+          case "$name" in
+            database-url) value='ecto://synthetic:secret@postgres/fairbooru' ;;
+            fairbooru-google-workspace-client-secret) value='synthetic-shared-google-oauth-secret' ;;
+            *) value="synthetic-secret-$name" ;;
+          esac
+        fi
+        printf '%s' "$value" >"$file"
+        if [ "${FAIRBOORU_TEST_MALFORMED_SECRET:-}" = "$name" ]; then
+          printf '\nsecond-line' >>"$file"
+        fi
+        ;;
+    esac
+    ;;
+  *)
+    exit 2
+    ;;
+esac
+EOF
+chmod +x "$TMP/fake-az"
+
+cat >"$TMP/fake-docker" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+printf '%s\n' "$*" >>"$FAIRBOORU_TEST_DOCKER_LOG"
 
 case "$*" in
+  "info --format {{.OSType}}")
+    printf 'linux\n'
+    ;;
+  "info --format {{.DockerRootDir}}")
+    printf '%s\n' "$FAIRBOORU_TEST_DOCKER_ROOT"
+    ;;
+  "volume ls --format {{.Name}}")
+    if [ "${FAIRBOORU_TEST_LEGACY_VOLUME:-0}" = '1' ]; then
+      printf '%s-postgres\n' "$FAIRBOORU_TEST_PROJECT"
+    fi
+    ;;
+  "compose version --short")
+    printf '2.30.0\n'
+    ;;
+  *"run --rm --no-deps -e PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production"*)
+    test "${PGPASSWORD:-}" = 'synthetic-secret-postgres-password'
+    ;;
+  *"compose"*' config --quiet')
+    exit 0
+    ;;
   *"ps -q app worker mediaproc web"*)
     exit 0
     ;;
   *"ps --status running --services"*)
     printf 'app\nworker\nmediaproc\nweb\n'
-    exit 0
     ;;
   *"exec -T web wget -qO- http://127.0.0.1/sessions/new"*)
-    printf 'href="/fairbooru/css/application.css" src="/fairbooru/js/archive.js"'
-    exit 0
+    if [ "${FAIRBOORU_TEST_DIGESTED_ASSETS:-0}" = 1 ]; then
+      printf '<link href="/css/application-0123abcd.css?vsn=d"><script src="/js/archive-deadbeef.js?vsn=d"></script>'
+    else
+      printf 'href="/css/application.css" src="/js/archive.js"'
+    fi
     ;;
   *"up -d --no-deps --force-recreate --wait --wait-timeout 240 app worker mediaproc web"*)
     case "$*" in
-      *"compose-$FAIRBOORU_TEST_CANDIDATE_SHA.yml"*)
-        if [ "${FAIRBOORU_TEST_FAIL_CANDIDATE_UP:-0}" = "1" ] &&
+      *".candidate-$FAIRBOORU_TEST_CANDIDATE_SHA-compose.yml"*)
+        if [ "${FAIRBOORU_TEST_FAIL_CANDIDATE_UP:-0}" = '1' ] &&
           [ ! -f "$FAIRBOORU_TEST_FAILED_MARKER" ]; then
-          : > "$FAIRBOORU_TEST_FAILED_MARKER"
+          : >"$FAIRBOORU_TEST_FAILED_MARKER"
           exit 1
         fi
         ;;
     esac
-    exit 0
     ;;
   *)
-    exit 0
     ;;
 esac
 EOF
 chmod +x "$TMP/fake-docker"
 
+cat >"$TMP/fake-df" <<'EOF'
+#!/usr/bin/env bash
+set -eu
+path=${@: -1}
+if [ "$path" = "$FAIRBOORU_TEST_DOCKER_ROOT" ]; then
+  available=${FAIRBOORU_TEST_DOCKER_FREE_KIB:-100000000}
+  used=${FAIRBOORU_TEST_DOCKER_USED_PERCENT:-73}
+else
+  available=${FAIRBOORU_TEST_APPDATA_FREE_KIB:-100000000}
+  used=50
+fi
+printf 'Filesystem 1024-blocks Used Available Use%% Mounted on\n'
+printf 'synthetic 200000000 %s %s %s%% %s\n' "$((200000000 - available))" "$available" "$used" "$path"
+EOF
+chmod +x "$TMP/fake-df"
+
+assert_absent() {
+  local status=0
+  grep "$@" || status=$?
+  if [ "$status" != 1 ]; then
+    printf 'Unexpected match or unreadable test log (%s).\n' "$status" >&2
+    exit 1
+  fi
+}
+
 make_env() {
-  directory=$1
+  local directory=$1
+  local target=$2
+  local domain=$3
+  local subnet=$4
+  local web_ip=$5
+  local project="fairbooru-$target"
+  local web_port=8091
+  [ "$target" != 'prod' ] || web_port=8092
   mkdir -p "$directory"
-  cat > "$directory/.env" <<'EOF'
-FAIRBOORU_BASE_PATH=/fairbooru
-APP_ORIGIN=https://marefairdev.org
-SECRET_KEY_BASE=test-only-secret-key-base
-GOOGLE_WORKSPACE_CLIENT_ID=test-only-client
-GOOGLE_WORKSPACE_CLIENT_SECRET=test-only-secret
-GOOGLE_WORKSPACE_REDIRECT_URI=https://marefairdev.org/fairbooru/auth/google/callback
-GOOGLE_WORKSPACE_HOSTED_DOMAINS=workspace.example.test
-DATABASE_URL=ecto://test:test-only-password@postgres/fairbooru_test
-PGUSER=test
-PGPASSWORD=test-only-password
-PGDATABASE=fairbooru_test
-ANONYMOUS_NAME_SALT=test-only
-PASSWORD_PEPPER=test-only
-OTP_SECRET_KEY=test-only
+  cat >"$directory/.env" <<EOF
+APP_ORIGIN=https://$domain
+FAIRBOORU_BASE_PATH=
+PGUSER=${target}_user
+PGDATABASE=fairbooru_${target}
+SITE_DOMAINS=$domain
+CDN_HOST=$domain
 MAILER_ADDRESS=noreply@example.test
 SMTP_RELAY=smtp.example.test
-SMTP_USERNAME=test-only
-SMTP_PASSWORD=test-only
-SITE_DOMAINS=marefairdev.org
-CDN_HOST=marefairdev.org
+SMTP_PORT=587
+GOOGLE_WORKSPACE_CLIENT_ID=synthetic-client-$target
+GOOGLE_WORKSPACE_REDIRECT_URI=https://$domain/auth/google/callback
+GOOGLE_WORKSPACE_HOSTED_DOMAINS=example.test
 S3_REGION=auto
 S3_SCHEME=https
 S3_HOST=0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com
 S3_PORT=443
-S3_BUCKET=fairbooru-test
-AWS_ACCESS_KEY_ID=test-only
-AWS_SECRET_ACCESS_KEY=test-only
-WEB_AWS_ACCESS_KEY_ID=test-only-read-only
-WEB_AWS_SECRET_ACCESS_KEY=test-only-read-only
+S3_BUCKET=fairbooru-$target
+FAIRBOORU_PROJECT_NAME=$project
+FAIRBOORU_PRIVATE_SUBNET=$subnet
+FAIRBOORU_WEB_IP=$web_ip
+FAIRBOORU_WEB_BIND_IP=172.17.0.1
+FAIRBOORU_WEB_PORT=$web_port
+FAIRBOORU_CADDY_TRUSTED_IP=172.29.0.2
+FAIRBOORU_CADDY_REACHABILITY_CONFIRMED=true
+OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g
 EOF
 }
 
 make_release() {
-  directory=$1
-  sha=$2
-  digest=$3
-
-  cat > "$directory/release.env" <<EOF
+  local directory=$1
+  local revision=$2
+  local digest=$3
+  cat >"$directory/release.env" <<EOF
 FAIRBOORU_APP_IMAGE=ghcr.io/snowpity/fairbooru-app@sha256:$digest
 FAIRBOORU_WEB_IMAGE=ghcr.io/snowpity/fairbooru-web@sha256:$digest
 FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/snowpity/fairbooru-mediaproc@sha256:$digest
-FAIRBOORU_RELEASE_REVISION=$sha
-FAIRBOORU_BASE_PATH=/fairbooru
+FAIRBOORU_RELEASE_REVISION=$revision
+FAIRBOORU_BASE_PATH=
 EOF
 }
 
 run_deploy() {
-  directory=$1
-  sha=$2
-  release="$directory/release.env"
-
-  FAIRBOORU_DEPLOY_TEST_MODE=1 \
+  local target=$1
+  local directory=$2
+  local revision=$3
+  local test_project=fairbooru-dev
+  local test_prefix=fairbooru-development-
+  if [ "$target" = 'production' ]; then
+    test_project=fairbooru-prod
+    test_prefix=fairbooru-production-
+  fi
+  FAIRBOORU_TEST_MODE=1 \
+    FAIRBOORU_TEST_VALIDATE_HOST=1 \
     FAIRBOORU_TEST_DEPLOY_DIR="$directory" \
-    FAIRBOORU_TEST_ENV_FILE="$directory/.env" \
     FAIRBOORU_TEST_DOCKER_BIN="$TMP/fake-docker" \
+    FAIRBOORU_TEST_DOCKER_ROOT="$TMP/docker-root" \
+    FAIRBOORU_TEST_DF_BIN="$TMP/fake-df" \
+    FAIRBOORU_TEST_APPDATA_FREE_KIB="${FAIRBOORU_TEST_APPDATA_FREE_KIB:-100000000}" \
+    FAIRBOORU_TEST_PROJECT="$test_project" \
+    FAIRBOORU_TEST_LEGACY_VOLUME="${FAIRBOORU_TEST_LEGACY_VOLUME:-0}" \
+    FAIRBOORU_TEST_AZURE_CLI="$TMP/fake-az" \
     FAIRBOORU_TEST_DOCKER_LOG="$directory/docker.log" \
-    FAIRBOORU_TEST_CANDIDATE_SHA="$sha" \
+    FAIRBOORU_TEST_AZURE_LOG="$directory/azure.log" \
+    FAIRBOORU_TEST_AZURE_SECRET_NAMES="$directory/azure-secret-names.log" \
+    FAIRBOORU_TEST_SECRET_PREFIX="$test_prefix" \
+    FAIRBOORU_TEST_CANDIDATE_SHA="$revision" \
     FAIRBOORU_TEST_FAILED_MARKER="$directory/failed-once" \
+    FAIRBOORU_TEST_SUBSCRIPTION_ID=11111111-1111-1111-1111-111111111111 \
+    FAIRBOORU_TEST_KEYVAULT_RBAC="${FAIRBOORU_TEST_KEYVAULT_RBAC:-false}" \
+    FAIRBOORU_KEY_VAULT_NAME=janny-keys \
+    FAIRBOORU_KEY_VAULT_ACCESS_MODE="${FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE:-shared-access-policy-broad}" \
+    FAIRBOORU_KEY_VAULT_ACCESS_APPROVED="${FAIRBOORU_TEST_KEYVAULT_ACCESS_APPROVED:-true}" \
+    FAIRBOORU_KEY_VAULT_SECRET_PREFIX="$test_prefix" \
+    AZURE_SUBSCRIPTION_ID=11111111-1111-1111-1111-111111111111 \
+    AZURE_TENANT_ID=22222222-2222-2222-2222-222222222222 \
+    AZURE_CLIENT_ID=33333333-3333-3333-3333-333333333333 \
     GITHUB_REF=refs/heads/master \
-    GITHUB_SHA="$sha" \
-    sh "$ROOT/scripts/unraid/deploy.sh" development "$release"
+    GITHUB_SHA="$revision" \
+    FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS="${FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS:-}" \
+    FAIRBOORU_PRODUCTION_ENABLED="${FAIRBOORU_PRODUCTION_ENABLED:-}" \
+    bash "$ROOT/scripts/unraid/deploy.sh" "$target" "$directory/release.env" deploy
 }
 
-test_first_deployment() {
-  directory="$TMP/first"
-  sha=1111111111111111111111111111111111111111
-  make_env "$directory"
-  make_release "$directory" "$sha" 0000000000000000000000000000000000000000000000000000000000000000
-  : > "$directory/docker.log"
+run_preflight() {
+  local target=$1
+  local directory=$2
+  local revision=$3
+  local test_project=fairbooru-dev
+  local test_prefix=fairbooru-development-
+  [ "$target" != 'production' ] || test_project=fairbooru-prod
+  [ "$target" != 'production' ] || test_prefix=fairbooru-production-
+  local test_client_id=33333333-3333-3333-3333-333333333333
+  [ "${FAIRBOORU_TEST_NO_AZURE_CLIENT_ID:-0}" != '1' ] || test_client_id=
+  FAIRBOORU_TEST_MODE=1 \
+    FAIRBOORU_TEST_VALIDATE_HOST=1 \
+    FAIRBOORU_TEST_DEPLOY_DIR="$directory" \
+    FAIRBOORU_TEST_DOCKER_BIN="$TMP/fake-docker" \
+    FAIRBOORU_TEST_DOCKER_ROOT="$TMP/docker-root" \
+    FAIRBOORU_TEST_DF_BIN="$TMP/fake-df" \
+    FAIRBOORU_TEST_APPDATA_FREE_KIB="${FAIRBOORU_TEST_APPDATA_FREE_KIB:-100000000}" \
+    FAIRBOORU_TEST_PROJECT="$test_project" \
+    FAIRBOORU_TEST_LEGACY_VOLUME="${FAIRBOORU_TEST_LEGACY_VOLUME:-0}" \
+    FAIRBOORU_TEST_AZURE_CLI="$TMP/fake-az" \
+    FAIRBOORU_TEST_DOCKER_LOG="$directory/docker.log" \
+    FAIRBOORU_TEST_AZURE_LOG="$directory/azure.log" \
+    FAIRBOORU_TEST_AZURE_SECRET_NAMES="$directory/azure-secret-names.log" \
+    FAIRBOORU_TEST_SECRET_PREFIX="$test_prefix" \
+    FAIRBOORU_TEST_CANDIDATE_SHA="$revision" \
+    FAIRBOORU_TEST_KEYVAULT_RBAC="${FAIRBOORU_TEST_KEYVAULT_RBAC:-false}" \
+    FAIRBOORU_KEY_VAULT_NAME=janny-keys \
+    FAIRBOORU_KEY_VAULT_ACCESS_MODE="${FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE:-shared-access-policy-broad}" \
+    FAIRBOORU_KEY_VAULT_ACCESS_APPROVED="${FAIRBOORU_TEST_KEYVAULT_ACCESS_APPROVED:-true}" \
+    FAIRBOORU_KEY_VAULT_SECRET_PREFIX="$test_prefix" \
+    FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS="${FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS:-}" \
+    AZURE_SUBSCRIPTION_ID=11111111-1111-1111-1111-111111111111 \
+    AZURE_TENANT_ID=22222222-2222-2222-2222-222222222222 \
+    AZURE_CLIENT_ID="$test_client_id" \
+    GITHUB_REF=refs/heads/master \
+    GITHUB_SHA="$revision" \
+    bash "$ROOT/scripts/unraid/deploy.sh" "$target" "$directory/release.env" preflight
+}
 
-  run_deploy "$directory" "$sha" >/dev/null
-  grep -qx "FAIRBOORU_RELEASE_REVISION=$sha" "$directory/active-release.env"
-  test -f "$directory/compose.yml"
-  test -f "$directory/compose-$sha.yml"
-  grep -Fq 'image: ghcr.io/snowpity/fairbooru-app@sha256:0000000000000000000000000000000000000000000000000000000000000000' \
-    "$directory/compose-$sha.yml"
-  grep -Fq 'FAIRBOORU_BASE_PATH: /fairbooru' "$directory/compose-$sha.yml"
-  grep -Fq 'S3_ENDPOINT:' "$directory/compose-$sha.yml"
-  grep -Fq 'S3_HOST in the host .env' "$directory/compose-$sha.yml"
-  grep -Fq 'WEB_AWS_ACCESS_KEY_ID' "$directory/compose-$sha.yml"
-  if grep -Eq 's3proxy|files_data|^  files:' "$directory/compose-$sha.yml"; then
-    printf 'Rendered Compose must use the private R2 endpoint, not local file storage.\n' >&2
+test_dev_and_production_are_separate() {
+  printf 'Testing separate development and production state...\n'
+  dev="$TMP/fairbooru-dev"
+  prod="$TMP/fairbooru-prod"
+  dev_sha=1111111111111111111111111111111111111111
+  prod_sha=2222222222222222222222222222222222222222
+  make_env "$dev" dev dev.fairbooru.org 172.29.246.0/24 172.29.246.2
+  make_env "$prod" prod fairbooru.org 172.29.247.0/24 172.29.247.2
+  make_release "$dev" "$dev_sha" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  make_release "$prod" "$prod_sha" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  : >"$dev/docker.log"
+  : >"$prod/docker.log"
+
+  run_preflight development "$dev" "$dev_sha" >"$dev/preflight.log"
+  FAIRBOORU_PRODUCTION_ENABLED=true \
+    run_preflight production "$prod" "$prod_sha" >"$prod/preflight.log"
+  test ! -s "$dev/azure.log"
+  assert_absent -q 'compose.* up ' "$prod/docker.log"
+  run_deploy development "$dev" "$dev_sha" >"$dev/deploy.log"
+  FAIRBOORU_PRODUCTION_ENABLED=true \
+    run_deploy production "$prod" "$prod_sha" >"$prod/deploy.log"
+
+  for data_name in postgres opensearch valkey; do
+    test -d "$dev/data/$data_name"
+    test -d "$prod/data/$data_name" || [ ! -e "$prod/data/$data_name" ]
+  done
+  grep -q 'run --rm --no-deps --user 0:0 --entrypoint /bin/sh postgres' "$dev/docker.log"
+  grep -q 'run --rm --no-deps --user 0:0 --entrypoint /bin/sh opensearch' "$dev/docker.log"
+  grep -q 'run --rm --no-deps --user 0:0 --entrypoint /bin/sh valkey' "$dev/docker.log"
+  # Match the literal container command, not this host's IDs.
+  # shellcheck disable=SC2016
+  grep -q 'chown "$(id -u postgres):$(id -g postgres)" /var/lib/postgresql' "$dev/docker.log"
+  # Match the literal container command, not this host's IDs.
+  # shellcheck disable=SC2016
+  grep -q 'chown "$(id -u opensearch):$(id -g opensearch)" /usr/share/opensearch/data' "$dev/docker.log"
+  # Match the literal container command, not this host's IDs.
+  # shellcheck disable=SC2016
+  grep -q 'chown "$(id -u valkey):$(id -g valkey)" /data' "$dev/docker.log"
+  grep -qx "FAIRBOORU_RELEASE_REVISION=$dev_sha" "$dev/active-release.env"
+  grep -qx 'SECRET_KEY_BASE=synthetic-secret-secret-key-base' "$dev/.secrets.env"
+  grep -qx 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$dev/.google-workspace.secrets.env"
+  test "$(grep -c 'PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production' "$dev/docker.log")" -eq 2
+  assert_absent -q 'synthetic-secret' "$dev/docker.log"
+  grep -qx 'POSTGRES_PASSWORD=synthetic-secret-postgres-password' "$dev/.postgres.secrets.env"
+  grep -qx 'AWS_SECRET_ACCESS_KEY=synthetic-secret-web-s3-secret-access-key' "$dev/.web.secrets.env"
+  assert_absent -q 'SECRET_KEY_BASE' "$dev/.web.secrets.env"
+  assert_absent -q 'synthetic-secret' "$dev/deploy.log"
+  grep -qx 'fairbooru-development-secret-key-base' "$dev/azure-secret-names.log"
+  grep -qx 'fairbooru-production-secret-key-base' "$prod/azure-secret-names.log"
+  assert_absent -Eq 'down -v|volume rm' "$dev/docker.log"
+  assert_absent -q 'compose --project-name fairbooru-prod' "$dev/docker.log"
+  grep -qx "FAIRBOORU_RELEASE_REVISION=$prod_sha" "$prod/active-release.env"
+  grep -qx 'SECRET_KEY_BASE=synthetic-secret-secret-key-base' "$prod/.secrets.env"
+  grep -qx 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' "$prod/.google-workspace.secrets.env"
+  grep -q 'fairbooru-development-secret-key-base' "$dev/azure-secret-names.log"
+  grep -q 'fairbooru-production-secret-key-base' "$prod/azure-secret-names.log"
+  grep -qx 'fairbooru-google-workspace-client-secret' "$dev/azure-secret-names.log"
+  grep -qx 'fairbooru-google-workspace-client-secret' "$prod/azure-secret-names.log"
+  assert_absent -q 'synthetic-secret' "$prod/deploy.log"
+}
+
+test_missing_secret_preserves_old_files() {
+  printf 'Testing missing Key Vault secret failure...\n'
+  directory="$TMP/missing-secret"
+  sha=3333333333333333333333333333333333333333
+  make_env "$directory" dev dev.fairbooru.org 172.29.248.0/24 172.29.248.2
+  make_release "$directory" "$sha" cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  : >"$directory/docker.log"
+  run_deploy development "$directory" "$sha" >"$directory/success.log"
+  before=$(sha256sum "$directory/.secrets.env" | awk '{print $1}')
+
+  if FAIRBOORU_TEST_MISSING_SECRET=password-pepper \
+    run_deploy development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected the missing Key Vault secret to fail closed.\n' >&2
     exit 1
   fi
-  test "$(grep -c '/usr/local/bin/setup-production$' "$directory/docker.log")" -eq 1
-  ! grep -Eq 'down -v|volume rm' "$directory/docker.log"
+
+  after=$(sha256sum "$directory/.secrets.env" | awk '{print $1}')
+  [ "$before" = "$after" ]
+  grep -q "password-pepper" "$directory/failure.log"
+  assert_absent -q 'synthetic-secret' "$directory/failure.log"
+  grep -q 'fairbooru-development-password-pepper' "$directory/azure-secret-names.log"
 }
 
-test_upgrade_rolls_back() {
-  directory="$TMP/rollback"
-  previous_sha=2222222222222222222222222222222222222222
-  candidate_sha=3333333333333333333333333333333333333333
-  make_env "$directory"
-  make_release "$directory" "$candidate_sha" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-  : > "$directory/docker.log"
+test_malformed_secret_fails_closed() {
+  printf 'Testing malformed Key Vault secret failure...\n'
+  directory="$TMP/malformed-secret"
+  sha=4444444444444444444444444444444444444444
+  make_env "$directory" dev dev.fairbooru.org 172.29.249.0/24 172.29.249.2
+  make_release "$directory" "$sha" dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  : >"$directory/docker.log"
 
-  cat > "$directory/active-release.env" <<EOF
+  if FAIRBOORU_TEST_MALFORMED_SECRET=secret-key-base \
+    run_deploy development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected malformed Key Vault content to fail closed.\n' >&2
+    exit 1
+  fi
+
+  [ ! -f "$directory/.secrets.env" ]
+  assert_absent -q 'synthetic-secret' "$directory/failure.log"
+  assert_absent -q 'compose.* up ' "$directory/docker.log"
+}
+
+test_placeholder_secret_fails_before_compose_mutation() {
+  printf 'Testing unfilled Key Vault placeholder rejection...\n'
+  directory="$TMP/placeholder-secret"
+  sha=4444444444444444444444444444444444444445
+  make_env "$directory" dev dev.fairbooru.org 172.29.248.0/24 172.29.248.2
+  make_release "$directory" "$sha" ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd1
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_PLACEHOLDER_SECRET=secret-key-base \
+    run_deploy development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected the placeholder Key Vault value to fail closed.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'fairbooru-development-secret-key-base.*setup placeholder' "$directory/failure.log"
+  assert_absent -q '__FAIRBOORU_FILL_ME__' "$directory/failure.log"
+  assert_absent -q 'compose.* pull\\|compose.* up ' "$directory/docker.log"
+  [ ! -f "$directory/.secrets.env" ]
+}
+
+test_failed_upgrade_restores_previous_digest() {
+  printf 'Testing rollback after failed upgrade...\n'
+  directory="$TMP/rollback"
+  previous_sha=5555555555555555555555555555555555555555
+  candidate_sha=6666666666666666666666666666666666666666
+  make_env "$directory" dev dev.fairbooru.org 172.29.250.0/24 172.29.250.2
+  make_release "$directory" "$candidate_sha" eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+  : >"$directory/docker.log"
+  cat >"$directory/active-release.env" <<EOF
 FAIRBOORU_APP_IMAGE=ghcr.io/snowpity/fairbooru-app@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 FAIRBOORU_WEB_IMAGE=ghcr.io/snowpity/fairbooru-web@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/snowpity/fairbooru-mediaproc@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 FAIRBOORU_RELEASE_REVISION=$previous_sha
-FAIRBOORU_BASE_PATH=/fairbooru
+FAIRBOORU_BASE_PATH=
 EOF
-  cp "$ROOT/docker/unraid/compose.yml" "$directory/compose-$previous_sha.yml"
-  printf 'previous compose\n' > "$directory/compose.yml"
+  printf 'previous compose\n' >"$directory/compose-$previous_sha.yml"
 
-  if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 run_deploy "$directory" "$candidate_sha" >/dev/null 2>&1; then
+  if FAIRBOORU_TEST_FAIL_CANDIDATE_UP=1 \
+    run_deploy development "$directory" "$candidate_sha" >"$directory/rollback.log" 2>&1; then
     printf 'Expected the simulated candidate health failure.\n' >&2
     exit 1
   fi
 
   grep -qx "FAIRBOORU_RELEASE_REVISION=$previous_sha" "$directory/active-release.env"
-  grep -q 'up -d --no-deps --force-recreate --wait --wait-timeout 240 app worker mediaproc web' "$directory/docker.log"
-  ! grep -Eq 'down -v|volume rm' "$directory/docker.log"
+  grep -q "compose-$previous_sha.yml" "$directory/docker.log"
+  assert_absent -Eq 'down -v|volume rm' "$directory/docker.log"
+  assert_absent -q 'synthetic-secret' "$directory/rollback.log"
 }
 
-test_production_fails_closed() {
-  directory="$TMP/production"
-  sha=4444444444444444444444444444444444444444
-  make_env "$directory"
-  make_release "$directory" "$sha" cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-  if GITHUB_REF=refs/heads/master GITHUB_SHA="$sha" \
-    sh "$ROOT/scripts/unraid/deploy.sh" production "$directory/release.env" \
-      >"$directory/production.log" 2>&1; then
-    printf 'Expected the unconfigured production target to fail closed.\n' >&2
-    exit 1
-  fi
-
-  grep -q 'Production is not configured' "$directory/production.log"
-}
-
-test_non_r2_storage_fails_closed() {
+test_invalid_r2_config_stops_before_up() {
+  printf 'Testing invalid R2 endpoint preflight...\n'
   directory="$TMP/non-r2"
-  sha=5555555555555555555555555555555555555555
-  make_env "$directory"
-  make_release "$directory" "$sha" dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
-  sed 's/^S3_HOST=.*/S3_HOST=files/' "$directory/.env" > "$directory/.env.invalid"
+  sha=7777777777777777777777777777777777777777
+  make_env "$directory" dev dev.fairbooru.org 172.29.251.0/24 172.29.251.2
+  make_release "$directory" "$sha" ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+  sed 's/^S3_HOST=.*/S3_HOST=files/' "$directory/.env" >"$directory/.env.invalid"
   mv "$directory/.env.invalid" "$directory/.env"
+  : >"$directory/docker.log"
 
-  if run_deploy "$directory" "$sha" >"$directory/storage.log" 2>&1; then
-    printf 'Expected a non-R2 storage endpoint to fail closed.\n' >&2
+  if run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected a non-R2 endpoint to fail preflight.\n' >&2
     exit 1
   fi
 
-  grep -q 'S3_HOST must use the private Cloudflare R2 account endpoint' "$directory/storage.log"
+  if ! grep -q 'private Cloudflare R2 account endpoint' "$directory/failure.log"; then
+    cat "$directory/failure.log" >&2
+    printf 'Preflight did not report the expected R2 failure.\n' >&2
+    exit 1
+  fi
+  if grep -q 'compose.* up ' "$directory/docker.log"; then
+    printf 'Invalid R2 configuration reached a Compose up command.\n' >&2
+    exit 1
+  fi
 }
 
-test_first_deployment
-test_upgrade_rolls_back
-test_production_fails_closed
-test_non_r2_storage_fails_closed
-printf 'Unraid deployment controller checks passed.\n'
+test_host_secret_fallback_is_rejected() {
+  printf 'Testing host .env secret fallback rejection...\n'
+  directory="$TMP/host-secret"
+  sha=8888888888888888888888888888888888888888
+  make_env "$directory" dev dev.fairbooru.org 172.29.252.0/24 172.29.252.2
+  make_release "$directory" "$sha" 9999999999999999999999999999999999999999999999999999999999999999
+  printf 'SECRET_KEY_BASE=do-not-read-this-value\n' >>"$directory/.env"
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected a secret-bearing host .env to fail closed.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'SECRET_KEY_BASE' "$directory/failure.log"
+  assert_absent -q 'do-not-read-this-value' "$directory/failure.log"
+  [ ! -s "$directory/azure.log" ]
+  assert_absent -q 'compose.* up ' "$directory/docker.log"
+}
+
+test_production_requires_protection_gate() {
+  printf 'Testing production Environment gate...\n'
+  directory="$TMP/production-gate"
+  sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  make_env "$directory" prod fairbooru.org 172.29.253.0/24 172.29.253.2
+  make_release "$directory" "$sha" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if run_preflight production "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected production to remain disabled without its Environment gate.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'protect the production GitHub Environment' "$directory/failure.log"
+  [ ! -s "$directory/docker.log" ]
+  [ ! -s "$directory/azure.log" ]
+}
+
+test_missing_oidc_identity_fails_before_external_access() {
+  printf 'Testing missing OIDC identity failure...\n'
+  directory="$TMP/missing-oidc"
+  sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  make_env "$directory" dev dev.fairbooru.org 172.29.254.0/24 172.29.254.2
+  make_release "$directory" "$sha" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_NO_AZURE_CLIENT_ID=1 \
+    run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected missing OIDC identity configuration to fail preflight.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'Azure OIDC identity identifiers' "$directory/failure.log"
+  [ ! -s "$directory/docker.log" ]
+  [ ! -s "$directory/azure.log" ]
+}
+
+test_key_vault_approval_gate_fails_before_login() {
+  printf 'Testing Key Vault authorization approval gate...\n'
+  directory="$TMP/unapproved-kv-access"
+  sha=abababababababababababababababababababab
+  make_env "$directory" dev dev.fairbooru.org 172.30.3.0/24 172.30.3.2
+  make_release "$directory" "$sha" abababababababababababababababababababababababababababababababab
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_KEYVAULT_ACCESS_APPROVED=false \
+    run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected unapproved Key Vault access to fail preflight.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'Key Vault access model has not been explicitly approved' "$directory/failure.log"
+  [ ! -s "$directory/azure.log" ]
+  [ ! -s "$directory/docker.log" ]
+}
+
+test_vault_authorization_mode_is_verified_before_secret_download() {
+  printf 'Testing live vault-mode mismatch fails before secret download...\n'
+  directory="$TMP/kv-mode-mismatch"
+  sha=acacacacacacacacacacacacacacacacacacacac
+  make_env "$directory" dev dev.fairbooru.org 172.30.4.0/24 172.30.4.2
+  make_release "$directory" "$sha" acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-secret-scope \
+    run_deploy development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected the Access Policies vault to fail the RBAC-mode check.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'vault is not configured for Azure RBAC' "$directory/failure.log"
+  grep -q 'keyvault show' "$directory/azure.log"
+  assert_absent -q 'keyvault secret download' "$directory/azure.log"
+  assert_absent -q 'compose.* pull\\|compose.* up ' "$directory/docker.log"
+}
+
+test_rbac_mode_downloads_only_prefixed_names() {
+  printf 'Testing RBAC mode with secret-level prefix mappings...\n'
+  directory="$TMP/kv-rbac-mode"
+  sha=adadadadadadadadadadadadadadadadadadadad
+  make_env "$directory" dev dev.fairbooru.org 172.30.5.0/24 172.30.5.2
+  make_release "$directory" "$sha" adadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadad
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-secret-scope \
+    FAIRBOORU_TEST_KEYVAULT_RBAC=true \
+    run_deploy development "$directory" "$sha" >"$directory/deploy.log"
+
+  grep -q '^fairbooru-development-secret-key-base$' "$directory/azure-secret-names.log"
+  assert_absent -q '^fairbooru-production-' "$directory/azure-secret-names.log"
+}
+
+test_key_vault_access_approval_fails_before_azure_or_docker() {
+  printf 'Testing vault-wide RBAC requires explicit approval before login...\n'
+  directory="$TMP/unapproved-kv-model"
+  sha=abababababababababababababababababababab
+  make_env "$directory" dev dev.fairbooru.org 172.30.3.0/24 172.30.3.2
+  make_release "$directory" "$sha" abababababababababababababababababababababababababababababababab
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-vault-wide \
+    FAIRBOORU_TEST_KEYVAULT_ACCESS_APPROVED=false \
+    run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected the unapproved Key Vault decision to fail preflight.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'Key Vault access model has not been explicitly approved' "$directory/failure.log"
+  [ ! -s "$directory/docker.log" ]
+  [ ! -s "$directory/azure.log" ]
+}
+
+test_vault_authorization_mode_is_checked_before_secret_get() {
+  printf 'Testing vault-wide RBAC rejects an Access Policies vault...\n'
+  directory="$TMP/keyvault-mode-mismatch"
+  sha=acacacacacacacacacacacacacacacacacacacac
+  make_env "$directory" dev dev.fairbooru.org 172.30.4.0/24 172.30.4.2
+  make_release "$directory" "$sha" acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-vault-wide \
+    run_deploy development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected the Access Policies vault to fail RBAC-mode validation.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'vault is not configured for Azure RBAC' "$directory/failure.log"
+  grep -q 'keyvault show' "$directory/azure.log"
+  if grep -q 'keyvault secret download' "$directory/azure.log" ||
+    grep -Eq 'compose.* (pull|up) ' "$directory/docker.log"; then
+    printf 'A vault-mode mismatch must stop all downloads and service changes.\n' >&2
+    exit 1
+  fi
+}
+
+test_rbac_mode_checks_and_downloads_prefixed_secrets() {
+  printf 'Testing vault-wide RBAC requests only the target secrets and shared Google secret...\n'
+  directory="$TMP/keyvault-rbac-mode"
+  sha=adadadadadadadadadadadadadadadadadadadad
+  make_env "$directory" dev dev.fairbooru.org 172.30.5.0/24 172.30.5.2
+  make_release "$directory" "$sha" adadadadadadadadadadadadadadadadadadadadadadadadadadadadadadadad
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  FAIRBOORU_TEST_DIGESTED_ASSETS=1 \
+    FAIRBOORU_TEST_KEYVAULT_ACCESS_MODE=shared-rbac-vault-wide \
+    FAIRBOORU_TEST_KEYVAULT_RBAC=true \
+    run_deploy development "$directory" "$sha" >"$directory/deploy.log"
+
+  grep -qx 'fairbooru-development-secret-key-base' "$directory/azure-secret-names.log"
+  [ "$(grep -c '^fairbooru-development-' "$directory/azure-secret-names.log")" -eq 12 ]
+  grep -qx 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
+  [ "$(wc -l <"$directory/azure-secret-names.log")" -eq 13 ]
+  grep -Fq -- '--spider http://127.0.0.1/css/application-0123abcd.css?vsn=d' "$directory/docker.log"
+  grep -Fq -- '--spider http://127.0.0.1/js/archive-deadbeef.js?vsn=d' "$directory/docker.log"
+}
+
+test_unverified_caddy_route_fails_before_external_access() {
+  printf 'Testing unverified Caddy route failure...\n'
+  directory="$TMP/unverified-caddy-route"
+  sha=cccccccccccccccccccccccccccccccccccccccc
+  make_env "$directory" dev dev.fairbooru.org 172.29.255.0/24 172.29.255.2
+  make_release "$directory" "$sha" cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  sed 's/^FAIRBOORU_CADDY_REACHABILITY_CONFIRMED=.*/FAIRBOORU_CADDY_REACHABILITY_CONFIRMED=false/' \
+    "$directory/.env" >"$directory/.env.invalid"
+  mv "$directory/.env.invalid" "$directory/.env"
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected an unverified Caddy route to fail preflight.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'Caddy-to-host gateway-port reachability must be verified' "$directory/failure.log"
+  [ ! -s "$directory/azure.log" ]
+  [ ! -s "$directory/docker.log" ]
+}
+
+test_data_space_warning() {
+  printf 'Testing low-but-acceptable appdata space warning...\n'
+  directory="$TMP/low-appdata-warning"
+  sha=dddddddddddddddddddddddddddddddddddddddd
+  make_env "$directory" dev dev.fairbooru.org 172.30.0.0/24 172.30.0.2
+  make_release "$directory" "$sha" dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_APPDATA_FREE_KIB=$((15 * 1024 * 1024)) \
+    run_preflight development "$directory" "$sha" >"$directory/preflight.log" 2>&1; then
+    :
+  else
+    printf 'Expected 15 GiB appdata free space to remain above the hard floor.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'only 15.0 GiB is free under target appdata' "$directory/preflight.log"
+}
+
+test_data_space_gate() {
+  printf 'Testing appdata free-space hard floor...\n'
+  directory="$TMP/low-appdata-space"
+  sha=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+  make_env "$directory" dev dev.fairbooru.org 172.30.1.0/24 172.30.1.2
+  make_release "$directory" "$sha" eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_APPDATA_FREE_KIB=$((9 * 1024 * 1024)) \
+    run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected less than 10 GiB appdata free space to fail preflight.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'less than 10 GiB is available under the target appdata filesystem' "$directory/failure.log"
+  [ ! -s "$directory/azure.log" ]
+  [ ! -s "$directory/docker.log" ]
+}
+
+test_legacy_named_volumes_are_rejected() {
+  printf 'Testing legacy named-volume migration gate...\n'
+  directory="$TMP/legacy-volume"
+  sha=ffffffffffffffffffffffffffffffffffffffff
+  make_env "$directory" dev dev.fairbooru.org 172.30.2.0/24 172.30.2.2
+  make_release "$directory" "$sha" ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+  : >"$directory/docker.log"
+  : >"$directory/azure.log"
+
+  if FAIRBOORU_TEST_LEGACY_VOLUME=1 \
+    run_preflight development "$directory" "$sha" >"$directory/failure.log" 2>&1; then
+    printf 'Expected legacy Docker volumes to block deployment pending migration.\n' >&2
+    exit 1
+  fi
+
+  grep -q 'legacy Docker volume fairbooru-dev-postgres was found' "$directory/failure.log"
+  [ ! -s "$directory/azure.log" ]
+}
+
+test_optional_secrets_use_environment_prefix() {
+  printf 'Testing optional prefixed Key Vault secrets...\n'
+  directory="$TMP/optional-secret"
+  sha=4545454545454545454545454545454545454545
+  make_env "$directory" dev dev.fairbooru.org 172.29.248.16/24 172.29.248.18
+  make_release "$directory" "$sha" 4545454545454545454545454545454545454545454545454545454545454545
+  : >"$directory/docker.log"
+  FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS='alt-s3-access-key-id,alt-s3-secret-access-key,camo-key' \
+    run_deploy development "$directory" "$sha" >"$directory/deploy.log"
+
+  grep -qx 'ALT_AWS_ACCESS_KEY_ID=synthetic-secret-alt-s3-access-key-id' "$directory/.secrets.env"
+  grep -qx 'ALT_AWS_SECRET_ACCESS_KEY=synthetic-secret-alt-s3-secret-access-key' "$directory/.secrets.env"
+  grep -qx 'CAMO_KEY=synthetic-secret-camo-key' "$directory/.secrets.env"
+  grep -qx 'fairbooru-development-alt-s3-access-key-id' "$directory/azure-secret-names.log"
+  assert_absent -q 'fairbooru-production-' "$directory/azure-secret-names.log"
+}
+
+test_shared_google_secret_for_both_targets() {
+  printf 'Testing single shared Google Workspace secret name for both targets...\n'
+  dev="$TMP/shared-google-dev"
+  prod="$TMP/shared-google-prod"
+  dev_sha=4646464646464646464646464646464646464646
+  prod_sha=4747474747474747474747474747474747474747
+  make_env "$dev" dev dev.fairbooru.org 172.29.248.24/24 172.29.248.26
+  make_env "$prod" prod fairbooru.org 172.29.249.24/24 172.29.249.26
+  make_release "$dev" "$dev_sha" 4646464646464646464646464646464646464646464646464646464646464646
+  make_release "$prod" "$prod_sha" 4747474747474747474747474747474747474747474747474747474747474747
+  : >"$dev/docker.log"
+  : >"$prod/docker.log"
+
+  run_deploy development "$dev" "$dev_sha" >"$dev/deploy.log"
+  FAIRBOORU_PRODUCTION_ENABLED=true run_deploy production "$prod" "$prod_sha" >"$prod/deploy.log"
+
+  for directory in "$dev" "$prod"; do
+    grep -qx 'fairbooru-google-workspace-client-secret' "$directory/azure-secret-names.log"
+    assert_absent -q 'fairbooru-development-google-workspace-client-secret' "$directory/azure-secret-names.log"
+    assert_absent -q 'fairbooru-production-google-workspace-client-secret' "$directory/azure-secret-names.log"
+    grep -qx 'GOOGLE_WORKSPACE_CLIENT_SECRET=synthetic-shared-google-oauth-secret' \
+      "$directory/.google-workspace.secrets.env"
+    assert_absent -q 'GOOGLE_WORKSPACE_CLIENT_SECRET' "$directory/.secrets.env"
+    assert_absent -q 'synthetic-shared-google-oauth-secret' "$directory/deploy.log"
+  done
+  grep -qx 'GOOGLE_WORKSPACE_REDIRECT_URI=https://dev.fairbooru.org/auth/google/callback' "$dev/.env"
+  grep -qx 'GOOGLE_WORKSPACE_REDIRECT_URI=https://fairbooru.org/auth/google/callback' "$prod/.env"
+}
+
+test_dev_and_production_are_separate
+test_missing_secret_preserves_old_files
+test_malformed_secret_fails_closed
+test_placeholder_secret_fails_before_compose_mutation
+test_optional_secrets_use_environment_prefix
+test_shared_google_secret_for_both_targets
+test_failed_upgrade_restores_previous_digest
+test_invalid_r2_config_stops_before_up
+test_host_secret_fallback_is_rejected
+test_missing_oidc_identity_fails_before_external_access
+test_key_vault_approval_gate_fails_before_login
+test_vault_authorization_mode_is_verified_before_secret_download
+test_rbac_mode_downloads_only_prefixed_names
+test_key_vault_access_approval_fails_before_azure_or_docker
+test_vault_authorization_mode_is_checked_before_secret_get
+test_rbac_mode_checks_and_downloads_prefixed_secrets
+test_unverified_caddy_route_fails_before_external_access
+test_data_space_warning
+test_data_space_gate
+test_legacy_named_volumes_are_rejected
+test_production_requires_protection_gate
+printf 'Unraid deployment controller checks passed with synthetic Azure and Docker CLIs.\n'
