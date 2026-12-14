@@ -14,6 +14,29 @@ On the first application deployment, the release script retires only the labelle
 setup container after database setup and before the web service starts.
 The production target has no placeholder deployment.
 
+### Test Workspace sign-in before configuring mail and R2
+
+For an empty development archive, set `FAIRBOORU_SIGN_IN_ONLY=true` in the
+development host configuration. Set `S3_HOST=storage.invalid`,
+`S3_BUCKET=disabled` and `SMTP_RELAY=mail.invalid`. Supply a sender address.
+Omit `FAIRBOORU_JANNY_ORIGIN` and leave optional secret retrieval empty.
+The deployment rejects this setting in production.
+
+This starts the normal Phoenix release with a persistent development database.
+The runner uses OIDC to read the five application and database settings
+(`secret-key-base`, `database-url`, `anonymous-name-salt`, `password-pepper`,
+`otp-secret-key`), `postgres-password` and the shared Google secret. Mail and
+storage use disabled credentials. No staff grants are provided. Only test
+sign-in and browsing. Before enabling uploads, remove the flag, configure the
+private development bucket and mail service, and verify the full secret set.
+
+On the first approved deployment, a pending proxy address
+(`FAIRBOORU_CADDY_TRUSTED_IP=REPLACE_WITH_CONFIRMED_CADDY_PEER_IP`) triggers
+a temporary probe on the planned development network. It reports the source
+address seen from outer Caddy and removes its temporary resources. Confirm the
+measured address and the port 8091 route before setting the host's proxy and
+reachability values. The release preflight still checks both settings.
+
 ## Target environments
 
 The requested target is two independent Fairbooru environments on the Crucible
@@ -80,9 +103,9 @@ scaffold does not recreate or edit the runner container.
 
 Use the existing RBAC-enabled Key Vault named `janny-keys`; do not create a
 second vault or another runner for Fairbooru. Use the separate Entra federated
-identity registered for each GitHub Environment. The runner must already have Azure CLI
-2.30+ installed and be able to reach `janny-keys` over HTTPS. Neither identity
-nor vault access has been tested by this change.
+identity registered for each GitHub Environment. The runner needs Azure CLI
+2.30+ and HTTPS access to `janny-keys`. Development installs a temporary CLI
+when missing. Production requires a preinstalled CLI.
 
 Set these **non-secret identifiers/configuration values** in each GitHub
 Environment's variables:

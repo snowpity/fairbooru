@@ -259,11 +259,30 @@ esac
   fail 'S3_SCHEME must be https for the private Cloudflare R2 endpoint.'
 [ "$(read_value S3_PORT "$ENV_FILE")" = '443' ] ||
   fail 'S3_PORT must be 443 for the private Cloudflare R2 endpoint.'
+sign_in_only=false
+if key_exists FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE"; then
+  sign_in_only=$(read_value FAIRBOORU_SIGN_IN_ONLY "$ENV_FILE") ||
+    fail 'Duplicate FAIRBOORU_SIGN_IN_ONLY option.'
+fi
 s3_host=$(read_value S3_HOST "$ENV_FILE")
+case "$sign_in_only" in
+  true)
+    [[ $TARGET == development && $s3_host == storage.invalid &&
+       $(read_value S3_BUCKET "$ENV_FILE") == disabled &&
+       $(read_value SMTP_RELAY "$ENV_FILE") == mail.invalid ]] ||
+      fail 'Sign-in only requires development and disabled storage and mail endpoints.'
+    if [[ -n $FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS ]] || key_exists FAIRBOORU_JANNY_ORIGIN "$ENV_FILE"; then
+      fail 'Sign-in only cannot use optional integrations or Janny grants.'
+    fi
+    ;;
+  false) ;;
+  *) fail 'Invalid FAIRBOORU_SIGN_IN_ONLY option.' ;;
+esac
 case "$s3_host" in
   *[!A-Za-z0-9.-]* | *..* | *. | .*)
     fail 'S3_HOST must be a hostname without a scheme, path, or malformed labels.'
     ;;
+  storage.invalid) [[ $sign_in_only == true ]] || fail 'Disabling storage requires the development sign-in setting.' ;;
   *.r2.cloudflarestorage.com) ;;
   *) fail 'S3_HOST must use the private Cloudflare R2 account endpoint.' ;;
 esac
@@ -367,7 +386,7 @@ trap 'exit 1' HUP INT TERM
 export AZURE_CLI FAIRBOORU_KEY_VAULT_NAME AZURE_SUBSCRIPTION_ID
 export FAIRBOORU_KEY_VAULT_SECRET_PREFIX FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS
 export FAIRBOORU_KEY_VAULT_ACCESS_MODE FAIRBOORU_KEY_VAULT_ACCESS_APPROVED
-bash "$SCRIPT_DIR/fetch-key-vault-secrets.sh" "$TARGET"
+FAIRBOORU_SIGN_IN_ONLY="$sign_in_only" bash "$SCRIPT_DIR/fetch-key-vault-secrets.sh" "$TARGET"
 
 for file in .secrets.env .postgres.secrets.env .web.secrets.env .google-workspace.secrets.env; do
   [ -f "$DEPLOY_DIR/$file" ] && [ -r "$DEPLOY_DIR/$file" ] ||
@@ -449,7 +468,18 @@ setup_database() (
   PGPASSWORD=$(read_value POSTGRES_PASSWORD "$DEPLOY_DIR/.postgres.secrets.env") || exit 1
   [ -n "$PGPASSWORD" ] || exit 1
   export PGPASSWORD
-  compose_candidate run --rm --no-deps -e PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production "$@"
+  # The public Actions log must never receive database connection errors or
+  # changesets that may contain private data. Report only known setup phases.
+  compose_candidate run --rm --no-deps -e PGHOST=postgres -e PGPASSWORD app /usr/local/bin/setup-production "$@" 2>&1 |
+    awk '/^Waiting for database to start/ { print "Waiting for PostgreSQL" }
+         /^Waiting for OpenSearch/ { print "Waiting for OpenSearch" }
+         /^database appears to be uninitialized/ { print "Loading initial database schema" }
+         /^---- Creating search indices/ { print "Seeding search indices" }
+         /^---- Generating the admin user/ { print "Seeding accounts" }
+         /password authentication failed/ { print "PostgreSQL credentials do not match" }
+         /InvalidURLError/ { print "Database URL rejected" }
+         /could not translate host name/ { print "Database hostname unavailable" }
+         /ERROR:|\*\* \(/ { print "Database setup reported an error" }'
 )
 setup_database --preflight
 

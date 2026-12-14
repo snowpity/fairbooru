@@ -14,6 +14,10 @@ SECRET_PREFIX=${FAIRBOORU_KEY_VAULT_SECRET_PREFIX:-}
 OPTIONAL_SECRETS=${FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS:-}
 ACCESS_MODE=${FAIRBOORU_KEY_VAULT_ACCESS_MODE:-}
 ACCESS_APPROVED=${FAIRBOORU_KEY_VAULT_ACCESS_APPROVED:-}
+sign_in_only=${FAIRBOORU_SIGN_IN_ONLY:-false}
+if [[ $sign_in_only == true && ( $TARGET != development || -n $OPTIONAL_SECRETS ) ]]; then
+  fail 'The sign-in trial is limited to development without optional integrations.'
+fi
 
 case "$TARGET" in
   development)
@@ -154,23 +158,33 @@ write_secret_file() {
   chmod 600 "$WORK_DIR/$file"
 }
 
-write_secret_file .secrets.env \
-  SECRET_KEY_BASE secret-key-base \
-  DATABASE_URL database-url \
-  ANONYMOUS_NAME_SALT anonymous-name-salt \
-  PASSWORD_PEPPER password-pepper \
-  OTP_SECRET_KEY otp-secret-key \
-  SMTP_USERNAME smtp-username \
-  SMTP_PASSWORD smtp-password \
-  AWS_ACCESS_KEY_ID s3-access-key-id \
-  AWS_SECRET_ACCESS_KEY s3-secret-access-key
+app_secrets=(
+  SECRET_KEY_BASE secret-key-base
+  DATABASE_URL database-url
+  ANONYMOUS_NAME_SALT anonymous-name-salt
+  PASSWORD_PEPPER password-pepper
+  OTP_SECRET_KEY otp-secret-key
+)
+if [[ $sign_in_only == true ]]; then
+  # The release requires these env names even when no provider is configured.
+  # Never forward working storage or SMTP credentials to disabled endpoints.
+  write_secret_file .secrets.env "${app_secrets[@]}"
+  printf '%s\n' SMTP_USERNAME=disabled SMTP_PASSWORD=disabled >>"$WORK_DIR/.secrets.env"
+  printf '%s\n' AWS_ACCESS_KEY_ID=disabled AWS_SECRET_ACCESS_KEY=disabled >"$WORK_DIR/.web.secrets.env"
+  cat "$WORK_DIR/.web.secrets.env" >>"$WORK_DIR/.secrets.env"
+else
+  write_secret_file .secrets.env "${app_secrets[@]}" \
+    SMTP_USERNAME smtp-username \
+    SMTP_PASSWORD smtp-password \
+    AWS_ACCESS_KEY_ID s3-access-key-id \
+    AWS_SECRET_ACCESS_KEY s3-secret-access-key
+  write_secret_file .web.secrets.env \
+    AWS_ACCESS_KEY_ID web-s3-access-key-id \
+    AWS_SECRET_ACCESS_KEY web-s3-secret-access-key
+fi
 
 write_secret_file .postgres.secrets.env \
   POSTGRES_PASSWORD postgres-password
-
-write_secret_file .web.secrets.env \
-  AWS_ACCESS_KEY_ID web-s3-access-key-id \
-  AWS_SECRET_ACCESS_KEY web-s3-secret-access-key
 
 write_secret_file .google-workspace.secrets.env \
   GOOGLE_WORKSPACE_CLIENT_SECRET fairbooru-google-workspace-client-secret
