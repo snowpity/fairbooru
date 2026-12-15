@@ -1,0 +1,222 @@
+# Run with an environment-specific project directory, .env and release manifest.
+# Each project has an independent bridge, data directories and 3328 MiB memory cap
+# across its long-running services. Only the host proxy uses the loopback port.
+networks:
+  fairbooru:
+    name: ${FAIRBOORU_PROJECT_NAME:?Missing project}-private
+    ipam:
+      config:
+        - subnet: ${FAIRBOORU_PRIVATE_SUBNET:?Missing private subnet}
+
+x-service: &service
+  restart: 'on-failure:5'
+  cpu_shares: ${FAIRBOORU_CPU_SHARES:?Missing priority}
+  networks:
+    - fairbooru
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
+
+x-phoenix: &phoenix
+  <<: *service
+  image: ${FAIRBOORU_APP_IMAGE:?Missing release image}
+  pull_policy: never
+  mem_limit: 448m
+  cpus: 1
+  env_file:
+    - path: .secrets.env
+      format: raw
+    - path: .google-workspace.secrets.env
+      format: raw
+  depends_on:
+    postgres:
+      condition: service_healthy
+    opensearch:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+    mediaproc:
+      condition: service_healthy
+
+x-runtime: &runtime
+  APP_IP: 0.0.0.0
+  PORT: '4000'
+  APP_ORIGIN: ${APP_ORIGIN:?Missing public origin}
+  SITE_DOMAINS: ${SITE_DOMAINS:?Missing site domain}
+  CDN_HOST: ${CDN_HOST:?Missing CDN host}
+  FAIRBOORU_AZURE_ENVIRONMENT: ${FAIRBOORU_AZURE_ENVIRONMENT:?Missing environment}
+  FAIRBOORU_BASE_PATH: ''
+  FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing release prefix}
+  FAIRBOORU_LOCAL_STORAGE: 'false'
+  FAIRBOORU_JANNY_ORIGIN: ${FAIRBOORU_JANNY_ORIGIN:?Missing Janny origin}
+  FAIRBOORU_ART_LEADS: ${FAIRBOORU_ART_LEADS:?Missing Art lead setting}
+  FAIRBOORU_ART_ACCESS: ${FAIRBOORU_ART_ACCESS:?Missing volunteer setting}
+  FAIRBOORU_WORKSPACE_RELAY: ${FAIRBOORU_WORKSPACE_RELAY:?Missing relay setting}
+  MAILER_ADDRESS: ${MAILER_ADDRESS:?Missing sender}
+  SMTP_RELAY: ${SMTP_RELAY:?Missing SMTP relay}
+  SMTP_PORT: ${SMTP_PORT:?Missing SMTP port}
+  GOOGLE_WORKSPACE_CLIENT_ID: ${GOOGLE_WORKSPACE_CLIENT_ID:?Missing OAuth client}
+  GOOGLE_WORKSPACE_REDIRECT_URI: ${GOOGLE_WORKSPACE_REDIRECT_URI:?Missing OAuth callback}
+  GOOGLE_WORKSPACE_HOSTED_DOMAINS: ${GOOGLE_WORKSPACE_HOSTED_DOMAINS:?Missing Workspace domain}
+  S3_REGION: ${S3_REGION:?Missing object storage region}
+  S3_SCHEME: ${S3_SCHEME:?Missing object storage scheme}
+  S3_HOST: ${S3_HOST:?Missing object storage host}
+  S3_PORT: ${S3_PORT:?Missing object storage port}
+  S3_BUCKET: ${S3_BUCKET:?Missing object storage bucket}
+  PGHOST: postgres
+  PGUSER: ${PGUSER:?Missing database user}
+  PGDATABASE: ${PGDATABASE:?Missing database name}
+  POOL_SIZE: '6'
+  ERL_FLAGS: '+S 2:2'
+  OPENSEARCH_URL: http://opensearch:9200
+  REDIS_HOST: valkey
+  MEDIAPROC_ADDR: mediaproc:1500
+  ADVERT_FILE_ROOT: adverts
+  AVATAR_FILE_ROOT: avatars
+  BADGE_FILE_ROOT: badges
+  IMAGE_FILE_ROOT: images
+  TAG_FILE_ROOT: tags
+  AVATAR_URL_ROOT: /avatars
+  ADVERT_URL_ROOT: /spns
+  BADGE_URL_ROOT: /badge-img
+  TAG_URL_ROOT: /tag-img
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18.7-alpine
+    mem_limit: 384m
+    cpus: 1
+    env_file:
+      - path: .postgres.secrets.env
+        format: raw
+    environment:
+      POSTGRES_USER: ${PGUSER:?Missing database user}
+      POSTGRES_DB: ${PGDATABASE:?Missing database name}
+    volumes:
+      - type: bind
+        source: ./data/postgres
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  opensearch:
+    <<: *service
+    image: opensearchproject/opensearch:3.10.0
+    mem_limit: 1152m
+    cpus: 1
+    environment:
+      cluster.name: ${FAIRBOORU_PROJECT_NAME:?Missing project}
+      discovery.type: single-node
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      DISABLE_SECURITY_PLUGIN: 'true'
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'
+      OPENSEARCH_JAVA_OPTS: '-Xms512m -Xmx512m'
+    volumes:
+      - type: bind
+        source: ./data/opensearch
+        target: /usr/share/opensearch/data
+        bind:
+          create_host_path: false
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test:
+        ['CMD-SHELL', "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 10s
+      timeout: 8s
+      retries: 18
+      start_period: 45s
+
+  valkey:
+    <<: *service
+    image: valkey/valkey:9.2.0-alpine
+    mem_limit: 128m
+    cpus: 0.5
+    command: ['valkey-server', '--appendonly', 'yes', '--maxmemory', '80mb', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - type: bind
+        source: ./data/valkey
+        target: /data
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  mediaproc:
+    <<: *service
+    image: ${FAIRBOORU_MEDIAPROC_IMAGE:?Missing media release image}
+    pull_policy: never
+    mem_limit: 640m
+    cpus: 1
+    environment:
+      RUST_LOG: warn
+      MAGICK_THREAD_LIMIT: '1'
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/1500']
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  app:
+    <<: *phoenix
+    environment:
+      <<: *runtime
+      START_ENDPOINT: 'true'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:4000/sessions/new']
+      interval: 20s
+      timeout: 10s
+      retries: 12
+      start_period: 90s
+
+  worker:
+    <<: *phoenix
+    environment:
+      <<: *runtime
+      START_WORKER: 'true'
+    healthcheck:
+      test: ['CMD-SHELL', 'pidof beam.smp >/dev/null']
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+
+  web:
+    <<: *service
+    image: ${FAIRBOORU_WEB_IMAGE:?Missing web release image}
+    pull_policy: never
+    mem_limit: 128m
+    cpus: 0.5
+    env_file:
+      - path: .web.secrets.env
+        format: raw
+    environment:
+      FAIRBOORU_CADDY_TRUSTED_IP: ${FAIRBOORU_CADDY_TRUSTED_IP:?Missing trusted gateway IP}
+      S3_ENDPOINT: '${S3_SCHEME:?Missing scheme}://${S3_HOST:?Missing host}:${S3_PORT:?Missing port}'
+      S3_BUCKET: ${S3_BUCKET:?Missing bucket}
+      FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing release prefix}
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${FAIRBOORU_WEB_PORT:?Missing loopback port}:80'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1/sessions/new']
+      interval: 15s
+      timeout: 8s
+      retries: 12
+      start_period: 30s

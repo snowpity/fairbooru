@@ -15,6 +15,10 @@ defmodule Philomena.Archive.Janny do
   @doc "Use live lead grants while retaining Workspace sign-in before volunteer activation."
   def staging_leads?, do: Application.get_env(:philomena, :art_leads, false)
 
+  @doc "Require a current lead appointment even when volunteer sign-in is closed."
+  def lead_required?,
+    do: enabled?() or Application.get_env(:philomena, :art_leads_required, false)
+
   def resolve(:workspace, subject) when is_binary(subject) and byte_size(subject) in 1..255,
     do: resolve_subject(Philomena.Workspace.issuer(), subject, :workspace)
 

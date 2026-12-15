@@ -1,0 +1,12 @@
+[Unit]
+Description=Fairbooru release service
+RequiresMountsFor=/srv/fairbooru
+After=network-online.target docker.service fairbooru-meter.service
+Requires=docker.service fairbooru-meter.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=90min
+ExecStart=/usr/bin/flock -w 5 /run/fairbooru.lock /usr/bin/python3 -B /opt/fairbooru/scripts/azure/host.py sync

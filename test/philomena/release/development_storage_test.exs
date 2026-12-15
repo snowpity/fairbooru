@@ -15,14 +15,21 @@ defmodule Philomena.Release.DevelopmentStorageTest do
     secret_access_key: "synthetic-secret"
   ]
   @etag ~s("synthetic-version")
+  @r2 String.duplicate("a", 32) <> ".r2.cloudflarestorage.com"
 
   setup do
-    origin = System.get_env("APP_ORIGIN")
-    keys = [:s3_primary_options, :s3_primary_bucket, :s3_object_prefix]
+    env =
+      Map.new(~w(APP_ORIGIN FAIRBOORU_AZURE_ENVIRONMENT FAIRBOORU_LOCAL_STORAGE), fn key ->
+        {key, System.get_env(key)}
+      end)
+
+    keys = [:s3_primary_options, :s3_primary_bucket, :s3_object_prefix, :s3_secondary_bucket]
     previous = Map.new(keys, &{&1, Application.fetch_env(:philomena, &1)})
 
     on_exit(fn ->
-      if origin, do: System.put_env("APP_ORIGIN", origin), else: System.delete_env("APP_ORIGIN")
+      for {key, value} <- env do
+        if value, do: System.put_env(key, value), else: System.delete_env(key)
+      end
 
       Enum.each(previous, fn
         {key, {:ok, value}} -> Application.put_env(:philomena, key, value)
@@ -35,6 +42,70 @@ defmodule Philomena.Release.DevelopmentStorageTest do
     Application.put_env(:philomena, :s3_primary_bucket, "fairbooru")
     Application.put_env(:philomena, :s3_object_prefix, "fairbooru-dev")
     :ok
+  end
+
+  test "production signs two conditional range reads and deletes only its own R2 probe" do
+    production()
+    stub_store(:normal, @r2, 443)
+    assert :ok = Release.verify_production_storage()
+    assert_received {:store, "HEAD", path}
+    assert path =~ ~r|^/org-private/fairbooru-prod/images/storage-probe/[a-f0-9]{48}/full\.png$|
+
+    for expected <- ~w(PUT HEAD GET GET DELETE HEAD) do
+      assert_received {:store, method, ^path}
+      assert method == expected
+    end
+
+    refute_received {:store, _, _}
+  end
+
+  test "production refuses development, disabled and unapproved storage before any request" do
+    stub_store(:normal, @r2, 443)
+
+    reject = fn ->
+      assert_raise RuntimeError,
+                   "Production storage check failed during target validation.",
+                   fn ->
+                     Release.verify_production_storage()
+                   end
+    end
+
+    reject.()
+    options = production()
+
+    for {key, value} <- [
+          {:s3_object_prefix, "fairbooru-dev"},
+          {:s3_primary_bucket, "disabled"},
+          {:s3_secondary_bucket, "other"},
+          {:s3_primary_options, Keyword.put(options, :host, "store")},
+          {:s3_primary_options, Keyword.put(options, :host, @r2 <> ".invalid")},
+          {:s3_primary_options, Keyword.put(options, :scheme, "http")},
+          {:s3_primary_options, Keyword.put(options, :secret_access_key, "disabled")}
+        ] do
+      previous = Application.get_env(:philomena, key)
+      Application.put_env(:philomena, key, value)
+      reject.()
+      Application.put_env(:philomena, key, previous)
+    end
+
+    System.put_env("FAIRBOORU_LOCAL_STORAGE", "true")
+    reject.()
+    refute_received {:store, _, _}
+  end
+
+  defp production do
+    System.put_env(%{
+      "APP_ORIGIN" => "https://fairbooru.org",
+      "FAIRBOORU_AZURE_ENVIRONMENT" => "production",
+      "FAIRBOORU_LOCAL_STORAGE" => "false"
+    })
+
+    options = Keyword.merge(@options, scheme: "https", host: @r2, port: "443", region: "auto")
+    Application.put_env(:philomena, :s3_primary_options, options)
+    Application.put_env(:philomena, :s3_primary_bucket, "org-private")
+    Application.put_env(:philomena, :s3_object_prefix, "fairbooru-prod")
+    Application.delete_env(:philomena, :s3_secondary_bucket)
+    options
   end
 
   test "each run signs all requests and removes only the unique PNG it verified" do
@@ -115,14 +186,14 @@ defmodule Philomena.Release.DevelopmentStorageTest do
     end
   end
 
-  defp stub_store(mode) do
+  defp stub_store(mode, host \\ "store", port \\ 8080) do
     owner = self()
     store = start_supervised!({Agent, fn -> :empty end})
 
     Req.Test.stub(ArchiveObject, fn conn ->
       send(owner, {:store, conn.method, conn.request_path})
-      assert conn.host == "store"
-      assert conn.port == 8080
+      assert conn.host == host
+      assert conn.port == port
       assert ["AWS4-HMAC-SHA256 " <> _] = get_req_header(conn, "authorization")
       respond(conn, store, mode)
     end)

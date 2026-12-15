@@ -48,7 +48,14 @@ defmodule Philomena.Release do
   @spec verify_development_storage() :: :ok
   def verify_development_storage do
     load_app()
-    Philomena.Release.DevelopmentStorage.verify!()
+    Philomena.Release.StorageProbe.verify!(:development)
+  end
+
+  @doc "Check the configured production R2 bucket before upgrading the database."
+  @spec verify_production_storage() :: :ok
+  def verify_production_storage do
+    load_app()
+    Philomena.Release.StorageProbe.verify!(:production)
   end
 
   def update_channels do

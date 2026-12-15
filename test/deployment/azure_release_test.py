@@ -1,0 +1,234 @@
+"""Offline deployment boundary and failure-path tests. No account or Docker required."""
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/azure"))
+
+import cloud
+import contract as c
+import host
+import provision
+import publish
+
+
+def request(target="dev"):
+    data = {"revision": "c" * 40, "run": "123-1", "target": target}
+    if target == "dev":
+        data["images"] = {service: {"digest": "sha256:" + "a" * 64, "sha256": "b" * 64}
+                          for service in c.SERVICES}
+    else:
+        data["promote"] = "122-1"
+    return data
+
+
+def config(target="dev"):
+    values = c.template(target)
+    values["GOOGLE_WORKSPACE_CLIENT_ID"] = "123-client.apps.googleusercontent.com"
+    if target == "prod":
+        values.update(S3_HOST="b" * 32 + ".r2.cloudflarestorage.com", S3_BUCKET="org-art")
+    return values
+
+
+def secret(name):
+    if name.endswith("database-url"):
+        return "postgres://philomena:x%40foo@postgres:5432/philomena"
+    if name.endswith("postgres-password"):
+        return "x@foo"
+    if name.endswith("crucible-identity"):
+        return "b" * 20
+    if name.endswith("crucible-credential"):
+        return "c" * 64
+    return name
+
+
+class Boundary(unittest.TestCase):
+    def test_workflow_only_accepts_verified_master(self):
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
+        for guard in ("github.ref == 'refs/heads/master'", "vars.FAIRBOORU_AZURE_READY == 'true'",
+                      "github.event.workflow_run.event == 'push'", "github.event.workflow_run.head_repository",
+                      "head_sha=$REVISION", "FAIRBOORU_PRODUCTION_ENABLED", "actions/workflows/ci.yml",
+                      "environment: " + "$" + "{{ needs.validate.outputs.target }}", "DEVELOPMENT_RUN"):
+            self.assertIn(guard, workflow)
+        self.assertEqual(workflow.count("id-token: write"), 1)
+        self.assertNotIn("id-token: write", workflow.partition("  release:\n")[0])
+        for forbidden in ("self-hosted", "az vm", "az keyvault", "AZURE_CLIENT_SECRET", "scripts/unraid"):
+            self.assertNotIn(forbidden, workflow)
+
+    def test_only_fixed_release_data(self):
+        for target in c.TARGETS:
+            valid = request(target)
+            self.assertEqual(c.validate(valid, target), valid)
+            for override in ({"target": "other"}, {"run": "../../x"}, {"revision": "latest"},
+                             {"script": "echo bad"}, {"run": "2-0"}):
+                with self.assertRaises(ValueError):
+                    c.validate(valid | override, target)
+        with self.assertRaises(ValueError):
+            c.validate(request("prod") | {"images": {}}, "prod")
+        invalid = request()
+        invalid["images"]["app"]["digest"] += ":latest"
+        with self.assertRaises(ValueError):
+            c.validate(invalid, "dev")
+        self.assertGreater(c.order("20-1"), c.order("9-2"))
+
+    def test_no_configuration_or_environment_injection(self):
+        for value in ("X=abc\nX=foo", "X=a$HOME", "X=a b", "X=a\nnot-an-assignment"):
+            with self.assertRaises(ValueError):
+                c.parse_env(value)
+        for env in (config() | {"COMPOSE_FILE": "/etc/shadow"}, config("prod"),
+                    config() | {"SMTP_RELAY": "smtp-relay.gmail.com"}, c.template("dev"),
+                    config() | {"SITE_DOMAINS": "fairbooru.org"}):
+            with self.assertRaises(ValueError):
+                c.check_config("dev", env)
+        with self.assertRaises(ValueError):
+            c.check_config("prod", config("prod") | {"S3_BUCKET": "disabled"})
+        with self.assertRaises(ValueError):
+            c.env_text({"PGPASSWORD": "x\nEXTRA=1"})
+
+    def test_no_storage_secrets_cross_environments(self):
+        for target in c.TARGETS:
+            reads = []
+            files, pg = c.credentials(target, config(target), lambda key: reads.append(key) or secret(key))
+            self.assertEqual(pg, "x@foo")
+            self.assertTrue(all(key == c.GOOGLE or key.startswith("fairbooru-" + c.TARGETS[target] + "-")
+                                for key in reads))
+            self.assertNotIn("DATABASE_URL", files[".web.secrets.env"])
+            self.assertNotIn("GOOGLE_WORKSPACE_CLIENT_SECRET", files[".secrets.env"])
+            self.assertEqual("storage/identity" in files, target == "dev")
+            self.assertEqual(any("s3-" in key for key in reads), target == "prod")
+            self.assertFalse(any("smtp" in key for key in reads))
+            self.assertEqual(c.parse_env(c.env_text(config(target))), config(target))
+
+    def test_database_secret_and_user_must_match(self):
+        with self.assertRaises(ValueError):
+            c.credentials("dev", config() | {"PGUSER": "other"}, secret)
+        with self.assertRaises(ValueError):
+            c.database("postgres://user:pw@remote/db", "pw")
+        with self.assertRaises(ValueError):
+            c.database("postgres://user:pw@postgres/db?host=other", "pw")
+
+    def test_secret_transfer_is_scoped_and_does_not_overwrite(self):
+        self.assertEqual(set(provision.allowlist("dev")) & set(provision.allowlist("prod")), {c.GOOGLE})
+        with tempfile.TemporaryDirectory() as tmp, patch("provision.inventory") as listings, \
+                patch("provision.value", side_effect=["old", "different"]), patch("provision.az") as write:
+            listings.return_value = {c.GOOGLE: {"enabled": True}, "janny-secret": {"enabled": True}}
+            with self.assertRaisesRegex(ValueError, "Different destination"):
+                provision.transfer({"developmentVaultName": "dev"}, Path(tmp))
+            write.assert_not_called()
+
+    def test_blob_host_must_be_azure(self):
+        with patch("cloud.settings", return_value={"storageAccountName": "a.com/path"}), \
+                patch("cloud.token") as token:
+            with self.assertRaises(ValueError):
+                cloud.read_blob("dev-config", "runtime.env")
+            token.assert_not_called()
+
+    def test_publish_production_uses_no_image_transport(self):
+        env = dict(TARGET="production", ACCOUNT="fbtest", GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1",
+                   REVISION="c" * 40, DEVELOPMENT_RUN="122-1")
+        with tempfile.TemporaryDirectory() as tmp, patch("publish.time.sleep"), \
+                patch("publish.subprocess.run") as run, patch("publish.az_blob") as az, \
+                patch("publish.subprocess.check_output", return_value=env["REVISION"]), \
+                patch.dict(os.environ, env | {"GITHUB_STEP_SUMMARY": tmp + "/summary"}):
+            Path(tmp, "status.json").write_text(json.dumps({"release": request("prod"), "healthy": True}))
+            publish.publish(Path(tmp))
+            self.assertEqual(json.loads(Path(tmp, "desired.json").read_bytes()), request("prod"))
+            self.assertEqual([m.args[2] for m in az.call_args_list], ["prod-releases", "prod-status"])
+            run.assert_not_called()
+
+
+class Host(unittest.TestCase):
+    def setUp(self):
+        self.disk = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.dir = self.disk / "dev"
+        self.dir.mkdir()
+        for name in ("DATA", "POLICY", "GUARD", "RUN"):
+            self.enterContext(patch.object(host, name, self.disk))
+        self.enterContext(patch("builtins.print"))
+        self.req = request()
+        self.previous = {"request": self.req, "config": config(), "images": self.req["images"], "ids": {}}
+        (self.disk / "dev-approved").touch()
+        self.read = self.enterContext(patch("cloud.read_blob", return_value=c.env_text(config())))
+        self.put = self.enterContext(patch("cloud.put_blob"))
+        for name in ("start", "start_data", "render", "preflight", "prune", "backup", "compose",
+                     "import_images", "check_images", "health"):
+            setattr(self, name, self.enterContext(patch.object(host, name)))
+        self.render.return_value = "mock-password"
+        self.import_images.return_value = dict(self.previous)
+
+    def test_backup_failure_restarts_prior_without_migrating(self):
+        self.backup.side_effect = RuntimeError()
+        with self.assertRaises(RuntimeError):
+            host.deploy("dev", self.req, self.previous)
+        self.start.assert_called_once_with("dev", self.previous)
+        self.assertFalse((self.dir / "interrupted").exists())
+        self.assertEqual([m.args[1] for m in self.compose.call_args_list], ["run", "stop"])
+        self.assertNotIn("mock-password", self.compose.call_args_list[0].args)
+
+    def test_interrupted_migration_blocks_replay(self):
+        self.compose.side_effect = [None, None, RuntimeError(), None]
+        with self.assertRaises(RuntimeError):
+            host.deploy("dev", self.req, self.previous)
+        self.assertTrue((self.dir / "interrupted").exists())
+        self.assertEqual(self.compose.call_args.args[1], "stop")
+        self.start.assert_not_called()
+        with self.assertRaises(ValueError):
+            host.sync("dev")
+
+    def test_preflight_failure_does_not_stop_services(self):
+        self.preflight.side_effect = RuntimeError()
+        with self.assertRaises(RuntimeError):
+            host.deploy("dev", self.req, self.previous)
+        self.compose.assert_not_called()
+        self.assertFalse((self.dir / "interrupted").exists())
+
+    def test_promote_only_verified_approved_current_release(self):
+        (self.dir / "active.json").write_text(json.dumps(self.previous))
+        promote = request("prod") | {"promote": self.req["run"]}
+        with self.assertRaises(ValueError):
+            host.promotion(promote)
+        (self.disk / "promote-123-1").touch()
+        with self.assertRaises(ValueError):
+            host.promotion(request("prod"))
+        with self.assertRaises(ValueError):
+            host.promotion(promote | {"revision": "d" * 40})
+        self.assertEqual(host.promotion(promote), self.previous)
+        self.health.assert_called_once()
+        self.check_images.assert_called_once()
+
+    def test_retry_status_without_redeploying(self):
+        self.read.return_value = json.dumps(self.req)
+        self.put.side_effect = [RuntimeError(), None]
+        with patch("host.deploy") as deploy:
+            with self.assertRaises(RuntimeError):
+                host.sync("dev")
+            self.assertTrue((self.dir / "pending.json").exists())
+            host.sync("dev")
+            deploy.assert_called_once()
+            self.assertEqual(self.put.call_count, 2)
+            self.assertFalse((self.dir / "pending.json").exists())
+
+    def test_reboot_restores_active_release_without_new_request(self):
+        (self.dir / "active.json").write_text(json.dumps(self.previous))
+        self.read.return_value = None
+        host.sync("dev")
+        self.check_images.assert_called_once()
+        self.preflight.assert_called_once()
+        self.start.assert_called_once_with("dev", self.previous)
+
+    def test_fresh_install_only_records_healthy_release(self):
+        host.deploy("dev", self.req, None)
+        self.backup.assert_not_called()
+        self.start.assert_called_once()
+        self.assertEqual(host.record(self.dir / "active.json"), self.previous)
+        self.assertFalse((self.dir / "interrupted").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

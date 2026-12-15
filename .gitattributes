@@ -10,3 +10,6 @@
 # Spec Kit verifies managed files by their byte hashes, including on Windows.
 .github/skills/speckit-*/SKILL.md text eol=lf
 .specify/** text eol=lf
+infra/** text eol=lf
+scripts/azure/** text eol=lf
+docker/azure/** text eol=lf

@@ -272,7 +272,7 @@ defmodule PhilomenaWeb.UserAuth do
     with true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain),
          %{} = user <- Users.get_workspace_session_user(token, sub) do
       cond do
-        Janny.enabled?() -> resolve_session(user, :workspace, sub, session[:version])
+        Janny.lead_required?() -> resolve_session(user, :workspace, sub, session[:version])
         Janny.staging_leads?() -> staged_session(user, sub, session[:version])
         true -> {user, :workspace, nil}
       end

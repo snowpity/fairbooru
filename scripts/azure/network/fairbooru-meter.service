@@ -1,0 +1,23 @@
+[Unit]
+Description=Fairbooru VM outbound traffic guard
+RequiresMountsFor=/srv/fairbooru
+Wants=network-online.target
+After=network-online.target nftables.service
+Before=docker.service caddy.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -B /opt/fairbooru/scripts/azure/network/vm.py meter
+Restart=on-failure
+RestartSec=5
+WatchdogSec=45
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ReadWritePaths=/srv/fairbooru/guard
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+
+[Install]
+RequiredBy=docker.service caddy.service
+WantedBy=multi-user.target

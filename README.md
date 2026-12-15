@@ -5,7 +5,7 @@
 **Developing Fairbooru for Mare Fair?** Start with the [architecture and asset lifecycle](docs/architecture.md)
 to see where data lives and which access checks apply. Use the [team's Spec Kit guide](docs/spec-kit.md)
 to take a proposed change from requirements to implementation. The instructions below describe the inherited Philomena stack.
-See the [Crucible deployment runbook](docs/unraid-deployment.md) for host setup and release steps.
+See the [Azure migration and deployment runbook](docs/azure-deployment.md) for hosting, release and recovery steps.
 
 ## Getting Started
 
@@ -69,13 +69,10 @@ If you are using a platform which uses cgroups v2 by default (Fedora 31+), use `
 
 ## Deployment
 
-[Fairbooru Unraid deployment](.github/workflows/deploy.yml) runs on pushes to
-`master`. GitHub-hosted runners build the release images. The `fairbooru-dev`
-runner on Crucible serves a static development page until vault access is
-approved. It leaves an existing archive release in place. Production requires
-a manual dispatch from `master` and independent approval.
-
-Each environment uses its own OIDC identity and secret prefix in `janny-keys`.
-Both read the same Google Workspace client secret. The
-[Unraid deployment runbook](docs/unraid-deployment.md) lists the required
-names, host settings and checks before switching to the full archive.
+[Fairbooru Azure deployment](.github/workflows/deploy.yml) waits for a successful
+build of the current `master` and explicit Azure readiness. Development uses a
+private tunnel to the [Crucible disk 3 bucket](docs/azure-network.md). Production
+requires manual promotion of a healthy development release and its own store.
+Each stack has a separate vault, configuration and data directories. See the
+[runbook](docs/azure-deployment.md) before activating either environment.
+The [original host instructions](docs/unraid-deployment.md) remain for recovery.

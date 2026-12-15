@@ -10,6 +10,20 @@ on:
   pull_request:
 
 jobs:
+  azure:
+    name: 'Check Azure infrastructure and deployment isolation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: az bicep build --file infra/main.bicep --stdout | python3 -B infra/check.py
+      - run: python3 -B -m unittest discover -s test/deployment -p 'azure_*_test.py'
+      - run: python3 -B test/deployment/azure-network-test.py
+      - run: node test/deployment/azure-runtime-test.mjs
+
   unraid:
     name: 'Check deployment and shared bucket isolation'
     runs-on: ubuntu-latest
@@ -39,6 +53,7 @@ jobs:
 
       - run: docker compose pull
       - run: docker compose build
+      - run: docker compose run --rm --no-deps -T -e MIX_ENV=test app elixir test/deployment/azure-runtime.exs
       - name: Run tests
         run: ./scripts/philomena.sh test
       - name: Exercise private development storage against S3Proxy

@@ -1,0 +1,30 @@
+# Host proxy. Only the web container handles assets and forwards archive requests.
+(fairbooru) {
+	root * /srv/fairbooru/guard
+	header Strict-Transport-Security "max-age=31536000"
+	@maintenance file /maintenance
+	route {
+		respond @maintenance "Fairbooru is under maintenance." 503
+		respond @paused "Fairbooru is currently unavailable." 503
+
+		request_body {
+			max_size 130MiB
+		}
+		reverse_proxy 127.0.0.1:{args[0]} {
+			header_up -Forwarded
+			header_up -X-Forwarded-Prefix
+			header_up -CF-Connecting-IP
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}
+
+dev.fairbooru.org {
+	@paused file /dev-paused /dev-storage-down
+	import fairbooru 8091
+}
+
+fairbooru.org {
+	@paused not file /prod-enabled
+	import fairbooru 8092
+}
