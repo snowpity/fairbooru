@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from contract import (APP, GOOGLE, ROOT, S3, TARGETS, checksum, check_config, database,
+from contract import (APP, GOOGLE, PLACEHOLDERS, ROOT, S3, TARGETS, checksum, check_config, database,
                       env_text, require, template)
 
 GROUP = "fairbooru"
@@ -67,6 +67,9 @@ def transfer(data, directory):
                 print("Absent or disabled", key)
                 continue
             original = value(SOURCE, key)
+            if not original or original.strip().lower() in PLACEHOLDERS:
+                print("Pending setup", key)
+                continue
             if key in existing:
                 require(existing[key]["enabled"] and value(vault, key) == original,
                         "Different destination value. Review rotation for " + key)

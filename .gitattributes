@@ -13,3 +13,4 @@
 infra/** text eol=lf
 scripts/azure/** text eol=lf
 docker/azure/** text eol=lf
+docker/production/setup-production text eol=lf

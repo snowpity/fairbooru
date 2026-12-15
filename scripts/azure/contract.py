@@ -21,6 +21,7 @@ APP = {
 S3 = {"AWS_ACCESS_KEY_ID": "s3-access-key-id", "AWS_SECRET_ACCESS_KEY": "s3-secret-access-key"}
 HEX = r"[0-9a-f]{64}"
 RUN = r"[1-9][0-9]{0,18}-[1-9][0-9]{0,4}"
+PLACEHOLDERS = {"disabled", "placeholder", "replace-me", "pending", "__fairbooru_fill_me__"}
 
 
 def require(ok, message="Invalid deployment input"):
@@ -109,7 +110,7 @@ def credentials(target, config, read):
 
     def get(suffix):
         value = read(GOOGLE if suffix == GOOGLE else f"fairbooru-{TARGETS[target]}-{suffix}")
-        require(value and value.lower() not in ("disabled", "placeholder", "replace-me", "pending"))
+        require(value and value.strip().lower() not in PLACEHOLDERS, "Secret is still a placeholder")
         return value
 
     app = {key: get(suffix) for key, suffix in APP.items()}

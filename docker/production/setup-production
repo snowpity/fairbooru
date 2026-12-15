@@ -50,7 +50,13 @@ sql() {
 }
 
 table_exists() {
-  [ "$(sql -c "SELECT to_regclass('public.$1') IS NOT NULL")" = t ]
+  # pg_isready can succeed even when this release cannot authenticate.
+  found=$(sql -c "SELECT to_regclass('public.$1') IS NOT NULL") || exit 1
+  case "$found" in
+    t) return 0 ;;
+    f) return 1 ;;
+    *) exit 1 ;;
+  esac
 }
 
 # Version names end up in SQL and in paths, so only plain ones are accepted.
@@ -75,8 +81,12 @@ known_versions() {
 # Versions whose release migrations have not been applied to this database.
 pending_versions() {
   for version in $(known_versions); do
-    if ! table_exists release_migrations ||
-      [ -z "$(sql -c "SELECT 1 FROM release_migrations WHERE version = '$version'")" ]; then
+    if ! table_exists release_migrations; then
+      echo "$version"
+      continue
+    fi
+    applied=$(sql -c "SELECT 1 FROM release_migrations WHERE version = '$version'") || exit 1
+    if [ -z "$applied" ]; then
       echo "$version"
     fi
   done
@@ -107,6 +117,9 @@ done
 
 if table_exists schema_migrations; then
   initialized=true
+elif [ "${FAIRBOORU_REQUIRE_INITIALIZED:-false}" = true ]; then
+  echo "Expected an existing database. Check the mount and connection settings." >&2
+  exit 1
 else
   initialized=false
 fi
@@ -119,7 +132,8 @@ if [ "$mode" = preflight ]; then
 
   failed=false
 
-  for version in $(pending_versions); do
+  pending=$(pending_versions)
+  for version in $pending; do
     run_step "$version" preflight || failed=true
   done
 

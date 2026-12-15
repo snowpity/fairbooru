@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -49,6 +50,22 @@ def secret(name):
 
 
 class Boundary(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "uses the release shell")
+    def test_database_preflight_requires_a_real_query(self):
+        script = """
+        pg_isready() { return 0; }
+        wget() { return 0; }
+        psql() { if [ "$REPLY" = fail ]; then return 2; fi; echo "$REPLY"; }
+        set -- --preflight
+        . docker/production/setup-production
+        """
+        for result, existing, ok in (("fail", "false", False), ("", "false", False),
+                                     ("f", "true", False), ("f", "false", True), ("t", "true", True)):
+            with self.subTest(result=result, existing=existing):
+                run = subprocess.run(["sh", "-ec", script], cwd=ROOT, capture_output=True,
+                                     env=dict(os.environ, REPLY=result, FAIRBOORU_REQUIRE_INITIALIZED=existing))
+                self.assertEqual(run.returncode == 0, ok, run.stderr)
+
     def test_workflow_only_accepts_verified_master(self):
         workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
         for guard in ("github.ref == 'refs/heads/master'", "vars.FAIRBOORU_AZURE_READY == 'true'",
@@ -104,6 +121,17 @@ class Boundary(unittest.TestCase):
             self.assertEqual(any("s3-" in key for key in reads), target == "prod")
             self.assertFalse(any("smtp" in key for key in reads))
             self.assertEqual(c.parse_env(c.env_text(config(target))), config(target))
+
+    def test_legacy_vault_sentinel_is_never_activated(self):
+        marker = "__FAIRBOORU_FILL_ME__"
+        for target in c.TARGETS:
+            with self.assertRaisesRegex(ValueError, "placeholder"):
+                c.credentials(target, config(target), lambda name: marker if name == c.GOOGLE else secret(name))
+        with tempfile.TemporaryDirectory() as tmp, patch("provision.inventory") as listings, \
+                patch("provision.value", return_value=marker), patch("provision.az") as write, patch("builtins.print"):
+            listings.return_value = {c.GOOGLE: {"enabled": True}}
+            provision.transfer({"developmentVaultName": "dev", "productionVaultName": "prod"}, Path(tmp))
+            write.assert_not_called()
 
     def test_database_secret_and_user_must_match(self):
         with self.assertRaises(ValueError):
@@ -221,6 +249,17 @@ class Host(unittest.TestCase):
         self.check_images.assert_called_once()
         self.preflight.assert_called_once()
         self.start.assert_called_once_with("dev", self.previous)
+
+    def test_docker_restart_recovers_without_host_reboot(self):
+        (self.dir / "active.json").write_text(json.dumps(self.previous))
+        (self.dir / "booted").write_text("1" * 32)
+        self.read.return_value = None
+        with patch("host.docker_invocation", return_value="1" * 32):
+            host.sync("dev")
+            self.start.assert_not_called()
+        with patch("host.docker_invocation", return_value="2" * 32):
+            host.sync("dev")
+            self.start.assert_called_once_with("dev", self.previous)
 
     def test_fresh_install_only_records_healthy_release(self):
         host.deploy("dev", self.req, None)

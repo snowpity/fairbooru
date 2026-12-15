@@ -169,7 +169,7 @@ def start_data(target):
         require(not path.is_symlink())
         compose(target, "run", "--rm", "-T", "--no-deps", "--user", "0:0", "--entrypoint",
                 "/bin/sh", service, "-c", f'chown "$(id -u {service}):$(id -g {service})" {mount}')
-    compose(target, "up", "-d", "--wait", "--wait-timeout", "300", *STATEFUL)
+    compose(target, "up", "-d", "--no-recreate", "--wait", "--wait-timeout", "300", *STATEFUL)
 
 
 def preflight(target, config):
@@ -186,11 +186,18 @@ def preflight(target, config):
         probe("Philomena.Mailer.WorkspaceRelay.verify!()")
 
 
+def docker_invocation():
+    invocation = command("systemctl", "show", "--property=InvocationID", "--value", "docker.service")
+    require(re.fullmatch("[a-f0-9]{32}", invocation))
+    return invocation
+
+
 def start(target, release):
+    invocation = docker_invocation()
     compose(target, "up", "-d", "--no-deps", "--force-recreate", "--wait",
             "--wait-timeout", "270", *APPLICATION)
     health(target, release)
-    write(RUN / target / "booted", release["request"]["run"])
+    write(RUN / target / "booted", invocation)
 
 
 def backup(target):
@@ -201,6 +208,8 @@ def deploy(target, request, previous):
     directory = DATA / target
     print(target, "validating images and settings", flush=True)
     config = parse_env(cloud.read_blob(target + "-config", "runtime.env"))
+    if previous:
+        require(all(config[k] == previous["config"][k] for k in ("PGUSER", "PGDATABASE")))
     release = import_images(request)
     release["config"] = config
     password = render(target, release)
@@ -209,8 +218,10 @@ def deploy(target, request, previous):
     start_data(target)
 
     def setup(*args):
+        initialized = "true" if previous else "false"
         compose(target, "run", "--rm", "--no-deps", "-T", "-e", "PGHOST=postgres",
-                "-e", "PGPASSWORD", "app", "/usr/local/bin/setup-production",
+                "-e", "PGPASSWORD", "-e", "FAIRBOORU_REQUIRE_INITIALIZED=" + initialized,
+                "app", "/usr/local/bin/setup-production",
                 *args, extra={"PGPASSWORD": password})
 
     setup("--preflight")
@@ -253,8 +264,9 @@ def sync(target):
         report(target, pending)
     require(not (directory / "interrupted").exists(), "Operator recovery required")
     previous = record(directory / "active.json")
-    if previous and not (RUN / target / "booted").exists():
-        print(target, "recovering current release after boot", flush=True)
+    booted = RUN / target / "booted"
+    if previous and (not booted.exists() or booted.read_text() != docker_invocation()):
+        print(target, "recovering current release after host or Docker restart", flush=True)
         check_images(target, previous)
         render(target, previous)
         preflight(target, previous["config"])
