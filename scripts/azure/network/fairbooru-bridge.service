@@ -1,0 +1,16 @@
+[Unit]
+Description=Fairbooru private development storage bridge
+Requires=docker.service fairbooru-meter.service
+After=docker.service fairbooru-meter.service
+PartOf=docker.service
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/fairbooru/scripts/azure/network/vm.py restore
+ExecStopPost=/usr/bin/install -m 0644 /dev/null /srv/fairbooru/guard/dev-storage-down
+ExecStopPost=/bin/bash /opt/fairbooru/scripts/azure/network/bridge.sh azure stop
+Restart=always
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

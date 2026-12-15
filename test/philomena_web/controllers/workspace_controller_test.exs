@@ -50,6 +50,42 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
+  test "production requires active leads while volunteer sign-in remains closed", ctx do
+    for {key, value} <- [art_access: false, art_leads: true, art_leads_required: true] do
+      old = Application.fetch_env(:philomena, key)
+      Application.put_env(:philomena, key, value)
+
+      on_exit(fn ->
+        case old do
+          {:ok, previous} -> Application.put_env(:philomena, key, previous)
+          :error -> Application.delete_env(:philomena, key)
+        end
+      end)
+    end
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(false, [], 0)
+    denied = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert denied.status == 403
+    refute Repo.get_by(User, google_subject: @subject)
+    assert get(ctx.conn, "/invitations/accept").status == 404
+
+    all = ~w(view_private create_asset edit_tags publish_asset delete_asset)
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(true, all, 3)
+    lead = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert get_session(lead, :workspace_session).version == 3
+    expect_lead(true, all, 3)
+    assert html_response(get(lead, "/archive/actions"), 200) =~ "Publish"
+    expect_lead(false, [], 0)
+    assert get(lead, "/account/binding").status == 401
+    Req.Test.expect(Philomena.Archive.Grants, &send_resp(&1, 503, ""))
+    assert get(lead, "/account/binding").status == 401
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "lead staging binds privileges to a fresh login and keeps other members public-only",
        ctx do
     Application.put_env(:philomena, :art_leads, true)

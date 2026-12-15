@@ -107,19 +107,22 @@ json_config =
 config :philomena,
   config: json_config
 
-config :exq,
-  host: System.get_env("REDIS_HOST", "localhost"),
-  queues: [
-    {"videos", 2},
-    {"images", 4},
-    {"indexing", 12},
-    {"notifications", 2}
-  ]
+azure = System.get_env("FAIRBOORU_AZURE_ENVIRONMENT")
 
-if is_nil(System.get_env("START_WORKER")) do
-  # Make queueing available but don't process any jobs
-  config :exq, queues: []
-end
+queues =
+  cond do
+    is_nil(System.get_env("START_WORKER")) ->
+      []
+
+    azure in ["development", "production"] ->
+      # Both environments share a two-core VM.
+      [{"videos", 1}, {"images", 1}, {"indexing", 2}, {"notifications", 1}]
+
+    true ->
+      [{"videos", 2}, {"images", 4}, {"indexing", 12}, {"notifications", 2}]
+  end
+
+config :exq, host: System.get_env("REDIS_HOST", "localhost"), queues: queues
 
 # S3/Object store config
 {storage_id, storage_secret} =
@@ -203,31 +206,76 @@ if config_env() == :prod do
   origin = System.get_env("FAIRBOORU_JANNY_ORIGIN")
   token = String.trim(System.get_env("FAIRBOORU_JANNY_TOKEN", ""))
   disk3 = System.get_env("FAIRBOORU_LOCAL_STORAGE") == "true"
-  paired = disk3 and (origin not in [nil, ""] or token != "")
+
+  # Unraid stages lead grants alongside its storage overlay. Azure requires an
+  # explicit lead policy with either storage backend, before enabling email.
+  paired =
+    case {azure, System.get_env("FAIRBOORU_ART_LEADS")} do
+      {nil, nil} ->
+        disk3 and (origin not in [nil, ""] or token != "")
+
+      {"development", "true"} when disk3 and archive_origin == "https://dev.fairbooru.org" ->
+        true
+
+      {"production", "true"} when not disk3 and archive_origin == "https://fairbooru.org" ->
+        host = System.fetch_env!("S3_HOST")
+
+        unless System.fetch_env!("S3_SCHEME") == "https" and System.fetch_env!("S3_PORT") == "443" and
+                 Regex.match?(~r/\A[0-9a-f]{32}\.r2\.cloudflarestorage\.com\z/, host) and
+                 System.fetch_env!("S3_REGION") == "auto" and
+                 System.fetch_env!("S3_BUCKET") not in ["", "disabled"] and
+                 storage_id not in ["", "disabled"] and storage_secret not in ["", "disabled"] and
+                 is_nil(System.get_env("ALT_S3_BUCKET")) do
+          raise "Azure production requires its own HTTPS object storage and credentials."
+        end
+
+        true
+
+      _ ->
+        raise "Azure requires the matching archive origin, storage and Art lead policy."
+    end
+
+  if azure do
+    unless System.fetch_env!("GOOGLE_WORKSPACE_HOSTED_DOMAINS") == "snowpity.org" and
+             System.fetch_env!("GOOGLE_WORKSPACE_REDIRECT_URI") ==
+               archive_origin <> "/auth/google/callback" and
+             System.fetch_env!("GOOGLE_WORKSPACE_CLIENT_ID") not in [
+               "",
+               "replace-me.apps.googleusercontent.com"
+             ] and
+             System.fetch_env!("GOOGLE_WORKSPACE_CLIENT_SECRET") not in ["", "disabled"] do
+      raise "Azure requires the configured Snowpity Workspace client and callback."
+    end
+
+    if art_access == "false" and relay != "mail.invalid" do
+      raise "Azure mail must stay disabled until the Workspace relay is verified."
+    end
+  end
 
   if paired and
-       (origin != janny or token == "" or fairbooru_base_path != "" or
+       (origin != janny or token in ["", "disabled"] or fairbooru_base_path != "" or
           System.get_env("FAIRBOORU_SIGN_IN_ONLY", "false") != "false") do
-    raise "Development lead access requires the approved Janny origin and token."
+    raise "Art lead access requires the approved Janny origin and token."
   end
 
   config :philomena,
     archive_origin: archive_origin,
     art_leads: paired and art_access == "false",
+    art_leads_required: azure == "production",
     art_access: art_access == "true"
 
   if art_access == "true" do
     unless paired and relay == "smtp-relay.gmail.com" and System.get_env("SMTP_PORT") == "587" and
              System.get_env("MAILER_ADDRESS") == "fairbooru@snowpity.org" and
              is_nil(System.get_env("SMTP_USERNAME")) and is_nil(System.get_env("SMTP_PASSWORD")) do
-      raise "Art access requires the verified development storage, Janny and relay settings."
+      raise "Art access requires the verified storage, Janny and relay settings."
     end
 
     config :philomena, Philomena.Mailer, adapter: Philomena.Mailer.WorkspaceRelay
   else
     case relay |> String.downcase() |> String.trim_trailing(".") do
       "smtp-relay.gmail.com" ->
-        raise "The Workspace relay requires an explicit development opt-in."
+        raise "The Workspace relay requires an explicit opt-in."
 
       "mail.invalid" ->
         config :philomena, Philomena.Mailer, adapter: Swoosh.Adapters.Mua, relay: "mail.invalid"
@@ -255,7 +303,7 @@ if config_env() == :prod do
     raise "APP_ORIGIN must contain only the external origin; configure FAIRBOORU_BASE_PATH separately."
   end
 
-  # Both Unraid targets run releases built with MIX_ENV=prod.
+  # Both target environments run releases built with MIX_ENV=prod.
   object_prefix =
     case host do
       "dev.fairbooru.org" -> "fairbooru-dev"

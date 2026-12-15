@@ -1,5 +1,11 @@
 # Fairbooru deployment on Crucible Unraid
 
+> **Legacy application host.** These workflow instructions describe the deployment at
+> [c1a62eaa](https://github.com/snowpity/fairbooru/tree/c1a62eaa).
+> The [Azure workflow](azure-deployment.md) replaces automatic Crucible releases.
+> Keep the established host available through cutover and retain its configuration for
+> seven days afterward. The [private development store](azure-network.md) remains on disk 3.
+
 ## First development deployment
 
 Until the development Environment has `FAIRBOORU_KEY_VAULT_ACCESS_APPROVED=true`,

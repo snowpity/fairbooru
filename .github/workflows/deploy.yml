@@ -1,9 +1,10 @@
-name: Fairbooru Unraid deployment
+name: Fairbooru Azure deployment
 
 on:
-  push:
-    branches:
-      - master
+  workflow_run:
+    workflows: ['Philomena Build']
+    types: [completed]
+    branches: [master]
   workflow_dispatch:
     inputs:
       target:
@@ -14,82 +15,57 @@ on:
           - development
           - production
         default: development
-
-concurrency:
-  group: fairbooru-unraid-deploy
-  cancel-in-progress: false
+      development_run:
+        description: For production, enter the healthy development release ID including attempt
+        required: false
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: fairbooru-azure-release
+  cancel-in-progress: false
+
 jobs:
   validate:
-    name: Validate trusted master release request
+    name: Verify successful master build
+    if: >-
+      github.repository == 'snowpity/fairbooru' &&
+      github.ref == 'refs/heads/master' &&
+      vars.FAIRBOORU_AZURE_READY == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
-    steps:
-      - name: Require master and resolve deployment target
-        shell: bash
-        env:
-          TARGET: ${{ github.event_name == 'push' && 'development' || inputs.target }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF" == "refs/heads/master" ]] || {
-            echo "::error::Fairbooru deployments may only be dispatched from master."
-            exit 1
-          }
-          case "$TARGET" in
-            development|production) ;;
-            *)
-              echo "::error::Unknown Fairbooru deployment target."
-              exit 1
-              ;;
-          esac
-
-  development:
-    name: Prepare development on Crucible
-    needs: validate
-    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || inputs.target == 'development')
-    runs-on: [self-hosted, fairbooru-dev]
-    environment: development
-    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      ready: ${{ steps.mode.outputs.ready }}
+      target: ${{ steps.check.outputs.target }}
+      sha: ${{ steps.check.outputs.sha }}
     steps:
-      - name: Check out the triggering revision
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Serve a temporary page until application access is approved
-        id: mode
+      - id: check
         env:
-          FAIRBOORU_TARGET: development
-          APPROVED: ${{ vars.FAIRBOORU_KEY_VAULT_ACCESS_APPROVED }}
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+          TARGET: ${{ inputs.target || 'development' }}
+          DEVELOPMENT_RUN: ${{ inputs.development_run }}
         run: |
           set -euo pipefail
-          if [[ "$APPROVED" == true ]]; then
-            dev_dir=/mnt/user/appdata/fairbooru-dev
-            if [[ ! -f "$dev_dir/active-release.env" ]] &&
-              grep -Fxq 'FAIRBOORU_CADDY_TRUSTED_IP=REPLACE_WITH_CONFIRMED_CADDY_PEER_IP' "$dev_dir/.env"; then
-              peer=$(bash scripts/unraid/probe-development-proxy.sh)
-              echo "Development web peer verified from Caddy: $peer"
-            fi
-            docker compose version --short
-            if ! command -v az >/dev/null; then
-              echo 'Using the temporary Azure CLI for development.'
-            fi
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-            bash scripts/unraid/development-placeholder.sh start
-            echo 'Development setup only. The archive remains gated pending Key Vault approval.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          [[ "$TARGET" == development || ( "$TARGET" == production && "$DEVELOPMENT_RUN" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ) ]]
+          [[ "$REVISION" == "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=master&head_sha=$REVISION"
+          [[ "$(gh api "$endpoint" --jq '.workflow_runs[0].conclusion')" == success ]]
+          echo "target=$TARGET" >> "$GITHUB_OUTPUT"
+          echo "sha=$REVISION" >> "$GITHUB_OUTPUT"
 
   build-and-publish:
     name: Build triggering commit and publish immutable images
     needs: validate
+    if: needs.validate.outputs.target == 'development'
+    timeout-minutes: 50
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -102,7 +78,8 @@ jobs:
       - name: Check out the exact dispatched commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
@@ -123,12 +100,12 @@ jobs:
           file: docker/production/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-app:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-app:sha-${{ needs.validate.outputs.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           build-args: |
             FAIRBOORU_BASE_PATH=
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.validate.outputs.sha }}
 
       - name: Build and publish the inner Caddy/static web image
         id: web
@@ -138,13 +115,13 @@ jobs:
           file: docker/production/web/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-web:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-web:sha-${{ needs.validate.outputs.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           build-args: |
             FAIRBOORU_BASE_PATH=
             FAIRBOORU_CADDYFILE=docker/unraid/Caddyfile
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.validate.outputs.sha }}
 
       - name: Build and publish the media processor
         id: mediaproc
@@ -154,135 +131,63 @@ jobs:
           file: docker/mediaproc/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-mediaproc:sha-${{ github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          tags: ghcr.io/${{ github.repository_owner }}/fairbooru-mediaproc:sha-${{ needs.validate.outputs.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ needs.validate.outputs.sha }}
 
-      - name: Write the non-secret digest manifest
-        shell: bash
-        env:
-          TARGET: ${{ github.event_name == 'push' && 'development' || inputs.target }}
-          APP_DIGEST: ${{ steps.app.outputs.digest }}
-          WEB_DIGEST: ${{ steps.web.outputs.digest }}
-          MEDIAPROC_DIGEST: ${{ steps.mediaproc.outputs.digest }}
-        run: |
-          set -euo pipefail
-          [[ "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          [[ "$WEB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          [[ "$MEDIAPROC_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          case "$TARGET" in
-            development) prefix=fairbooru-dev ;;
-            production) prefix=fairbooru-prod ;;
-            *) exit 1 ;;
-          esac
-          mkdir -p "$RUNNER_TEMP/fairbooru-release"
-          {
-            printf 'FAIRBOORU_APP_IMAGE=ghcr.io/%s/fairbooru-app@%s\n' "$GITHUB_REPOSITORY_OWNER" "$APP_DIGEST"
-            printf 'FAIRBOORU_WEB_IMAGE=ghcr.io/%s/fairbooru-web@%s\n' "$GITHUB_REPOSITORY_OWNER" "$WEB_DIGEST"
-            printf 'FAIRBOORU_MEDIAPROC_IMAGE=ghcr.io/%s/fairbooru-mediaproc@%s\n' "$GITHUB_REPOSITORY_OWNER" "$MEDIAPROC_DIGEST"
-            printf 'FAIRBOORU_RELEASE_REVISION=%s\n' "$GITHUB_SHA"
-            printf 'FAIRBOORU_BASE_PATH=\n'
-            printf 'FAIRBOORU_OBJECT_PREFIX=%s\n' "$prefix"
-          } > "$RUNNER_TEMP/fairbooru-release/release.env"
-
-      - name: Upload this run's digest manifest
-        uses: actions/upload-artifact@v6
-        with:
-          name: fairbooru-release-${{ github.sha }}
-          path: ${{ runner.temp }}/fairbooru-release/release.env
-          if-no-files-found: error
-          retention-days: 7
-
-  deploy:
-    name: Deploy triggering commit to ${{ github.event_name == 'push' && 'development' || inputs.target }}
-    needs: [validate, development, build-and-publish]
+  release:
+    name: Request verified ${{ needs.validate.outputs.target }} release
+    needs: [validate, build-and-publish]
     if: >-
-      !cancelled() && needs.validate.result == 'success' && needs.build-and-publish.result == 'success' &&
-      github.ref == 'refs/heads/master' &&
-      ((needs.development.result == 'success' && needs.development.outputs.ready == 'true') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target == 'production'))
+      always() && !cancelled() && needs.validate.result == 'success' &&
+      ((needs.validate.outputs.target == 'development' && needs.build-and-publish.result == 'success') ||
+       (needs.validate.outputs.target == 'production' && needs.build-and-publish.result == 'skipped'))
+    environment: ${{ needs.validate.outputs.target }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    runs-on: [self-hosted, fairbooru-dev]
-    environment:
-      name: ${{ github.event_name == 'push' && 'development' || inputs.target }}
     permissions:
-      actions: read
       contents: read
       packages: read
       id-token: write
-    env:
-      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      FAIRBOORU_KEY_VAULT_NAME: ${{ vars.FAIRBOORU_KEY_VAULT_NAME }}
-      FAIRBOORU_KEY_VAULT_ACCESS_MODE: ${{ vars.FAIRBOORU_KEY_VAULT_ACCESS_MODE }}
-      FAIRBOORU_KEY_VAULT_ACCESS_APPROVED: ${{ vars.FAIRBOORU_KEY_VAULT_ACCESS_APPROVED }}
-      FAIRBOORU_KEY_VAULT_SECRET_PREFIX: ${{ vars.FAIRBOORU_KEY_VAULT_SECRET_PREFIX }}
-      FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS: ${{ vars.FAIRBOORU_OPTIONAL_KEY_VAULT_SECRETS }}
-      FAIRBOORU_PRODUCTION_ENABLED: ${{ vars.FAIRBOORU_PRODUCTION_ENABLED }}
-      FAIRBOORU_TARGET: ${{ github.event_name == 'push' && 'development' || inputs.target }}
     steps:
-      - name: Check out the exact dispatched commit
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-
-      - name: Download this run's digest manifest
-        uses: actions/download-artifact@v7
-        with:
-          name: fairbooru-release-${{ github.sha }}
-          path: ${{ runner.temp }}/fairbooru-release
-
-      - name: Check for the development runner's Azure tools
-        id: tooling
-        if: env.FAIRBOORU_TARGET == 'development'
-        shell: bash
+      - name: Check environment approval and configuration
+        env:
+          TARGET: ${{ needs.validate.outputs.target }}
+          ENABLED: ${{ vars.FAIRBOORU_PRODUCTION_ENABLED }}
+          CLIENT: ${{ vars.FAIRBOORU_AZURE_CLIENT_ID }}
+          ACCOUNT: ${{ vars.FAIRBOORU_STORAGE_ACCOUNT }}
         run: |
-          if ! command -v az >/dev/null && ! python3 -I -c 'import ensurepip, sys, venv; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
-            echo 'python=needed' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Supply Python for the temporary Azure CLI
-        if: steps.tooling.outputs.python == 'needed'
-        uses: actions/setup-python@v6
+          [[ "$TARGET" == development || "$ENABLED" == true ]]
+          [[ -n "$CLIENT" && -n "$ACCOUNT" ]]
+      - uses: actions/checkout@v7
         with:
-          python-version: '3.12'
-
-      - name: Prepare Azure CLI when missing on the development runner
-        if: env.FAIRBOORU_TARGET == 'development'
-        shell: bash
-        run: bash scripts/unraid/prepare-azure-cli.sh
-
-      - name: Validate target host without reading secrets
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "AZURE_CONFIG_DIR=$RUNNER_TEMP/fairbooru-azure-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_ENV"
-          bash scripts/unraid/deploy.sh "$FAIRBOORU_TARGET" \
-            "$RUNNER_TEMP/fairbooru-release/release.env" preflight
-
-      - name: Log in to Azure with this Environment's OIDC identity
-        # Azure/login v3.1.0, pinned to its immutable release commit.
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Log in to GHCR for digest pulls
+          ref: ${{ needs.validate.outputs.sha }}
+          persist-credentials: false
+      - name: Install image transport
+        if: needs.validate.outputs.target == 'development'
+        run: sudo apt-get update -qq && sudo apt-get install -y skopeo
+      - name: Read private release images
+        if: needs.validate.outputs.target == 'development'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-          logout: true
-
-      - name: Fetch Key Vault secrets and deploy this target
-        shell: bash
+      - name: Sign in with the environment publisher identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.FAIRBOORU_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish release and await host validation
         env:
-          AZURE_CORE_OUTPUT: none
-        run: |
-          set -euo pipefail
-          bash scripts/unraid/deploy.sh "$FAIRBOORU_TARGET" \
-            "$RUNNER_TEMP/fairbooru-release/release.env" deploy
+          TARGET: ${{ needs.validate.outputs.target }}
+          REVISION: ${{ needs.validate.outputs.sha }}
+          ACCOUNT: ${{ vars.FAIRBOORU_STORAGE_ACCOUNT }}
+          DEVELOPMENT_RUN: ${{ inputs.development_run }}
+          APP_DIGEST: ${{ needs.build-and-publish.outputs.app_digest }}
+          WEB_DIGEST: ${{ needs.build-and-publish.outputs.web_digest }}
+          MEDIAPROC_DIGEST: ${{ needs.build-and-publish.outputs.mediaproc_digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/azure/publish.py
