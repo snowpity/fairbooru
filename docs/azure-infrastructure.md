@@ -93,8 +93,9 @@ scope=$(az group show -n "$rg" --query id -o tsv)
 az role assignment list --assignee "$operator" --scope "$scope" --include-groups --include-inherited -o table
 ```
 
-Prepare a public RSA key accepted by Azure Linux provisioning. No SSH port is
-open. Supply one current public IPv4 address per prompt, without `/32`. The
+Prepare a public RSA key accepted by Azure Linux provisioning. Cloud-init
+disables SSH after provisioning. Supply one current public IPv4 address per
+prompt, without `/32`. The
 operator address allows access to the vault firewalls during migration. The
 operator ID grants Secrets Officer on both new vaults and Blob Data Contributor
 on each configuration container and `bootstrap`. Use the original
@@ -195,8 +196,7 @@ those images are unavailable.
 Continue with [host installation and staging](azure-deployment.md). After the
 trusted installer, vault migration and private storage bridge import finish,
 clear `operatorIpv4` and `operatorPrincipalId` in the next reviewed incremental
-deployment. Removing
-a conditional resource from an incremental template leaves an existing grant in
+deployment. Removing a conditional resource from an incremental template leaves an existing grant in
 place. Inspect the operator's direct assignments using
 `az role assignment list --all --assignee "$operator" --query "[?resourceGroup=='fairbooru'].{assignment:id,role:roleDefinitionName,scope:scope}" -o json`.
 Remove only the five temporary assignment IDs with

@@ -8,6 +8,13 @@ fail() {
   exit 1
 }
 
+if [ -f /var/lib/fairbooru-bootstrap.complete ]; then
+  exec /usr/local/sbin/fairbooru-check-data
+fi
+
+# Administration uses Azure Run Command, including from inside the virtual network.
+systemctl mask --now ssh.socket ssh.service
+
 device=/dev/disk/azure/scsi1/lun0
 data=/srv/fairbooru
 for _ in {1..60}; do
