@@ -90,6 +90,10 @@ jobs:
             priv/native
           key: ${{ runner.os }}-deps-4-${{ hashFiles('mix.lock') }}-${{ hashFiles('native/philomena/**/*.rs', 'native/philomena/**/Cargo.*', 'rust-toolchain.toml') }}
 
+      - name: Isolate Docker configuration for public images
+        run: |
+          config="$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")"
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
       - run: docker compose pull
       - run: docker compose build
       - run: docker compose run --rm --no-deps -T -e MIX_ENV=test app elixir test/deployment/azure-runtime.exs
