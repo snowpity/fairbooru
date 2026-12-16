@@ -42,6 +42,10 @@ jobs:
           npm ci --ignore-scripts
           npx prettier --check .
 
+      - name: Isolate Docker configuration for public images
+        run: |
+          config="$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")"
+          echo "DOCKER_CONFIG=$config" >> "$GITHUB_ENV"
       - name: Check Azure infrastructure and deployment isolation
         shell: bash
         run: |
