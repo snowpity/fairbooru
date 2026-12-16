@@ -99,7 +99,7 @@ def env_text(data):
 
 def database(url, password):
     parts = urlsplit(url)
-    require(parts.scheme in ("postgres", "postgresql") and parts.hostname == "postgres")
+    require(parts.scheme in ("ecto", "postgres", "postgresql") and parts.hostname == "postgres")
     require(parts.port in (5432, None) and not parts.fragment and not parts.query)
     require(unquote(parts.password or "") == password and password)
     return dict(PGUSER=unquote(parts.username or ""), PGDATABASE=unquote(parts.path[1:]))

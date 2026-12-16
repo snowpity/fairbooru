@@ -133,9 +133,12 @@ work=$(mktemp -d)
 cd "$work"
 python3 - <<'PY'
 import json, urllib.request, hashlib
+from email.utils import formatdate
 req = urllib.request.Request('http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F', headers={{"Metadata":"true"}})
 token = json.load(urllib.request.urlopen(req,timeout=10))['access_token']
-req = urllib.request.Request("https://{public['storageAccountName']}.blob.core.windows.net/bootstrap/{digest}.tar",headers={{"Authorization":"Bearer "+token,"x-ms-version":"2023-11-03"}})
+req = urllib.request.Request("https://{public['storageAccountName']}.blob.core.windows.net/bootstrap/{digest}.tar",
+                             headers={{"Authorization":"Bearer "+token, "x-ms-version":"2023-11-03",
+                                      "x-ms-date":formatdate(usegmt=True)}})
 archive = urllib.request.urlopen(req,timeout=60).read(8*1024*1024)
 if hashlib.sha256(archive).hexdigest() != "{digest}":
     raise ValueError("Bootstrap digest mismatch")
