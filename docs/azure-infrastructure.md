@@ -29,8 +29,10 @@ Check whether the billing offer supports
 A real `budgetAlertEmail` enables a monthly budget of **85 in the billing
 currency**, with actual-cost alerts at 50%, 75%, 90% and 100%. Verify the
 currency and recipient first. An empty email skips budget creation. If unsupported,
-arrange manual billing reviews with the owner before proceeding. Alerts can lag
-usage by a day or more and never stop charges. The host traffic guard measures
+arrange manual billing reviews with the owner. Microsoft lists
+[`Sponsored_2016-01-01` as unsupported](https://learn.microsoft.com/azure/cost-management-billing/costs/understand-cost-mgt-data).
+For that offer leave the email blank and review costs in the sponsorship portal.
+Alerts can lag usage by a day or more and never stop charges. The host traffic guard measures
 network usage separately.
 
 Have a subscription administrator create the group first. A Contributor on that
@@ -177,6 +179,11 @@ read -rp 'Approved subscription ID: ' subscription
 az account set --subscription "$subscription"
 az account show --query '[name,id,tenantId]' -o table
 az deployment group show -g fairbooru -n fairbooru --query properties.outputs -o json
+az vm show -g fairbooru -n fairbooru-vm --query identity.principalId -o tsv
+for publisher in fairbooru-{dev,prod}-publisher; do
+  az identity show -g fairbooru -n "$publisher" --query '[clientId,principalId]' -o json
+  az identity federated-credential list -g fairbooru --identity-name "$publisher" -o json
+done
 read -rp 'Verified migration operator object ID: ' operator
 [[ "$operator" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]
 access=(-g fairbooru -n fairbooru-access --template-file infra/access.bicep
@@ -186,6 +193,8 @@ az deployment group what-if "${access[@]}"
 ```
 
 Review [the access template](../infra/access.bicep) and the preview together.
+Match the VM principal and both client IDs against the main outputs. Verify
+each publisher has exactly its own GitHub environment credential.
 Azure may defer resolving existing identities. Expect 15 standing assignments
 and five temporary ones. The VM receives Secrets User on each Fairbooru vault.
 The operator receives Secrets Officer on those two vaults and Blob Data
@@ -195,7 +204,7 @@ or data. After review, apply the assignments and allow time for propagation.
 
 ```
 az deployment group create "${access[@]}" --mode Incremental --query properties.provisioningState -o tsv
-az role assignment list --all --resource-group fairbooru --query '[].{principal:principalId,role:roleDefinitionName,scope:scope}' -o table
+az role assignment list --all --fill-principal-name false --query "[?resourceGroup=='fairbooru'].{principal:principalId,role:roleDefinitionName,scope:scope}" -o table
 ```
 
 ## Verify isolation and close temporary access
@@ -231,9 +240,11 @@ Continue with [host installation and staging](azure-deployment.md). After the
 trusted installer, vault migration and private storage bridge import finish,
 clear `operatorIpv4` in the next reviewed main deployment. Omit
 `operatorPrincipalId` on future access deployments. An incremental deployment
-leaves existing grants in place. Have the administrator inspect the operator's direct assignments using
-`az role assignment list --all --assignee "$operator" --query "[?resourceGroup=='fairbooru'].{assignment:id,role:roleDefinitionName,scope:scope}" -o json`.
+leaves existing grants in place. Have the administrator check each vault,
+`bootstrap`, `dev-config` and `prod-config` using the full resource ID as
+`$scope` in `az role assignment list --scope "$scope" --assignee-object-id "$operator" --fill-principal-name false --query '[].{assignment:id,role:roleDefinitionName,scope:scope}' -o json`.
 Remove only the five temporary assignment IDs with
 `az role assignment delete --ids "$assignmentId"` after
-checking each principal, role and scope. Confirm both vault firewalls have no
+checking each principal, role and scope. Repeat the checks to confirm all five
+grants are gone. Confirm both vault firewalls have no
 operator exception. Recheck legacy shared-vault grants separately after cutover.
