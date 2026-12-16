@@ -9,6 +9,8 @@ provision Azure, change DNS, enable email or launch production.
 
 1. Confirm sponsorship funding, budget coverage and access with Snowpity.
    Follow the [infrastructure checks and Bicep deployment](azure-infrastructure.md).
+   Have a group administrator [assign data access](azure-infrastructure.md#assign-data-access)
+   before running the migration commands.
    Keep the deploy name and resource group `fairbooru` in East US. Use a single VM
    and stay within the $85 monthly operating target. Escalate projected excess
    or a VM change to the organization before provisioning.

@@ -20,6 +20,7 @@ jobs:
         with:
           persist-credentials: false
       - run: az bicep build --file infra/main.bicep --stdout | python3 -B infra/check.py
+      - run: az bicep build --file infra/access.bicep --stdout | python3 -B infra/check.py --access
       - run: python3 -B -m unittest discover -s test/deployment -p 'azure_*_test.py'
       - run: python3 -B test/deployment/azure-network-test.py
       - run: node test/deployment/azure-runtime-test.mjs

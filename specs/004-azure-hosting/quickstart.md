@@ -5,6 +5,7 @@ following on Linux. The template check does not deploy resources.
 
 ```
 az bicep build --file infra/main.bicep --stdout | python3 -B infra/check.py
+az bicep build --file infra/access.bicep --stdout | python3 -B infra/check.py --access
 python3 -B -m unittest discover -s test/deployment -p 'azure_*_test.py'
 python3 -B test/deployment/azure-network-test.py
 node test/deployment/azure-runtime-test.mjs

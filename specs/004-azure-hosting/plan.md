@@ -4,7 +4,9 @@
 
 Adapt the Azure hosting direction from `46c0c876` to the current release.
 [Infrastructure](../../infra/main.bicep) creates the network, VM, identities,
-two vaults, private Blob containers and optional cost alerts. The VM's root
+two vaults, private Blob containers and optional cost alerts. A separate
+[administrator deployment](../../infra/access.bicep) resolves the existing
+identities and grants only vault and container access. The VM's root
 service is trusted across environments. Only root retrieves runtime secrets.
 Each GitHub identity requests releases in one environment. The operator controls
 host code, configuration and funding. The [release contract](../../scripts/azure/contract.py)

@@ -1,8 +1,9 @@
 # Provision the Fairbooru Azure resource group
 
 Run from the repository root in Bash with Azure CLI, Bicep and OpenSSH. Use a
-trusted administrator account. The deployment name and resource group are both
-`fairbooru`. These steps create infrastructure only. Leave DNS pointing at the
+trusted operator account. The main deployment and resource group are both
+`fairbooru`. An administrator applies `fairbooru-access` separately.
+These steps create infrastructure only. Leave DNS pointing at the
 working host through staging and the restore drill.
 
 ## Confirm funding and access
@@ -32,11 +33,10 @@ arrange manual billing reviews with the owner before proceeding. Alerts can lag
 usage by a day or more and never stop charges. The host traffic guard measures
 network usage separately.
 
-Creating the group requires subscription-level resource-group write permission.
-The group deployment needs resource creation and deployment rights plus
-`Microsoft.Authorization/roleAssignments/write` at the group or above. For
-example, use Contributor with Role Based Access Control Administrator scoped
-to the group. Confirm any conditions permit the five assignments to the operator.
+Have a subscription administrator create the group first. A Contributor on that
+group can deploy `main.bicep`. It creates no role assignments. Until the separate
+[access step](#assign-data-access) succeeds, the new identities have no grants
+from this deployment and the operator cannot migrate secrets.
 The optional budget also needs budget write permission. VM Run Command executes
 as root, so restrict that permission to trusted administrators. Secret migration
 requires separate, existing read access to the source vault. This deployment
@@ -69,6 +69,7 @@ az network list-usages --location "$region" -o table
 az vm image show --location "$region" --urn Canonical:ubuntu-24_04-lts:server:latest \
   --query '{image:name,generation:hyperVGeneration}' -o json
 az bicep build --file infra/main.bicep --stdout >/dev/null
+az bicep build --file infra/access.bicep --stdout >/dev/null
 ```
 
 Resolve missing providers with a subscription administrator. Consumption applies
@@ -77,16 +78,12 @@ Launch, SCSI support, at least two free vCPUs in **both** the selected family
 and the regional total, and capacity for a public IP, VNet, subnet, NIC and
 security group. Capacity can change after a successful check.
 
-## Create or inspect the group and preview the deployment
+## Inspect the group and preview the deployment
 
-After funding and access are confirmed, create the dedicated group if missing.
-Verify that any existing group belongs to this deployment and contains only
+After funding and access are confirmed, verify the group belongs to this deployment and contains only
 expected resources. Stop on conflicting names, region or address space.
 
 ```
-if [[ $(az group exists -n "$rg") == false ]]; then
-  az group create --name "$rg" --location "$region" -o none
-fi
 [[ $(az group show -n "$rg" --query location -o tsv) == "$region" ]]
 az resource list -g "$rg" -o table
 scope=$(az group show -n "$rg" --query id -o tsv)
@@ -96,9 +93,9 @@ az role assignment list --assignee "$operator" --scope "$scope" --include-groups
 Prepare a public RSA key accepted by Azure Linux provisioning. Cloud-init
 disables SSH after provisioning. Supply one current public IPv4 address per
 prompt, without `/32`. The
-operator address allows access to the vault firewalls during migration. The
-operator ID grants Secrets Officer on both new vaults and Blob Data Contributor
-on each configuration container and `bootstrap`. Use the original
+operator address allows access through the vault firewalls during migration.
+Send the administrator your Entra user object ID (`$operator`) separately.
+Keep the public SSH key for future deployments. Use the original
 `budgetStartDate` for subsequent deployments.
 
 ```
@@ -112,7 +109,7 @@ read -rp 'Operator public IPv4 address: ' source
 read -rp 'Approved budget email (blank to skip): ' email
 [[ -n "$peer" && -n "$source" ]]
 params=("adminSshPublicKey=$key" "crucibleIpv4=$peer" "vmSize=$size"
-        "operatorPrincipalId=$operator" "operatorIpv4=$source")
+        "operatorIpv4=$source")
 if [[ -n "$email" ]]; then
   params+=("budgetAlertEmail=$email" "budgetStartDate=$(date -u +%Y-%m-01)")
 fi
@@ -127,12 +124,12 @@ Expect one VM with a system-assigned identity, a dedicated 64 GiB data disk at
 LUN 0, a static address and a `10.93.0.0/16` VNet. Inbound access permits
 public TCP 80/443 and limits WireGuard UDP 51820 to the specified peer. Check the
 two protected vaults, two federated identities, storage account, nine private
-containers, lifecycle policy, role scopes and optional budget. Reject unexpected
+containers, lifecycle policy and optional budget. Reject unexpected
 deletions, public access, wider grants or resource changes outside this group.
 
 ## Apply the reviewed changes and verify first boot
 
-Only execute the next block after approving the estimate, role assignments,
+Only execute the next block after approving the estimate,
 network rules and reviewed changes. The command bills the selected subscription.
 
 ```
@@ -163,6 +160,43 @@ maintenance procedure for bootstrap changes on an existing VM.
 | `storageAccountName`                          | Operator tools, host settings and both publishers         |
 | `developmentVaultName`, `productionVaultName` | Migrate only the required secrets into each vault         |
 | `developmentClientId`, `productionClientId`   | Corresponding GitHub environment's federated publisher    |
+
+## Assign data access
+
+A Snowpity administrator runs this once after provisioning, from the same
+reviewed revision. Use an account with resource read, deployment and role
+assignment write permissions on this group, such as a group Owner. No change
+to the operator's Contributor role is required. Verify the subscription and
+the operator's **user object ID** in Entra. Check any conditions on the
+administrator's role. Use a distinct deployment name to preserve the main
+outputs used by `provision.py`.
+
+```
+set -euo pipefail
+read -rp 'Approved subscription ID: ' subscription
+az account set --subscription "$subscription"
+az account show --query '[name,id,tenantId]' -o table
+az deployment group show -g fairbooru -n fairbooru --query properties.outputs -o json
+read -rp 'Verified migration operator object ID: ' operator
+[[ "$operator" =~ ^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]
+access=(-g fairbooru -n fairbooru-access --template-file infra/access.bicep
+        --parameters "operatorPrincipalId=$operator")
+az deployment group validate "${access[@]}" --output none
+az deployment group what-if "${access[@]}"
+```
+
+Review [the access template](../infra/access.bicep) and the preview together.
+Azure may defer resolving existing identities. Expect 15 standing assignments
+and five temporary ones. The VM receives Secrets User on each Fairbooru vault.
+The operator receives Secrets Officer on those two vaults and Blob Data
+Contributor on `bootstrap`, `dev-config` and `prod-config`. Check the storage
+matrix below. Reject any wider scopes or changes to the VM, network, identities
+or data. After review, apply the assignments and allow time for propagation.
+
+```
+az deployment group create "${access[@]}" --mode Incremental --query properties.provisioningState -o tsv
+az role assignment list --all --resource-group fairbooru --query '[].{principal:principalId,role:roleDefinitionName,scope:scope}' -o table
+```
 
 ## Verify isolation and close temporary access
 
@@ -195,9 +229,9 @@ those images are unavailable.
 
 Continue with [host installation and staging](azure-deployment.md). After the
 trusted installer, vault migration and private storage bridge import finish,
-clear `operatorIpv4` and `operatorPrincipalId` in the next reviewed incremental
-deployment. Removing a conditional resource from an incremental template leaves an existing grant in
-place. Inspect the operator's direct assignments using
+clear `operatorIpv4` in the next reviewed main deployment. Omit
+`operatorPrincipalId` on future access deployments. An incremental deployment
+leaves existing grants in place. Have the administrator inspect the operator's direct assignments using
 `az role assignment list --all --assignee "$operator" --query "[?resourceGroup=='fairbooru'].{assignment:id,role:roleDefinitionName,scope:scope}" -o json`.
 Remove only the five temporary assignment IDs with
 `az role assignment delete --ids "$assignmentId"` after
