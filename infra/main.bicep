@@ -18,9 +18,6 @@ param adminSshPublicKey string
 ])
 param vmSize string = 'Standard_B2as_v2'
 
-@description('Optional Entra user object ID for initial configuration and secret migration.')
-param operatorPrincipalId string = ''
-
 @description('Optional public IPv4 address for vault administration, without a subnet mask.')
 @maxLength(15)
 param operatorIpv4 string = ''
@@ -50,9 +47,7 @@ module environments 'modules/environment.bicep' = [for environment in ['developm
     location: location
     suffix: suffix
     environment: environment
-    vmPrincipalId: host.outputs.vmPrincipalId
     subnetId: host.outputs.subnetId
-    operatorPrincipalId: operatorPrincipalId
     operatorIpv4: operatorIpv4
   }
 }]
@@ -62,10 +57,6 @@ module storage 'modules/storage.bicep' = {
   params: {
     location: location
     accountName: 'fb${suffix}'
-    vmPrincipalId: host.outputs.vmPrincipalId
-    developmentPrincipalId: environments[0].outputs.publisherPrincipalId
-    productionPrincipalId: environments[1].outputs.publisherPrincipalId
-    operatorPrincipalId: operatorPrincipalId
   }
 }
 

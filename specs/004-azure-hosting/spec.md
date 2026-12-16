@@ -11,8 +11,11 @@ A fresh development database and empty queues are intentional.
 
 ## Acceptance scenarios
 
-1. **P1 – Stage development.** Given approved funding and quota, an operator can
-   deploy the Bicep template, copy Fairbooru secrets without modifying Janny,
+1. **P1 – Stage development.** Given approved funding and quota, a group
+   Contributor can create resources without permission to assign roles. The
+   VM, publishers and operator receive no data access from this step. A group
+   administrator can assign the scoped roles without redeploying the host.
+   The operator can then copy Fairbooru secrets without modifying Janny
    and connect the private disk 3 store. A successful trusted master build
    starts a working development archive. Wrong host, bucket, proxy, secret,
    failed signed range read or failed grant lookup prevents activation.
