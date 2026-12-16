@@ -10,39 +10,77 @@ on:
   pull_request:
 
 jobs:
-  azure:
-    name: 'Check Azure infrastructure and deployment isolation'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: az bicep build --file infra/main.bicep --stdout | python3 -B infra/check.py
-      - run: az bicep build --file infra/access.bicep --stdout | python3 -B infra/check.py --access
-      - run: python3 -B -m unittest discover -s test/deployment -p 'azure_*_test.py'
-      - run: python3 -B test/deployment/azure-network-test.py
-      - run: node test/deployment/azure-runtime-test.mjs
-
-  unraid:
-    name: 'Check deployment and shared bucket isolation'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: python3 test/deployment/unraid-compose-test.py
-      - run: bash test/deployment/unraid-deploy-test.sh
-      - run: bash test/deployment/unraid-media-test.sh
-
+  # Discord receives one check_run per job. Keep the individual results in the step log.
   build:
-    name: 'Build Elixir app'
+    name: Build and test Fairbooru
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check spelling
+        run: |
+          sudo ./scripts/install/typos.sh
+          typos
+      - name: Check shell scripts
+        run: |
+          sudo ./scripts/install/shellcheck.sh
+          ./scripts/shellcheck.sh
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            assets/package-lock.json
+      - name: Check formatting
+        run: |
+          npm ci --ignore-scripts
+          npx prettier --check .
+
+      - name: Check Azure infrastructure and deployment isolation
+        shell: bash
+        run: |
+          az bicep build --file infra/main.bicep --stdout | python3 -B infra/check.py
+          az bicep build --file infra/access.bicep --stdout | python3 -B infra/check.py --access
+          python3 -B -m unittest discover -s test/deployment -p 'azure_*_test.py'
+          python3 -B test/deployment/azure-network-test.py
+          node test/deployment/azure-runtime-test.mjs
+      - name: Check deployment and shared bucket isolation
+        run: |
+          python3 test/deployment/unraid-compose-test.py
+          bash test/deployment/unraid-deploy-test.sh
+          bash test/deployment/unraid-media-test.sh
+
+      - name: Lint, test and build the frontend
+        working-directory: ./assets
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+          npm run test
+          npm run build
+
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          components: rustfmt, clippy
+          rust-src-dir: native/philomena
+          cache-targets: false
+      - name: Check formatting, lint and test the Rust workspace
+        working-directory: native/philomena
+        run: |
+          cargo fmt --check
+          cargo clippy -- -D warnings
+          cargo test
+
+      # Clean host-built assets and native artifacts before restoring the Linux container cache.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          clean: true
       - uses: actions/cache@v6
         with:
           path: |
@@ -69,75 +107,3 @@ jobs:
       # can only save artifacts running under the default user:
       - name: Change artifact ownership for cache action
         run: sudo chown -R "$USER" "$GITHUB_WORKSPACE"
-
-  typos:
-    name: 'Check for spelling errors'
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v7
-      - run: ./scripts/install/typos.sh
-      - run: typos
-
-  shellcheck:
-    name: Shellcheck
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v7
-      - run: ./scripts/install/shellcheck.sh
-      - run: ./scripts/shellcheck.sh
-
-  cargo:
-    name: Rust Linting and Unit Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      # Uses the `rust-toolchain.toml` file
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          components: rustfmt, clippy
-
-      - name: cargo fmt
-        run: (cd native/philomena && cargo fmt --check)
-
-      - name: cargo clippy
-        run: (cd native/philomena && cargo clippy -- -D warnings)
-
-      - name: cargo test
-        run: (cd native/philomena && cargo test)
-
-  prettier:
-    name: 'Prettier Formatting Check'
-    runs-on: ubuntu-slim
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          cache: 'npm'
-      - run: npm ci --ignore-scripts
-      - run: npx prettier --check .
-
-  lint-and-test:
-    name: 'JavaScript Linting and Unit Tests'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '26'
-          cache: 'npm'
-
-      - run: npm ci --ignore-scripts
-        working-directory: ./assets
-
-      - run: npm run lint
-        working-directory: ./assets
-
-      - run: npm run test
-        working-directory: ./assets
-
-      - run: npm run build
-        working-directory: ./assets
