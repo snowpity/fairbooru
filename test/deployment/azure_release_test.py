@@ -133,6 +133,28 @@ class Boundary(unittest.TestCase):
             provision.transfer({"developmentVaultName": "dev", "productionVaultName": "prod"}, Path(tmp))
             write.assert_not_called()
 
+    def test_existing_ecto_urls_work_for_migration_and_release(self):
+        for target in c.TARGETS:
+            url = "ecto://philomena:x%40foo@postgres:5432/philomena"
+            settings = config(target) | c.database(url, "x@foo")
+            files, _ = c.credentials(target, settings,
+                                     lambda key: url if key.endswith("-database-url") else secret(key))
+            self.assertIn("DATABASE_URL=" + url, files[".secrets.env"].splitlines())
+
+        for url in ("ecto://u:pw@remote/db", "ecto://u:pw@postgres:5433/db",
+                    "ecto://u:pw@postgres/db?host=remote", "ecto://u:other@postgres/db",
+                    "https://u:pw@postgres/db"):
+            with self.assertRaises(ValueError):
+                c.database(url, "pw")
+
+    def test_bootstrap_blob_request_includes_utc_date(self):
+        data = {"storageAccountName": "fbexample", "developmentVaultName": "dev",
+                "productionVaultName": "prod"}
+        script = provision.installer(data, "age1" + "a" * 58, "1" * 64)
+        source = script.split("python3 - <<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+        compile(source, "bootstrap", "exec")
+        self.assertIn('"x-ms-date":formatdate(usegmt=True)', source)
+
     def test_database_secret_and_user_must_match(self):
         with self.assertRaises(ValueError):
             c.credentials("dev", config() | {"PGUSER": "other"}, secret)
