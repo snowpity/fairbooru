@@ -78,6 +78,15 @@ class Boundary(unittest.TestCase):
         for forbidden in ("self-hosted", "az vm", "az keyvault", "AZURE_CLIENT_SECRET", "scripts/unraid"):
             self.assertNotIn(forbidden, workflow)
 
+    def test_azure_web_build_uses_stock_caddy(self):
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
+        self.assertIn("file: docker/production/web/Dockerfile\n          target: azure", workflow)
+        self.assertNotIn("FAIRBOORU_CADDYFILE", workflow)
+        dockerfile = (ROOT / "docker/production/web/Dockerfile").read_text()
+        web = dockerfile.split("FROM caddy:$CADDY_VERSION-alpine AS site", 1)[1].split("FROM site AS production", 1)[0]
+        self.assertIn("FROM site AS azure\nCOPY docker/azure/web.Caddyfile /etc/caddy/Caddyfile", web)
+        self.assertNotIn("COPY --from=builder", web)
+
     def test_only_fixed_release_data(self):
         for target in c.TARGETS:
             valid = request(target)
@@ -115,12 +124,23 @@ class Boundary(unittest.TestCase):
             self.assertEqual(pg, "x@foo")
             self.assertTrue(all(key == c.GOOGLE or key.startswith("fairbooru-" + c.TARGETS[target] + "-")
                                 for key in reads))
-            self.assertNotIn("DATABASE_URL", files[".web.secrets.env"])
+            self.assertNotIn(".web.secrets.env", files)
             self.assertNotIn("GOOGLE_WORKSPACE_CLIENT_SECRET", files[".secrets.env"])
             self.assertEqual("storage/identity" in files, target == "dev")
-            self.assertEqual(any("s3-" in key for key in reads), target == "prod")
+            expected = {f"fairbooru-production-{suffix}" for suffix in c.S3.values()} if target == "prod" else set()
+            self.assertEqual({key for key in reads if "s3-" in key}, expected)
+            self.assertFalse(any("web-s3-" in key for key in provision.allowlist(target)))
+            for key, suffix in c.S3.items():
+                value = f"fairbooru-production-{suffix}" if target == "prod" else "disabled"
+                self.assertIn(f"{key}={value}", files[".secrets.env"].splitlines())
             self.assertFalse(any("smtp" in key for key in reads))
             self.assertEqual(c.parse_env(c.env_text(config(target))), config(target))
+
+    def test_production_requires_both_application_storage_keys(self):
+        for suffix in c.S3.values():
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "placeholder"):
+                c.credentials("prod", config("prod"),
+                              lambda name: "disabled" if name.endswith(suffix) else secret(name))
 
     def test_legacy_vault_sentinel_is_never_activated(self):
         marker = "__FAIRBOORU_FILL_ME__"

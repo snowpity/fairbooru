@@ -46,12 +46,10 @@ RUN xcaddy build \
     --with github.com/mholt/caddy-ratelimit
 
 #
-# Step 3: Assemble the final image
+# Step 3: Bundle the static site. Azure uses stock Caddy without storage plugins.
 #
 
-FROM caddy:$CADDY_VERSION-alpine
-
-ARG FAIRBOORU_CADDYFILE=docker/production/web/Caddyfile
+FROM caddy:$CADDY_VERSION-alpine AS site
 
 LABEL org.opencontainers.image.authors="liamwhite <liamwhite@users.noreply.github.com>, Nighty <luna@nighty.cloud>, and contributors"
 LABEL org.opencontainers.image.description="The official Philomena Web Server image intended for production use."
@@ -59,10 +57,17 @@ LABEL org.opencontainers.image.source="https://github.com/philomena-dev/philomen
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 
 COPY --from=philomena /tmp/philomena/priv/static /var/www
-COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-COPY ${FAIRBOORU_CADDYFILE} /etc/caddy/Caddyfile
 COPY docker/production/web/downtime.html /var/www/downtime.html
 COPY docker/production/web/error_50x.html /var/www/error_50x.html
 
 EXPOSE 80
 EXPOSE 443
+
+FROM site AS azure
+COPY docker/azure/web.Caddyfile /etc/caddy/Caddyfile
+
+# Existing standalone and Unraid images use the plugin-enabled default target.
+FROM site AS production
+ARG FAIRBOORU_CADDYFILE=docker/production/web/Caddyfile
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+COPY ${FAIRBOORU_CADDYFILE} /etc/caddy/Caddyfile

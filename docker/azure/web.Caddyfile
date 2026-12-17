@@ -1,0 +1,61 @@
+{
+	servers {
+		trusted_proxies static {$FAIRBOORU_CADDY_TRUSTED_IP}
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+(phoenix) {
+	reverse_proxy app:4000 {
+		header_up -X-Forwarded-Prefix
+		header_up X-Real-Ip {client_ip}
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Ssl on
+	}
+}
+
+:80 {
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 130MiB
+	}
+
+	# Both Azure environments use Phoenix for archive media. No legacy object
+	# routes or raw storage prefixes may fall through to a static file or proxy.
+	@storage path /avatars /avatars/* /spns /spns/* /badge-img /badge-img/* /tag-img /tag-img/* /fairbooru-dev /fairbooru-dev/* /fairbooru-prod /fairbooru-prod/*
+	handle @storage {
+		header Cache-Control "private, no-store"
+		respond 404
+	}
+
+	@archive {
+		path /img /img/* /images /images/*
+		not path_regexp ^/images/(no_avatar|phoenix|tagblocked)(-[a-f0-9]+)?\.svg$
+	}
+	handle @archive {
+		header Cache-Control "private, no-store"
+		@object_tree path_regexp ^/+images/+[0-9]+/+[0-9]+(/|$)
+		@object_file {
+			path /images/*
+			not path_regexp ^/images(/[a-zA-Z0-9_-]+)*/?$
+		}
+		respond @object_tree 404
+		respond @object_file 404
+		import phoenix
+	}
+
+	@json path_regexp ^/.+\.json$
+	handle @json {
+		respond 400
+	}
+
+	handle {
+		route {
+			file_server {
+				root /var/www
+				pass_thru
+			}
+			import phoenix
+		}
+	}
+}

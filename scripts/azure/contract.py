@@ -116,10 +116,9 @@ def credentials(target, config, read):
     app = {key: get(suffix) for key, suffix in APP.items()}
     pg = get("postgres-password")
     require(database(app["DATABASE_URL"], pg).items() <= config.items())
-    web = dict.fromkeys(S3, "disabled")
     files = {}
     if target == "dev":
-        app.update(web)
+        app.update(dict.fromkeys(S3, "disabled"))
         for key, length in (("identity", 20), ("credential", 64)):
             value = get("crucible-" + key)
             require(re.fullmatch("[0-9a-f]{%d}" % length, value))
@@ -127,11 +126,8 @@ def credentials(target, config, read):
     else:
         for key, suffix in S3.items():
             app[key] = get(suffix)
-            web[key] = get("web-" + suffix)
-            require(app[key] != web[key])
     files.update({
         ".secrets.env": env_text(app),
-        ".web.secrets.env": env_text(web),
         ".google-workspace.secrets.env": env_text({"GOOGLE_WORKSPACE_CLIENT_SECRET": get(GOOGLE)}),
         ".postgres.secrets.env": env_text({"POSTGRES_PASSWORD": pg}),
     })

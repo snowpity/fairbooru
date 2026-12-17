@@ -41,8 +41,9 @@ def upload(data, container, name, path, overwrite=False):
 
 
 def allowlist(target):
-    suffixes = [*APP.values(), "postgres-password", *OPTIONAL,
-                *S3.values(), *("web-" + value for value in S3.values())]
+    suffixes = [*APP.values(), "postgres-password", *OPTIONAL]
+    if target == "prod":
+        suffixes.extend(S3.values())
     return [GOOGLE] + ["fairbooru-" + TARGETS[target] + "-" + key for key in suffixes]
 
 
