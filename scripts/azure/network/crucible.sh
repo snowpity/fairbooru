@@ -40,7 +40,7 @@ check_store() {
   [[ $store_ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
 }
 
-bridge() { bash "$dir/bridge.sh" crucible "$@"; }
+bridge() { bash ./bridge.sh crucible "$@"; }
 
 inventory() {
   docker run --rm --pull never --read-only --log-driver none --cap-drop ALL \
@@ -76,28 +76,75 @@ upload_keys() {
     ' upload "$1"
 }
 
+startup() {
+  # Print a host trigger for review. Keep the waiting shell off the array
+  # between attempts. Pin all code it will run unattended, including the
+  # unprivileged relay. Never store peer addresses or keys in the trigger.
+  local hashes
+  hashes=$(sha256sum crucible.sh bridge.sh relay.cjs)
+  cat <<'HEADER'
+# BEGIN Fairbooru disk 3 bridge
+(
+  trap '' HUP
+  cd / || exit 1
+  while sleep 30; do
+    [ "$(findmnt -no FSTYPE --mountpoint /mnt/disk3)" = xfs ] || continue
+    (
+      cd -P /mnt/disk3/fairbooru/bridge || exit 1
+      [ "$(pwd -P)" = /mnt/disk3/fairbooru/bridge ] || exit 1
+      [ "$(findmnt -no TARGET --target .)" = /mnt/disk3 ] || exit 1
+      [ "$(stat -c %u:%a .)" = 0:700 ] || exit 1
+      [ -f enabled ] && [ ! -L enabled ] || exit 1
+      sha256sum --check --status - <<'FAIRBOORU_HASHES' || exit 1
+HEADER
+  printf '%s\n' "$hashes"
+  cat <<'FOOTER'
+FAIRBOORU_HASHES
+      exec /bin/bash ./crucible.sh watch
+    ) || :
+  done
+) </dev/null >/dev/null 2>&1 &
+# END Fairbooru disk 3 bridge
+FOOTER
+}
+
 watch_store() {
   # Hold the process lock for the lifetime of this exact store. A storage
   # restart or mount change requires a new successful preflight.
-  exec 9>"$dir/supervisor.lock"
-  flock -n 9 || exit 1
+  [[ ! -L supervisor.lock && ! -L lease ]] || return 1
+  exec 9>>supervisor.lock
+  flock -n 9 || return 0
+  # A deliberate stop may have raced a scheduled or manual launch.
+  [[ -f enabled && ! -L enabled && -f peer && ! -L peer ]] || return 0
   local original=$store original_ip=$store_ip
   trap 'bridge stop' EXIT
-  touch "$dir/lease"
+  touch lease
   bridge start "$store_ip"
-  while [[ -e $dir/enabled ]]; do
+  while [[ -f enabled ]]; do
     sleep 5
+    [[ -f enabled && . -ef $dir ]] || break
     check_store || exit 1
     [[ $store == "$original" && $store_ip == "$original_ip" ]] || exit 1
     [[ $(docker inspect -f '{{.State.Running}}' fairbooru-dev-bridge) == true ]] || exit 1
-    touch "$dir/lease"
+    touch lease
   done
+}
+
+resume() {
+  [[ -f peer && -f enabled ]] || exit 1
+  flock -n supervisor.lock true || { echo 'Bridge supervisor already running.'; return 0; }
+  nohup bash ./crucible.sh watch </dev/null >/dev/null 2>&1 &
+  printf 'Starting disk 3 bridge. Verify both ends with check.\n'
 }
 
 main() {
   [[ $EUID == 0 && $(realpath -e "$0") == "$dir/crucible.sh" ]] || exit 1
+  # A watcher inherits the verified directory from resume or the host
+  # trigger. Keep using that same directory for bridge.sh and its lock.
+  if [[ ${1:-} != watch ]]; then cd -P -- "$dir"; fi
+  [[ . -ef $dir && $(pwd -P) == "$dir" && $(stat -c %u:%a .) == 0:700 ]] || exit 1
   if [[ ${1:-} == stop ]]; then
-    rm -f -- "$dir/enabled"
+    rm -f -- enabled
     bridge stop
     exit
   fi
@@ -108,20 +155,18 @@ main() {
     vault) upload_keys "${2:-}" ;;
     connect)
       [[ ${2:-} =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ && ${3:-} =~ ^[A-Za-z0-9+/]{43}=$ ]] || exit 1
-      flock -n "$dir/supervisor.lock" true || { echo 'Stop the existing bridge first.' >&2; exit 1; }
-      if [[ ! -e $dir/peer ]]; then
+      flock -n supervisor.lock true || { echo 'Stop the existing bridge first.' >&2; exit 1; }
+      if [[ ! -e peer ]]; then
         [[ $(inventory) == 0 ]] || { echo 'Fresh development requires a verified empty prefix.' >&2; exit 1; }
       fi
-      printf '%s %s\n' "$3" "$2" >"$dir/peer"
-      touch "$dir/enabled"
-      main resume ;;
-    resume)
-      [[ -f $dir/peer && -f $dir/enabled ]] || exit 1
-      nohup bash "$dir/crucible.sh" watch </dev/null >/dev/null 2>&1 &
-      printf 'Starting disk 3 bridge. Verify both ends with check.\n' ;;
+      printf '%s %s\n' "$3" "$2" >peer
+      touch enabled
+      resume ;;
+    resume) resume ;;
+    startup) startup ;;
     watch) watch_store ;;
     check) bridge check "$store_ip" ;;
-    *) echo 'Usage: crucible.sh keys | inventory | vault DEVELOPMENT_VAULT | connect AZURE_IPV4 VM_PUBLIC_KEY | resume | check | stop' >&2; exit 1 ;;
+    *) echo 'Usage: crucible.sh keys | inventory | vault DEVELOPMENT_VAULT | connect AZURE_IPV4 VM_PUBLIC_KEY | resume | startup | check | stop' >&2; exit 1 ;;
   esac
 }
 

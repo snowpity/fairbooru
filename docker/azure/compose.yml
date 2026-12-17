@@ -201,14 +201,8 @@ services:
     pull_policy: never
     mem_limit: 128m
     cpus: 0.5
-    env_file:
-      - path: .web.secrets.env
-        format: raw
     environment:
       FAIRBOORU_CADDY_TRUSTED_IP: ${FAIRBOORU_CADDY_TRUSTED_IP:?Missing trusted gateway IP}
-      S3_ENDPOINT: '${S3_SCHEME:?Missing scheme}://${S3_HOST:?Missing host}:${S3_PORT:?Missing port}'
-      S3_BUCKET: ${S3_BUCKET:?Missing bucket}
-      FAIRBOORU_OBJECT_PREFIX: ${FAIRBOORU_OBJECT_PREFIX:?Missing release prefix}
     depends_on:
       app:
         condition: service_healthy

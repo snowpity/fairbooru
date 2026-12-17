@@ -42,7 +42,7 @@ On Crucible, verify the existing disk 3 share before writing anything. Run the c
 )
 ```
 
-Transfer `bridge.sh`, `crucible.sh`, `inventory.py` and `relay.cjs` directly into that directory as root. Keep all persistent files for this bridge under this path. Avoid staging files in appdata, other shares or the flash boot volume. Docker uses its existing engine image cache for the pinned, public runtime layers. No relay data volume is allocated.
+Transfer `bridge.sh`, `crucible.sh`, `inventory.py` and `relay.cjs` directly into that directory as root. Keep the bridge files, keys, lease and bucket on disk 3. Avoid staging files in appdata, other shares or the flash boot volume. The optional [startup trigger](#automatic-recovery-on-crucible) is the only change to Unraid's existing boot configuration. Docker uses its existing engine image cache for the pinned, public runtime layers. No relay data volume is allocated.
 
 ```
 cd /mnt/disk3/fairbooru/bridge
@@ -99,7 +99,26 @@ Allow a keepalive interval for the first handshake and retry `check` if necessar
 
 Before cutover, the release must also pass its signed development upload, HEAD, range reads and cleanup. Production runs its own signed check only during authorized activation against the approved R2 bucket. It uses a random one-pixel PNG under `fairbooru-prod/images/storage-probe/`, verifies the upload with HEAD and two conditional range reads, deletes it and confirms absence.
 
-The VM uses `fairbooru-bridge.service` to restore the tunnel. Crucible's supervisor rechecks the mount and healthy store every five seconds. It stops on drift. A stale supervisor lease also ends the relay. Run `bash /mnt/disk3/fairbooru/bridge/crucible.sh resume` after an array or Docker restart, once the store is healthy. This procedure adds no Unraid boot files. For a deliberate disconnect, run `bash /mnt/disk3/fairbooru/bridge/crucible.sh stop` and `systemctl disable --now fairbooru-bridge.service` on the VM. This leaves the bucket, credentials, meter and production settings intact.
+The VM uses `fairbooru-bridge.service` to restore the tunnel. Crucible's supervisor rechecks the mount and healthy store every five seconds. It stops on drift. A stale supervisor lease also ends the relay.
+
+## Automatic recovery on Crucible
+
+Unraid must start the array, Docker and the private S3Proxy store. The host then creates WireGuard and moves it into a new relay namespace. Restarting the relay container alone cannot do this. Keep the relay unprivileged and let the host supervisor recreate it.
+
+After pairing, verify the installed files against the reviewed revision. As root, print the startup block for inspection. This command makes no boot changes.
+
+```
+cd -P /mnt/disk3/fairbooru/bridge
+trigger=$(bash ./crucible.sh startup) && printf '%s\n' "$trigger"
+```
+
+With approval to change Unraid startup, back up the existing [`/boot/config/go`](https://docs.unraid.net/unraid-os/troubleshooting/common-issues/boot-and-startup-failures/) and add exactly one complete block between the printed BEGIN and END markers, including the markers. Preserve the existing commands and place the block before any final exit. Check the resulting shell syntax and compare the installed block to the output. To start it once during the current boot, run `bash -c "$trigger"` in that terminal. Do not run the rest of the boot file again.
+
+The detached process waits outside the array. Every 30 seconds while disconnected it checks the XFS mount, physical directory, owner, enabled marker and hashes of the three executable files. A new supervisor runs the full store checks and takes an exclusive lock before starting a relay. A running supervisor retains its lease. A missing, unhealthy or changed store closes the bridge until checks pass again. The host verifies both Docker bind mounts against the files in the approved directory before setting up the tunnel. No credential or peer address appears in the boot block.
+
+After a restart allow time for storage health, the next retry and a fresh WireGuard handshake. Verify both ends with `check` and confirm the development login page responds. Without the boot trigger, `bash /mnt/disk3/fairbooru/bridge/crucible.sh resume` starts the supervisor manually once the store is healthy. If any pinned file changes, review the new files and replace the marked block with freshly generated output. The old trigger will reject the new hashes.
+
+For a deliberate disconnect, run `bash /mnt/disk3/fairbooru/bridge/crucible.sh stop` and `systemctl disable --now fairbooru-bridge.service` on the VM. This removes the enabled marker on disk 3. Subsequent restarts leave the bridge off until the operator repeats `connect`. To remove automatic recovery permanently, also remove the marked block from the boot configuration. Preserve the bucket, credentials, traffic meter and production settings.
 
 ## Traffic guard
 
@@ -109,4 +128,4 @@ At **40 GiB** the service logs a warning. At **50 GiB** it creates `/srv/fairboo
 
 This limits application availability. Azure can still bill for ongoing transfers, maintenance responses, control traffic and other resources. Sampling can miss the last few seconds before a crash. Check actual charges and remaining credits in Azure separately.
 
-Run `python3 -B test/deployment/azure-network-test.py` on Linux for offline checks of mount failures, membership, traffic limits and firewall generation. Real pairing, signed media reads, DNS cutover and billing require separate verification.
+Run `python3 -B test/deployment/azure-network-test.py` on Linux for offline checks of mount failures, restart recovery, lock contention, intentional stop, membership, traffic limits and firewall generation. A real reboot, pairing, signed media reads, DNS cutover and billing require separate verification.

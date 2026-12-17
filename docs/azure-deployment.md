@@ -1,9 +1,9 @@
 # Operate Fairbooru on Azure
 
-**Migration state at handoff** — The Azure workflow is gated off by default.
-Crucible may still be serving development and the apex maintenance page.
-Merging this change retires automatic releases to the old host. It does not
-provision Azure, change DNS, enable email or launch production.
+Development and production share a VM with separate application services,
+data, secrets and release approvals. Development reads media from Crucible.
+Production uses its own private Cloudflare R2 bucket. Check the host's active
+releases and approval files before changing an existing installation.
 
 ## Provision once
 
@@ -73,6 +73,17 @@ before relying on new host behavior. Pause the release timer and wait for an
 idle service before replacing installed code. Preserve the old bundle, vault
 versions, `/etc/fairbooru*`, usage state and the mounted data disk. Never run a
 publisher-provided script, Compose file or VM command.
+
+When upgrading from the older web image with direct S3 routes, deploy the
+new development image first. It runs on the prior host configuration with
+disabled development web credentials. Verify the image uses the
+[`azure` target](../docker/production/web/Dockerfile) and returns 404 on
+legacy object paths. Then install the matching reviewed host bundle. The new
+Compose file omits storage settings for web. The previous web image expects
+them at startup, so keep the previous host bundle with that image for rollback.
+After the upgrade, recreate the development web service with the new Compose
+settings. Check its health and confirm no AWS or S3 variables are present
+without logging environment values.
 
 ## Configure GitHub
 
@@ -168,16 +179,38 @@ retention and object state before restarting the app or asking for resubmission.
 
 ## Production launch is independent
 
-Keep apex maintenance until the organization supplies an approved private bucket.
-The current activation policy accepts an R2 S3 endpoint, HTTPS port 443, region
-`auto` and `fairbooru-prod/`. A different provider needs a reviewed endpoint
-policy and signed compatibility checks. Confirm separate write and web read
-credentials. Deny web access to private archive objects at the store. A bucket-wide
-read key alone fails that requirement. Verify an independent database, independent
-production Janny service authorization for the apex origin, production Google
-callback, backup recovery and capacity. Verify that production cannot read any
-development keys, storage, networks or data. Neither application may reach IMDS.
-The VM administrator remains trusted across both environments.
+Keep apex maintenance in place during setup. Verify that the organization's
+dedicated production bucket is private, with public development URLs and custom
+domains disabled. Check for existing objects under `fairbooru-prod/` before
+pairing it with a fresh database. Stop and reconcile any existing data first.
+Create a Cloudflare [Object Read & Write token](https://developers.cloudflare.com/r2/api/tokens/)
+scoped to that bucket. Store its S3 credentials directly in the production vault.
+
+| Cloudflare R2 field | Destination                                                                  |
+| ------------------- | ---------------------------------------------------------------------------- |
+| Access Key ID       | `fairbooru-production-s3-access-key-id` in Key Vault                         |
+| Secret Access Key   | `fairbooru-production-s3-secret-access-key` in Key Vault                     |
+| Account ID          | `S3_HOST=<account-id>.r2.cloudflarestorage.com` in `prod-config/runtime.env` |
+| Bucket name         | `S3_BUCKET=<bucket-name>` in `prod-config/runtime.env`                       |
+
+Use HTTPS port 443, region `auto` and the default jurisdiction endpoint.
+Other endpoints require a reviewed policy change and signed compatibility checks.
+Validate and version the runtime configuration as described above. Keep keys out
+of GitHub, the configuration blob and shell history.
+
+Only the production app and worker receive the R2 keys. Both environments
+use [stock Caddy](../docker/azure/web.Caddyfile) for the inner web service.
+It receives no object store credential, has no S3 plugin and forwards
+`/img/` requests to Phoenix for access checks. Verify full and range requests
+return 404 on `/avatars/`, `/spns/`, `/badge-img/`, `/tag-img/` and both raw
+prefixes. Check bundled CSS, JavaScript and site SVGs still load.
+
+Verify an independent database, independent production Janny service
+authorization for the apex origin, the Google callback
+`https://fairbooru.org/auth/google/callback`, backup recovery and capacity.
+Verify that production cannot read any development keys, storage, networks
+or data. Neither application may reach IMDS. The VM administrator remains
+trusted across both environments.
 
 Require independent reviewers and prevent self-review on the production
 environment. Set `FAIRBOORU_PRODUCTION_ENABLED=true` only once prerequisites

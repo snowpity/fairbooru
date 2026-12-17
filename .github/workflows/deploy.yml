@@ -119,12 +119,12 @@ jobs:
           builder: default
           context: .
           file: docker/production/web/Dockerfile
+          target: azure
           platforms: linux/amd64
           push: true
           tags: ghcr.io/${{ github.repository_owner }}/fairbooru-web:sha-${{ needs.validate.outputs.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           build-args: |
             FAIRBOORU_BASE_PATH=
-            FAIRBOORU_CADDYFILE=docker/unraid/Caddyfile
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ needs.validate.outputs.sha }}
