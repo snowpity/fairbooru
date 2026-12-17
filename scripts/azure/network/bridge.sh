@@ -18,15 +18,27 @@ case ${1:-} in
     wg_options=(listen-port 51820)
     ;;
   crucible)
-    keydir=/mnt/disk3/fairbooru/bridge
+    keydir=.
     network=fairbooru-storage_default
     local_ip=10.253.45.2
     peer_ip=10.253.45.1
-    options=(--mount "type=bind,src=$keydir/lease,dst=/lease,readonly")
+    options=(--mount "type=bind,src=$dir/lease,dst=/lease,readonly")
     wg_options=()
     ;;
   *) exit 1 ;;
 esac
+
+home_directory() {
+  [[ $dir == /mnt/disk3/fairbooru/bridge && . -ef $dir &&
+     $(realpath -e "$dir") == "$dir" && $(stat -c '%u:%a' .) == 0:700 ]]
+}
+
+if [[ $1 == crucible && ${2:-} != stop ]]; then
+  # Older supervisors use the absolute script path. The host trigger keeps
+  # its verified working directory so parent renames cannot redirect key reads.
+  if [[ $0 == /mnt/disk3/fairbooru/bridge/bridge.sh ]]; then cd -P -- "$dir"; fi
+  home_directory
+fi
 
 stop() {
   local owner
@@ -87,6 +99,7 @@ fi
 
 docker image inspect "$image" >/dev/null
 stop
+if [[ $1 == crucible ]]; then home_directory; fi
 docker run -d --rm --name "$name" --label org.fairbooru.role=dev-bridge --pull never \
   --network "$network" "${options[@]}" --read-only --cap-drop ALL --user 65534:65534 \
   --security-opt no-new-privileges --log-driver none --memory 96m --pids-limit 64 \
@@ -96,6 +109,11 @@ docker run -d --rm --name "$name" --label org.fairbooru.role=dev-bridge --pull n
 trap stop ERR
 pid=$(docker inspect -f '{{.State.Pid}}' "$name")
 [[ $pid =~ ^[1-9][0-9]*$ ]] || { stop; exit 1; }
+if [[ $1 == crucible ]]; then
+  # Docker resolves absolute bind sources. Confirm both device/inode pairs
+  # before handing this namespace a tunnel, even if an ancestor was replaced.
+  home_directory && [[ relay.cjs -ef /proc/$pid/root/relay.cjs && lease -ef /proc/$pid/root/lease ]] || { stop; exit 1; }
+fi
 ip link add "$link" type wireguard
 trap 'ip link del "$link" 2>/dev/null || true; stop' ERR
 wg set "$link" private-key "$keydir/private" "${wg_options[@]}" peer "$peer" allowed-ips "$peer_ip/32" "${peer_options[@]}"
