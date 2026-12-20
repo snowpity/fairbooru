@@ -51,6 +51,61 @@ defmodule Philomena.VolunteersTest do
     refute_received {:email, _}
   end
 
+  test "delayed delivery respects the original UTC deadline, including subsecond timestamps", %{
+    identity: identity
+  } do
+    deadline = DateTime.add(DateTime.utc_now(:second), 600)
+    stamp = String.replace_suffix(DateTime.to_iso8601(deadline), "Z", ".1234567Z")
+    stub(identity, expires_at: stamp)
+    assert :ok = Volunteers.process_invitation()
+    assert Repo.get!(Account, identity.subject).invitation_expires_at == deadline
+    assert_received {:email, %{text_body: body}}
+    assert body =~ Calendar.strftime(deadline, "%Y-%m-%d %H:%M:%S UTC")
+    refute body =~ "72 hours"
+  end
+
+  test "a missing, invalid, expired or overlong deadline cannot create an invitation", %{
+    identity: identity
+  } do
+    now = DateTime.utc_now(:second)
+
+    for expiry <- [nil, 0, "unknown", DateTime.add(now, -1), DateTime.add(now, 73, :hour)] do
+      stub(identity, expires_at: expiry)
+      assert :error = Volunteers.process_invitation()
+      refute Repo.get(Account, identity.subject)
+      refute_received {:email, _}
+    end
+  end
+
+  test "queue failures retry the same opaque ID and keep recovery responses generic", %{
+    identity: identity
+  } do
+    register(identity)
+    owner = self()
+
+    patch(Exq, :enqueue, fn Exq, "indexing", ResetWorker, [id] ->
+      send(owner, {:queued, id})
+      raise identity.email
+    end)
+
+    output =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert :ok = Volunteers.request_reset(identity.email)
+        assert :ok = Volunteers.request_reset("nobody@example.org")
+      end)
+
+    assert_received {:queued, id}
+    assert_received {:queued, ^id}
+    assert_received {:queued, unknown}
+    assert_received {:queued, ^unknown}
+    refute id == unknown
+    refute_received {:queued, _}
+    assert output =~ "could not be queued"
+    refute output =~ identity.email
+    refute output =~ id
+    refute_received {:email, _}
+  end
+
   test "a relay failure reports no details and lets the next claim issue a fresh link", %{
     identity: identity
   } do
@@ -312,8 +367,12 @@ defmodule Philomena.VolunteersTest do
 
       case conn.request_path do
         "/internal/fairbooru/v2/invitations/claim" ->
-          assert payload == %{}
-          Req.Test.json(conn, identity)
+          assert payload == %{"includeExpiry" => true}
+
+          expiry =
+            Keyword.get(opts, :expires_at, DateTime.add(DateTime.utc_now(:second), 72, :hour))
+
+          Req.Test.json(conn, Map.put(identity, :expiresAt, expiry))
 
         "/internal/fairbooru/v2/invitations/report" ->
           status = payload["status"]
@@ -388,7 +447,7 @@ defmodule Philomena.VolunteersTest do
     assert_received {:email, %{to: [{_, ^email}], subject: subject, text_body: body}}
     assert String.starts_with?(subject, "[Development] ")
     assert body =~ "[Development]"
-    assert body =~ if(path == "/password/reset", do: "30 minutes", else: "72 hours")
+    assert body =~ if(path == "/password/reset", do: "30 minutes", else: "UTC")
     [_, token] = Regex.run(~r/#([A-Za-z0-9_-]{43})\n/, body)
     assert body =~ @origin <> path <> "#" <> token
     token

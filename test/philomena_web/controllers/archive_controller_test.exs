@@ -169,6 +169,57 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     assert Repo.get!(Image, asset.id).visibility == "private"
   end
 
+  test "publication keeps staff identity, filenames, hashes and source links internal", %{
+    conn: conn
+  } do
+    source = "https://internal.example.org/art/reference.png"
+
+    image =
+      image_fixture(
+        visibility: "public",
+        tags: "safe, poster",
+        sources: [source],
+        image_name: "staff.png"
+      )
+
+    for url <- ["/images?q=poster", "/images/#{image.id}"] do
+      page = html_response(get(conn, url), 200)
+      assert page =~ "data-image-id="
+      refute page =~ "data-source-url"
+      refute page =~ source
+      refute page =~ "staff.png"
+      refute page =~ image.image_sha512_hash
+    end
+
+    detail = json_response(get(conn, "/api/v1/json/images/#{image.id}"), 200)["image"]
+    [listed] = json_response(get(conn, "/api/v1/json/search/images"), 200)["images"]
+
+    for data <- [detail, listed] do
+      assert data["id"] == image.id
+      assert data["visibility"] == "public"
+
+      for key <- ~w(uploader uploader_id name orig_sha512_hash sha512_hash source_url source_urls) do
+        refute Map.has_key?(data, key)
+      end
+    end
+
+    embed =
+      json_response(get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{image.id}"}), 200)
+
+    refute Map.has_key?(embed, "author_url")
+    assert embed["cache_age"] == 0
+    refute source in Map.values(embed)
+
+    for query <- [
+          "file_name:staff.png",
+          "safe, -file_name:staff.png",
+          "orig_sha512_hash:abcd",
+          "sha512_hash:abcd"
+        ] do
+      assert get(conn, "/api/v1/json/search/images", %{"q" => query}).status == 400
+    end
+  end
+
   test "watched RSS includes links for only published watched images", %{conn: conn} do
     user = confirmed_user_fixture()
     visible = image_fixture(visibility: "public", tags: "safe")

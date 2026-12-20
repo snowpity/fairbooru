@@ -77,7 +77,7 @@ defmodule Philomena.MixProject do
       # SMTP
       {:swoosh, "~> 1.19"},
       {:mua, "~> 0.2"},
-      {:mail, "~> 0.5"},
+      {:mail, "~> 0.5.3"},
 
       # Native modules (such as Markdown and Mediaproc)
       {:rustler, "~> 0.37"},

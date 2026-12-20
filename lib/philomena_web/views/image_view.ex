@@ -174,15 +174,21 @@ defmodule PhilomenaWeb.ImageView do
       downvotes: image.downvotes_count,
       comment_count: image.comments_count,
       created_at: DateTime.to_iso8601(image.created_at),
-      source_url:
-        if(Enum.count(image.sources) > 0, do: Enum.at(image.sources, 0).source, else: ""),
-      source_urls: JSON.encode!(Enum.map(image.sources, & &1.source)),
       uris: JSON.encode!(thumb_urls(image, can?(conn, :show, image), conn)),
       width: image.image_width,
       height: image.image_height,
       aspect_ratio: image.image_aspect_ratio,
       size: size
-    ]
+    ] ++ source_attributes(conn, image)
+  end
+
+  # Source links can point to internal storage. Keep them out of archive HTML,
+  # including the data attributes shared with the upstream browser filters.
+  defp source_attributes(%{private: %{phoenix_router: PhilomenaWeb.ArchiveRouter}}, _), do: []
+
+  defp source_attributes(_, image) do
+    urls = Enum.map(image.sources, & &1.source)
+    [source_url: List.first(urls, ""), source_urls: JSON.encode!(urls)]
   end
 
   def image_container(conn, image, size, block) do

@@ -32,6 +32,18 @@ defmodule Philomena.Archive.Predicate do
     "animated" => :image_is_animated
   }
 
+  # Inspect the parsed expression, including nested OR and negation. This
+  # restriction applies to user queries only. Stored hiding filters still run.
+  def internal_metadata?(%{term: terms}) when is_map(terms) do
+    Enum.any?(Map.keys(terms), &(to_string(&1) in ~w(file_name orig_sha512_hash sha512_hash)))
+  end
+
+  def internal_metadata?(map) when is_map(map),
+    do: Enum.any?(map, fn {_key, value} -> internal_metadata?(value) end)
+
+  def internal_metadata?(list) when is_list(list), do: Enum.any?(list, &internal_metadata?/1)
+  def internal_metadata?(_), do: false
+
   def compile(%{match_all: %{}}), do: {:ok, dynamic(true)}
   def compile(%{match_none: %{}}), do: {:ok, dynamic(false)}
   def compile(%{function_score: %{query: query}}), do: compile(query)

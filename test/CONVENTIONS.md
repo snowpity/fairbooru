@@ -41,13 +41,15 @@ One test per auth level that can reach the action:
 | banned       | `setup :register_and_log_in_banned_user`                         |
 | banned admin | `setup :register_and_log_in_banned_admin`                        |
 | TOTP-enabled | `setup :register_and_log_in_totp_user` (or `log_in_totp_user/2`) |
-| API key      | `setup :create_api_user`, then request with `?key=#{api_key}`    |
+| API key      | `setup :create_api_user`, then set the bearer header             |
 
-- `/api/v1` authenticates **only** via the `key` query parameter; session
-  login has no effect there. Pin that once per API controller (a
-  session-authenticated request behaves as anonymous).
-- Use `confirmed_user_fixture()`-based users for API keys - unconfirmed and
-  deactivated users crash mid-pipeline on `/api/v1`.
+- Authenticate with `put_req_header(conn, "authorization", "Bearer " <> api_key)`.
+  Test a single `?key=` separately for legacy feed compatibility. Requests with
+  invalid, mixed or duplicate credentials return 403. Use a synthetic key.
+- `/api/v1` ignores browser sessions. An anonymous request can read published
+  material. A key adds personalization only. A watched feed requires a key.
+- Use a confirmed, active fixture for API keys. Unconfirmed, locked and
+  deactivated accounts receive 403.
 - A ban does not block reads; it surfaces as `conn.assigns.current_ban`,
   which write actions check.
 

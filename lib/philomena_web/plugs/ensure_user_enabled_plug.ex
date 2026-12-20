@@ -25,7 +25,8 @@ defmodule PhilomenaWeb.EnsureUserEnabledPlug do
     end
   end
 
-  # Deactivated accounts are locked out everywhere.
+  # A key cannot outlive an account lock or deactivation.
+  defp locked_out?(%{locked_at: locked_at}, _path_info) when not is_nil(locked_at), do: true
   defp locked_out?(%{deleted_at: deleted_at}, _path_info) when not is_nil(deleted_at), do: true
 
   # Unconfirmed accounts are locked out everywhere except their own

@@ -13,8 +13,9 @@ defmodule PhilomenaWeb.Session.TotpController do
     render(conn, "new.html", layout: {LayoutView, "two_factor.html"}, changeset: changeset)
   end
 
-  def create(conn, %{"user" => user_params} = params) when is_map(user_params) do
-    case Users.create_session_totp(conn.assigns.current_user, params) do
+  # Phoenix merges query and form parameters. Credentials must come from the body.
+  def create(%{body_params: %{"user" => user_params}} = conn, _params) when is_map(user_params) do
+    case Users.create_session_totp(conn.assigns.current_user, conn.body_params) do
       {:ok, user} ->
         UserAuth.totp_auth_user(conn, user, user_params)
 

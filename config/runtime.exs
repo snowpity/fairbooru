@@ -261,7 +261,6 @@ if config_env() == :prod do
   config :philomena,
     archive_origin: archive_origin,
     art_leads: paired and art_access == "false",
-    art_leads_required: azure == "production",
     art_access: art_access == "true"
 
   if art_access == "true" do

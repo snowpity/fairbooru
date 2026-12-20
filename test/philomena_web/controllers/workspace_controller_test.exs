@@ -50,8 +50,8 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
-  test "production requires active leads while volunteer sign-in remains closed", ctx do
-    for {key, value} <- [art_access: false, art_leads: true, art_leads_required: true] do
+  test "both Azure sites require active leads while volunteer sign-in remains closed", ctx do
+    for {key, value} <- [art_access: false, art_leads: true] do
       old = Application.fetch_env(:philomena, key)
       Application.put_env(:philomena, key, value)
 
@@ -86,7 +86,7 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
-  test "lead staging binds privileges to a fresh login and keeps other members public-only",
+  test "a missing appointment cannot sign in and a reappointment needs a fresh login",
        ctx do
     Application.put_env(:philomena, :art_leads, true)
     on_exit(fn -> Application.delete_env(:philomena, :art_leads) end)
@@ -96,9 +96,9 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     stub_callback(ctx.key, session, %{})
     expect_lead(false, [], 0)
     member = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
-    assert redirected_to(member) == "/"
-    assert is_nil(get_session(member, :workspace_session).version)
-    assert get(member, "/account/binding").status == 200
+    assert member.status == 403
+    refute get_session(member, :workspace_session)
+    assert get(member, "/account/binding").status == 401
     assert get(member, "/images/new").status == 403
     assert get(member, "/invitations/accept").status == 404
 
@@ -112,7 +112,7 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     expect_lead(false, [], 0)
     assert get(lead, "/images/new").status == 403
     expect_lead(true, all, 4)
-    assert get(lead, "/images/new").status == 403
+    assert get(lead, "/account/binding").status == 401
     Req.Test.expect(Philomena.Archive.Grants, &send_resp(&1, 503, ""))
     assert get(lead, "/images/new").status == 403
     Req.Test.verify!(Philomena.Archive.Grants)
@@ -378,17 +378,23 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     }
 
     done =
-      conn |> Map.replace!(:params, params) |> PhilomenaWeb.Session.TotpController.call(:create)
+      conn
+      |> Map.replace!(:body_params, params)
+      |> Map.replace!(:params, params)
+      |> PhilomenaWeb.Session.TotpController.call(:create)
 
     refute done.resp_cookies["user_totp_auth"]
     assert browser(:get, get_session(done)).assigns.workspace_authenticated?
     reference = action(:reference, :get, %{}, get_session(done))
     assert json_response(reference, 200)["subject"] == @subject
 
+    malformed = %{"user" => %{"twofactor_token" => %{"malformed" => true}}}
+
     failed =
       browser(:post, pending)
       |> fetch_flash()
-      |> Map.replace!(:params, %{"user" => %{"twofactor_token" => %{"malformed" => true}}})
+      |> Map.replace!(:body_params, malformed)
+      |> Map.replace!(:params, malformed)
       |> PhilomenaWeb.Session.TotpController.call(:create)
 
     assert redirected_to(failed) == "/"

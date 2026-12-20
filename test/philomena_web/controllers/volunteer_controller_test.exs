@@ -8,6 +8,8 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
   alias Philomena.Archive.Grants
   alias Philomena.Volunteers.Account
   alias Philomena.{Repo, Users}
+  alias PhilomenaMedia.ArchiveObject
+  alias PhilomenaWeb.ImageView
 
   setup %{conn: conn} do
     old = Application.get_env(:philomena, :art_access, false)
@@ -135,6 +137,67 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
     decide(account, ["create_asset"])
     assert redirected_to(delete(signed, "/sessions")) == "/"
     refute get(signed, "/").assigns.current_user
+    Req.Test.verify!(Grants)
+  end
+
+  test "losing private access blocks existing media links and API reads stay public", %{
+    conn: conn
+  } do
+    user = confirmed_user_fixture()
+    account = account(user)
+
+    image =
+      image_fixture(
+        visibility: "private",
+        tags: "safe, poster",
+        image_width: 800,
+        image_height: 600
+      )
+
+    signed =
+      init_test_session(conn, %{
+        volunteer_session: %{
+          subject: account.subject,
+          version: 1,
+          token: Users.generate_volunteer_session_token(user),
+          expires_at: System.system_time(:second) + 300
+        }
+      })
+
+    path = ImageView.pretty_url(image, true, false)
+    decide(account, ["view_private"])
+
+    Req.Test.expect(ArchiveObject, fn request ->
+      assert request.method == "HEAD"
+
+      request
+      |> put_resp_header("content-length", "12")
+      |> put_resp_header("etag", ~s("v1"))
+      |> send_resp(200, "")
+    end)
+
+    assert head(signed, path).status == 200
+
+    # Even an active website session cannot contribute grants to API calls.
+    assert get(signed, "/api/v1/json/images/#{image.id}").status == 404
+    assert get(signed, "/api/v1/rss/watched").status == 403
+    api = put_req_header(signed, "authorization", "Bearer " <> user.authentication_token)
+    assert get(api, "/api/v1/json/images/#{image.id}").status == 404
+    assert get(api, "/api/v1/json/oembed", %{"url" => "/images/#{image.id}"}).status == 404
+
+    Req.Test.stub(ArchiveObject, fn _ -> flunk("revoked access reached storage") end)
+
+    for url <- [
+          path,
+          ImageView.pretty_url(image, false, true),
+          ImageView.thumb_url(image, false, :thumb)
+        ] do
+      decide(account, ["create_asset"])
+      assert head(signed, url).status == 404
+      decide(account, [], 0)
+      assert signed |> put_req_header("range", "bytes=0-3") |> get(url) |> response(404) == ""
+    end
+
     Req.Test.verify!(Grants)
   end
 

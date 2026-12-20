@@ -1594,6 +1594,44 @@ defmodule Philomena.UsersTest do
       assert consumed.consumed_timestep
     end
 
+    test "records the matching skewed step and rejects earlier steps from a stale user" do
+      user = totp_user_fixture()
+      secret = User.binary_totp_secret(user)
+      step = div(System.system_time(:second), 30)
+      current = NimbleTOTP.verification_code(secret, time: step * 30)
+      next = NimbleTOTP.verification_code(secret, time: (step + 1) * 30)
+
+      assert {:ok, accepted} = Users.create_session_totp(user, totp_params(next))
+      assert accepted.consumed_timestep == step + 1
+
+      for token <- [current, next] do
+        assert {:error, changeset} = Users.create_session_totp(user, totp_params(token))
+        assert %{twofactor_token: ["Invalid token"]} = errors_on(changeset)
+      end
+
+      assert Repo.reload!(user).consumed_timestep == step + 1
+    end
+
+    test "a code consumed by the previous release cannot be used again after upgrade" do
+      user = totp_user_fixture()
+      code = valid_totp_code(user)
+      user |> Ecto.Changeset.change(consumed_timestep: String.to_integer(code)) |> Repo.update!()
+
+      assert {:error, changeset} = Users.create_session_totp(user, totp_params(code))
+      assert %{twofactor_token: ["Invalid token"]} = errors_on(changeset)
+    end
+
+    test "a locked account cannot complete a pending challenge" do
+      user = totp_user_fixture()
+      user |> Ecto.Changeset.change(locked_at: DateTime.utc_now(:second)) |> Repo.update!()
+
+      assert {:error, changeset} =
+               Users.create_session_totp(user, totp_params(valid_totp_code(user)))
+
+      assert %{twofactor_token: ["Invalid token"]} = errors_on(changeset)
+      refute Repo.reload!(user).consumed_timestep
+    end
+
     test "accepts a backup code once, then rejects the same code" do
       {:ok, user} = Users.edit_totp(confirmed_user_fixture())
 

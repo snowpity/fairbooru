@@ -5,6 +5,7 @@ defmodule Philomena.Volunteers do
   """
 
   import Ecto.Query
+  require Logger
 
   alias Philomena.Archive.Janny
   alias Philomena.Users.User
@@ -36,7 +37,7 @@ defmodule Philomena.Volunteers do
         validate_claim(repo, account, email, version)
       end)
       |> Multi.update(:pending, fn %{account: account} ->
-        Account.invite(account, version, digest)
+        Account.invite(account, version, digest, claim.expires_at)
       end)
       |> Multi.merge(fn %{account: account} ->
         Users.put_revoke_volunteer_tokens(Multi.new(), account.user_id)
@@ -44,7 +45,8 @@ defmodule Philomena.Volunteers do
       |> Multi.transact()
 
     with {:ok, _} <- result,
-         :ok <- deliver(email, :invitation, token) do
+         :gt <- DateTime.compare(claim.expires_at, DateTime.utc_now(:second)),
+         :ok <- deliver(email, {:invitation, claim.expires_at}, token) do
       case Janny.report(subject, version, "sent") do
         :ok -> :ok
         _ -> :error
@@ -197,13 +199,32 @@ defmodule Philomena.Volunteers do
         set: [reset_request_id: id, reset_requested_at: DateTime.utc_now(:second)]
       )
 
-      Exq.enqueue(Exq, "indexing", ResetWorker, [id])
+      # Queue the same opaque ID for known and unknown mailboxes. Do not
+      # include an exception, address or recovery credential in the log.
+      if enqueue_reset(id) == :error do
+        Logger.warning("Volunteer recovery queue unavailable, retrying once")
+
+        if enqueue_reset(id) == :error do
+          Logger.error("Volunteer recovery could not be queued after retry")
+        end
+      end
     end
 
     :ok
   end
 
   def request_reset(_), do: :ok
+
+  defp enqueue_reset(id) do
+    case Exq.enqueue(Exq, "indexing", ResetWorker, [id]) do
+      {:ok, _job} -> :ok
+      _ -> :error
+    end
+  rescue
+    _ -> :error
+  catch
+    :exit, _ -> :error
+  end
 
   @doc "Deliver a queued request only while it is current, eligible and active in Janny."
   @spec deliver_reset(Ecto.UUID.t()) :: :ok | :error
@@ -315,12 +336,13 @@ defmodule Philomena.Volunteers do
   defp deliver(email, purpose, token) do
     {subject, path, expiry} =
       case purpose do
-        :invitation ->
-          {"Your Fairbooru invitation", "/invitations/accept", "72 hours"}
+        {:invitation, deadline} ->
+          {"Your Fairbooru invitation", "/invitations/accept",
+           "at " <> Calendar.strftime(deadline, "%Y-%m-%d %H:%M:%S UTC")}
 
         :reset ->
           {"Reset your Fairbooru password", "/password/reset",
-           "#{Account.reset_minutes()} minutes"}
+           "in #{Account.reset_minutes()} minutes"}
       end
 
     origin = Application.fetch_env!(:philomena, :archive_origin)
@@ -330,7 +352,7 @@ defmodule Philomena.Volunteers do
 
     base_path = Application.get_env(:philomena, :fairbooru_base_path, "")
     url = origin <> base_path <> path <> "#" <> token
-    body = "#{subject}\n\n#{url}\n\nThis single-use link expires in #{expiry}."
+    body = "#{subject}\n\n#{url}\n\nThis single-use link expires #{expiry}."
 
     Swoosh.Email.new(to: {email, email}, subject: subject, text_body: body)
     |> Mailer.format_message()

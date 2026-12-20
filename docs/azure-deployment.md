@@ -223,7 +223,10 @@ runs the private production storage check and validates port 8092. Remove the
 per-release approval after use. Only then create `/srv/fairbooru/guard/prod-enabled`
 and verify the public site. Remove that file to immediately restore maintenance.
 
-Volunteer access and delivery remain separate. Before changing both flags
+Follow the [volunteer rollout plan](../specs/005-volunteer-access/plan.md).
+Require current Art appointments for Google sign-in on both sites. Upgrade
+Janny before the new archive worker. Production roster changes also require
+the separate Janny switch. Before changing both archive flags
 together, confirm Janny supports the selected origin. Have the Workspace
 administrator authorize the Azure outbound address and `fairbooru@snowpity.org`.
 Verify TLS, sender acceptance, a controlled invitation and recovery. Keep the
