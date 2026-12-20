@@ -38,10 +38,10 @@ defmodule PhilomenaWeb.WorkspaceController do
   end
 
   defp lead_access(subject) do
-    if Janny.lead_required?() or Janny.staging_leads?() do
+    if Janny.lead_required?() do
       case Janny.resolve(:workspace, subject) do
         {:ok, %{active: true, version: version}} -> {:ok, version}
-        _ -> if Janny.lead_required?(), do: {:error, :unauthorized}, else: {:ok, nil}
+        _ -> {:error, :unauthorized}
       end
     else
       {:ok, nil}

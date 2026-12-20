@@ -3,6 +3,15 @@ defmodule PhilomenaWeb.ArchiveApiController do
   alias Philomena.{Archive, Interactions}
   alias PhilomenaWeb.Api.Json.{ImageView, OembedView}
 
+  # Only publish fields approved for the archive. Upstream serializers also
+  # carry internal filenames, source links, file hashes and staff attribution.
+  @image_fields ~w(id created_at updated_at width height mime_type size duration animated
+                   format aspect_ratio tag_ids tag_count description view_url representations
+                   thumbnails_generated processed)a
+  @embed_fields ~w(type version title author_name provider_name provider_url cache_age
+                   thumbnail_url thumbnail_width thumbnail_height url width height
+                   derpibooru_id derpibooru_tags)a
+
   # A browser session and an API key on the same connection still describe a
   # public API reader. Strip the website proof at this boundary as well.
   defp reader(conn), do: %{conn.assigns.actor | workspace_subject: nil, archive_access: nil}
@@ -67,7 +76,9 @@ defmodule PhilomenaWeb.ArchiveApiController do
            Regex.run(~r{^/(?:images/)?([0-9]+)/?$}, path) ||
              Regex.run(~r{^/img/(?:view/|download/)?[0-9]+/[0-9]+/[0-9]+/([0-9]+)(?:[./_])}, path),
          {:ok, image} <- Archive.fetch(reader(conn), id) do
-      doc = OembedView.render("show.json", %{image: image, conn: conn})
+      doc =
+        OembedView.render("show.json", %{image: image, conn: conn})
+        |> Map.take(@embed_fields)
 
       json(conn, %{
         doc
@@ -128,6 +139,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
 
   defp representation(conn, image) do
     ImageView.render("image.json", %{image: image, conn: conn})
+    |> Map.take(@image_fields)
     |> Map.put(:tags, Archive.labels(image))
     |> Map.put(:visibility, "public")
     |> Map.update!(:view_url, &absolute/1)

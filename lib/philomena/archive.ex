@@ -191,6 +191,8 @@ defmodule Philomena.Archive do
              byte_size(text) <= 4096,
          {:ok, compiled} <-
            Query.compile(if(text == "", do: "*", else: text), user: search_user(actor.user)),
+         true <-
+           not Predicate.internal_metadata?(compiled) or Grants.allowed?(actor, :view_private),
          {:ok, condition} <- Predicate.compile(compiled) do
       wants_private =
         params["scope"] == "all" or String.contains?(String.downcase(text), "[private]")

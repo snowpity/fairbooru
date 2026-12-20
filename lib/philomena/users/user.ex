@@ -26,7 +26,6 @@ defmodule Philomena.Users.User do
   @type t :: %__MODULE__{}
 
   @derive {Phoenix.Param, key: :slug}
-  @derive {Inspect, except: [:password, :google_subject]}
   schema "users" do
     has_many :links, ArtistLink
     has_many :verified_links, ArtistLink, where: [aasm_state: "verified"]
@@ -52,20 +51,20 @@ defmodule Philomena.Users.User do
     # Authentication
     field :email, :string
     field :google_subject, :string, redact: true
-    field :password, :string, virtual: true
-    field :encrypted_password, :string
-    field :hashed_password, :string, source: :encrypted_password
+    field :password, :string, virtual: true, redact: true
+    field :encrypted_password, :string, redact: true
+    field :hashed_password, :string, source: :encrypted_password, redact: true
     field :confirmed_at, :utc_datetime
     field :otp_required_for_login, :boolean
-    field :authentication_token, :string
+    field :authentication_token, :string, redact: true
     field :failed_attempts, :integer
     # field :unlock_token, :string
     field :locked_at, :utc_datetime
-    field :encrypted_otp_secret, :string
-    field :encrypted_otp_secret_iv, :string
-    field :encrypted_otp_secret_salt, :string
-    field :consumed_timestep, :integer
-    field :otp_backup_codes, {:array, :string}
+    field :encrypted_otp_secret, :string, redact: true
+    field :encrypted_otp_secret_iv, :string, redact: true
+    field :encrypted_otp_secret_salt, :string, redact: true
+    field :consumed_timestep, :integer, redact: true
+    field :otp_backup_codes, {:array, :string}, redact: true
 
     # General attributes
     field :name, :string
@@ -532,15 +531,9 @@ defmodule Philomena.Users.User do
     user = changeset.data
     token = extract_token(params)
 
-    cond do
-      totp_valid?(user, token) ->
-        change(changeset, consumed_timestep: String.to_integer(token))
-
-      backup_code_valid?(user, token) ->
-        change(changeset, otp_backup_codes: remove_backup_code(user, token))
-
-      true ->
-        add_error(changeset, :twofactor_token, "Invalid token")
+    case matching_timestep(user, token) do
+      nil -> consume_backup_code(changeset, token)
+      step -> change(changeset, consumed_timestep: step)
     end
   end
 
@@ -641,29 +634,37 @@ defmodule Philomena.Users.User do
     put_change(changeset, :slug, Slug.slug(name))
   end
 
-  defp totp_valid?(%{encrypted_otp_secret: nil}, _token), do: false
+  @totp_period 30
 
-  defp totp_valid?(user, token) do
-    case Integer.parse(token) do
-      {int_token, _rest} ->
-        time = System.os_time(:second)
-        secret = binary_totp_secret(user)
+  defp matching_timestep(%{encrypted_otp_secret: nil}, _token), do: nil
 
-        int_token != user.consumed_timestep and
-          (NimbleTOTP.valid?(secret, token, time: time) or
-             NimbleTOTP.valid?(secret, token, time: time - 30) or
-             NimbleTOTP.valid?(secret, token, time: time + 30))
+  defp matching_timestep(user, token) when byte_size(token) == 6 do
+    # Older rows contain the last six-digit code. Reject it during the
+    # transition, then keep only the highest accepted 30-second counter.
+    last = user.consumed_timestep
 
-      _error ->
-        false
+    unless is_integer(last) and Integer.parse(token) == {last, ""} do
+      now = div(System.system_time(:second), @totp_period)
+      secret = binary_totp_secret(user)
+
+      Enum.find([now + 1, now, now - 1], fn step ->
+        (is_nil(last) or step > last) and
+          NimbleTOTP.valid?(secret, token, time: step * @totp_period, period: @totp_period)
+      end)
     end
   end
 
-  defp backup_code_valid?(%{otp_backup_codes: nil}, _token), do: false
+  defp matching_timestep(_user, _token), do: nil
 
-  defp backup_code_valid?(user, token),
-    do: Enum.any?(user.otp_backup_codes, &Password.verify_pass(token, &1))
+  defp consume_backup_code(changeset, token) when byte_size(token) == 12 do
+    codes = changeset.data.otp_backup_codes || []
 
-  defp remove_backup_code(user, token),
-    do: user.otp_backup_codes |> Enum.reject(&Password.verify_pass(token, &1))
+    case Enum.reject(codes, &Password.verify_pass(token, &1)) do
+      ^codes -> add_error(changeset, :twofactor_token, "Invalid token")
+      remaining -> change(changeset, otp_backup_codes: remaining)
+    end
+  end
+
+  defp consume_backup_code(changeset, _token),
+    do: add_error(changeset, :twofactor_token, "Invalid token")
 end

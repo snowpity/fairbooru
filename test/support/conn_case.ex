@@ -181,10 +181,10 @@ defmodule PhilomenaWeb.ConnCase do
 
       setup :create_api_user
 
-  The `:api` pipeline authenticates solely via the `key` query parameter
-  (`PhilomenaWeb.ApiTokenPlug`); session login has no effect on it. Any
-  user fixture's `authentication_token` works as a key, so for other roles
-  use e.g. `moderator_user_fixture().authentication_token` directly.
+  Set the bearer header with `put_req_header(conn, "authorization", "Bearer " <> api_key)`.
+  Legacy clients can send one `key` query parameter instead. The API ignores
+  browser sessions and denies invalid keys, ambiguous credentials and inactive
+  accounts. Use a confirmed, unlocked fixture for personalized reads.
   """
   def create_api_user(_context) do
     user = Philomena.UsersFixtures.confirmed_user_fixture()

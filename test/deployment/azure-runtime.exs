@@ -70,7 +70,6 @@ defmodule AzureRuntimeTest do
     app = config[:philomena]
     assert app[:art_leads]
     refute app[:art_access]
-    refute app[:art_leads_required]
     assert app[Philomena.Mailer][:relay] == "mail.invalid"
     assert app[:s3_primary_options][:access_key_id] == String.duplicate("a", 20)
     assert app[:s3_object_prefix] == "fairbooru-dev"
@@ -106,7 +105,6 @@ defmodule AzureRuntimeTest do
     app = config[:philomena]
     assert app[:s3_object_prefix] == "fairbooru-prod"
     assert app[:art_leads]
-    assert app[:art_leads_required]
     refute app[:art_access]
     assert app[Philomena.Mailer][:relay] == "mail.invalid"
     assert {"images", 1} in config[:exq][:queues]
@@ -143,7 +141,6 @@ defmodule AzureRuntimeTest do
     System.delete_env("FAIRBOORU_AZURE_ENVIRONMENT")
     System.delete_env("FAIRBOORU_ART_LEADS")
     assert release()[:philomena][:art_leads]
-    refute release()[:philomena][:art_leads_required]
     System.put_env("FAIRBOORU_LOCAL_STORAGE", "false")
     refute release()[:philomena][:art_leads]
   end

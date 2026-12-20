@@ -4,14 +4,18 @@ info:
   version: v1
   description: |
     Read-only. Public, approved, non-deleted assets are further scoped by active filters and hides.
-    A key may select a viewer's filters or watched feed; it never grants private access or mutations.
+    A key may select a viewer's filters or watched feed. It never grants private access or mutations.
+    Use one Authorization bearer header over HTTPS. Legacy clients may instead send one key query parameter.
+    Request URLs can appear in logs and history. Omit credentials entirely for anonymous public reads.
     Responses must not be stored for reuse. Uploads and curation are website actions only.
-    The inherited Philomena field schemas are retained in docs/philomena-openapi.yaml; its routes are not mounted.
+    Public images omit original filenames, hashes, uploader accounts and external source URLs.
+    Public search excludes matching on filenames and hashes. Embeds omit the source URL.
 servers:
   - url: /api/v1
 security:
   - {}
   - ApiKey: []
+  - LegacyQueryKey: []
 paths:
   /json/images/{id}:
     get:
@@ -20,12 +24,14 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         '200': { $ref: '#/components/responses/Image' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /json/images/featured:
     get:
       summary: Read the featured asset if visible now
       responses:
         '200': { $ref: '#/components/responses/Image' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /json/search/images:
     get: &searchImages
@@ -54,6 +60,7 @@ paths:
                   interactions:
                     { type: array, items: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Interaction' } }
         '400': { description: Invalid search or pagination }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /json/search:
     get: *searchImages
   /json/search/tags:
@@ -75,6 +82,7 @@ paths:
                   tags: { type: array, items: { $ref: '#/components/schemas/Tag' } }
                   total: { type: integer }
         '400': { description: Invalid pagination }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /json/tags/{slug}:
     get:
       parameters:
@@ -85,6 +93,7 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [tag], properties: { tag: { $ref: '#/components/schemas/Tag' } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /json/search/galleries:
     get:
@@ -108,6 +117,7 @@ paths:
                       required: [id, title, image_count]
                       properties: { id: { type: integer }, title: { type: string }, image_count: { type: integer } }
         '400': { description: Invalid pagination }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /json/oembed:
     get:
       parameters:
@@ -118,23 +128,31 @@ paths:
           content:
             application/json:
               schema: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Oembed' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /rss/watched:
     get:
-      security: [{ ApiKey: [] }]
+      security: [{ ApiKey: [] }, { LegacyQueryKey: [] }]
       responses:
         '200':
           description: Published, visible matches for the key owner's watchlist
           content: { application/rss+xml: { schema: { type: string } } }
         '400': { description: Unsupported watch expression or invalid pagination }
-        '403': { description: No active API user }
+        '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
-    ApiKey: { type: apiKey, in: query, name: key }
+    ApiKey: { type: http, scheme: bearer, bearerFormat: Opaque }
+    LegacyQueryKey:
+      type: apiKey
+      in: query
+      name: key
+      description: Deprecated. Prefer bearer authentication to avoid putting credentials in URLs.
   parameters:
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
   responses:
+    Forbidden:
+      description: Invalid or conflicting credentials, an inactive account, or a missing key for a personalized feed.
     Image:
       description: Currently visible image
       content:
@@ -149,12 +167,30 @@ components:
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
     Image:
-      allOf:
-        - { $ref: './docs/philomena-openapi.yaml#/components/schemas/Image' }
-        - type: object
-          required: [visibility]
-          properties:
-            visibility: { const: public }
+      type: object
+      additionalProperties: false
+      required: [id, visibility, tags, view_url, representations]
+      properties:
+        id: { type: integer }
+        visibility: { const: public }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        width: { type: [integer, 'null'] }
+        height: { type: [integer, 'null'] }
+        size: { type: [integer, 'null'] }
+        mime_type: { type: [string, 'null'] }
+        format: { type: [string, 'null'] }
+        duration: { type: [number, 'null'] }
+        animated: { type: [boolean, 'null'] }
+        aspect_ratio: { type: [number, 'null'] }
+        tags: { type: array, items: { type: string } }
+        tag_ids: { type: array, items: { type: integer } }
+        tag_count: { type: integer }
+        description: { type: [string, 'null'] }
+        processed: { type: boolean }
+        thumbnails_generated: { type: boolean }
+        view_url: { type: string, format: uri }
+        representations: { type: object, additionalProperties: { type: string, format: uri } }
     Tag:
       type: object
       required: [id, name, slug, images]

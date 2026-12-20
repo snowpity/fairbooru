@@ -12,12 +12,11 @@ defmodule Philomena.Archive.Janny do
 
   def enabled?, do: Application.get_env(:philomena, :art_access, false)
 
-  @doc "Use live lead grants while retaining Workspace sign-in before volunteer activation."
+  @doc "Allow only live Art leads before volunteer activation."
   def staging_leads?, do: Application.get_env(:philomena, :art_leads, false)
 
   @doc "Require a current lead appointment even when volunteer sign-in is closed."
-  def lead_required?,
-    do: enabled?() or Application.get_env(:philomena, :art_leads_required, false)
+  def lead_required?, do: enabled?() or staging_leads?()
 
   def resolve(:workspace, subject) when is_binary(subject) and byte_size(subject) in 1..255,
     do: resolve_subject(Philomena.Workspace.issuer(), subject, :workspace)
@@ -57,14 +56,21 @@ defmodule Philomena.Archive.Janny do
   defp valid_decision?(_, _, _, _), do: false
 
   def claim do
-    with {:ok, %{status: 200} = response} <- post(@base <> "invitations/claim", %{}),
-         {:ok, %{"subject" => subject, "email" => email, "version" => version} = data} <-
-           decode(response),
+    with {:ok, %{status: 200} = response} <-
+           post(@base <> "invitations/claim", %{includeExpiry: true}),
+         {:ok,
+          %{"subject" => subject, "email" => email, "version" => version, "expiresAt" => expiry} =
+            data} <- decode(response),
          true <-
-           map_size(data) == 3 and uuid?(subject) and is_binary(email) and
+           map_size(data) == 4 and uuid?(subject) and is_binary(email) and
              byte_size(email) in 3..160,
-         true <- is_integer(version) and version > 0 do
-      {:ok, %{subject: subject, email: email, version: version}}
+         true <- is_integer(version) and version > 0,
+         true <- is_binary(expiry),
+         {:ok, deadline, 0} <- DateTime.from_iso8601(expiry),
+         deadline = DateTime.truncate(deadline, :second),
+         remaining = DateTime.diff(deadline, DateTime.utc_now(:second)),
+         true <- remaining > 0 and remaining <= 72 * 3600 do
+      {:ok, %{subject: subject, email: email, version: version, expires_at: deadline}}
     else
       {:ok, %Req.Response{status: 204}} -> :empty
       _ -> :error

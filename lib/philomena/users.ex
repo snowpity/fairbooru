@@ -605,7 +605,8 @@ defmodule Philomena.Users do
 
   @doc group: "Authentication"
   @doc """
-  Gets a user by API token.
+  Gets an active, confirmed user by API token. Locked and deactivated accounts
+  cannot authenticate requests with an existing key.
 
   ## Examples
 
@@ -619,7 +620,8 @@ defmodule Philomena.Users do
   @spec get_user_by_authentication_token(String.t()) :: User.t() | nil
   def get_user_by_authentication_token(token) when is_binary(token) do
     User
-    |> Repo.get_by(authentication_token: token)
+    |> where([u], not is_nil(u.confirmed_at) and is_nil(u.locked_at) and is_nil(u.deleted_at))
+    |> Repo.get_by([authentication_token: token], log: false)
     |> Repo.preload(:settings)
   end
 
@@ -1004,12 +1006,18 @@ defmodule Philomena.Users do
     backup_codes = User.random_backup_codes()
 
     Multi.new()
-    |> Multi.update(:user, User.totp_changeset(user, params, backup_codes))
+    |> Multi.lock_one(:locked_user, from(u in User, where: u.id == ^user.id))
+    |> Multi.update(:user, fn %{locked_user: current} ->
+      User.totp_changeset(current, params, backup_codes)
+    end)
     |> put_reindex_user()
     |> Multi.transact()
     |> case do
       {:ok, %{user: %User{} = user}} ->
         {:ok, user, backup_codes}
+
+      {:error, :locked_user, :not_found, _changes} ->
+        {:error, invalid_totp_changeset(user)}
 
       {:error, :user, %Ecto.Changeset{} = changeset, _changes} ->
         {:error, changeset}
@@ -1077,8 +1085,9 @@ defmodule Philomena.Users do
 
   Accepts the `params` (with the `"user"` / `"twofactor_token"`
   keys), validating the token against the user's TOTP secret or, failing that,
-  remaining backup codes. A matching TOTP code records the consumed timestep;
-  a matching backup code removes it from the list.
+  remaining backup codes. The current account is locked while consuming the
+  matching time step or removing a backup code. Reused or older time steps
+  are rejected even when they fall inside the clock skew allowance.
 
   Returns `{:ok, user}` when the token is accepted, or
   `{:error, %Ecto.Changeset{}}` when it is not.
@@ -1091,9 +1100,26 @@ defmodule Philomena.Users do
   """
   @spec create_session_totp(User.t(), map()) :: {:ok, User.t()} | {:error, Ecto.Changeset.t()}
   def create_session_totp(%User{} = user, params) do
-    user
-    |> User.consume_totp_token_changeset(params)
-    |> Repo.update()
+    eligible =
+      from u in User,
+        where: u.id == ^user.id and u.otp_required_for_login,
+        where: not is_nil(u.confirmed_at) and is_nil(u.deleted_at) and is_nil(u.locked_at)
+
+    Multi.new()
+    |> Multi.lock_one(:locked_user, eligible)
+    |> Multi.update(:user, fn %{locked_user: current} ->
+      User.consume_totp_token_changeset(current, params)
+    end)
+    |> Multi.transact()
+    |> case do
+      {:ok, %{user: user}} -> {:ok, user}
+      {:error, :locked_user, :not_found, _} -> {:error, invalid_totp_changeset(user)}
+      {:error, :user, changeset, _} -> {:error, changeset}
+    end
+  end
+
+  defp invalid_totp_changeset(user) do
+    user |> User.changeset() |> Ecto.Changeset.add_error(:twofactor_token, "Invalid token")
   end
 
   @doc group: "Two-factor authentication"

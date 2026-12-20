@@ -69,11 +69,11 @@ defmodule Philomena.Volunteers.Account do
        else: [name: "is invalid"]
   end
 
-  def invite(account, version, digest) do
+  def invite(account, version, digest, expires_at) do
     change(account,
       version: version,
       invitation_digest: digest,
-      invitation_expires_at: DateTime.add(DateTime.utc_now(:second), 72, :hour),
+      invitation_expires_at: expires_at,
       reset_request_id: nil,
       reset_requested_at: nil,
       reset_digest: nil,

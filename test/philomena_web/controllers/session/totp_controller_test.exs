@@ -66,6 +66,7 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
 
     test "accepts a valid TOTP code and marks the session TOTP-authenticated", %{conn: conn} do
       user = totp_user_fixture()
+      step = div(System.system_time(:second), 30)
       token = valid_totp_code(user)
 
       conn =
@@ -75,7 +76,9 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
 
       assert redirected_to(conn) == "/"
       assert get_session(conn, :totp_token)
-      assert Users.fetch_user_for_worker!(user.id).consumed_timestep == String.to_integer(token)
+      consumed = Users.fetch_user_for_worker!(user.id).consumed_timestep
+      assert consumed in step..(div(System.system_time(:second), 30) + 1)
+      assert NimbleTOTP.valid?(User.binary_totp_secret(user), token, time: consumed * 30)
 
       binding = get(conn, "/account/binding")
 
@@ -83,6 +86,19 @@ defmodule PhilomenaWeb.Session.TotpControllerTest do
                binding.assigns.current_user.google_subject
 
       assert binding.assigns.workspace_authenticated?
+    end
+
+    test "rejects a valid code supplied only in the URL", %{conn: conn} do
+      user = totp_user_fixture()
+      query = Plug.Conn.Query.encode(%{"user" => %{"twofactor_token" => valid_totp_code(user)}})
+
+      rejected = conn |> workspace_login(user) |> post("/sessions/totp?" <> query, %{})
+
+      assert redirected_to(rejected) == "/"
+      assert Flash.get(rejected.assigns.flash, :error) =~ "Invalid TOTP token entered"
+      refute get_session(rejected, :workspace_session)
+      refute get_session(rejected, :totp_token)
+      refute Users.fetch_user_for_worker!(user.id).consumed_timestep
     end
 
     test "does not persist a TOTP cookie for a Workspace session", %{conn: conn} do
