@@ -172,7 +172,25 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
   test "publication keeps staff identity, filenames, hashes and source links internal", %{
     conn: conn
   } do
-    image = image_fixture(visibility: "public", tags: "safe, poster")
+    source = "https://internal.example.org/art/reference.png"
+
+    image =
+      image_fixture(
+        visibility: "public",
+        tags: "safe, poster",
+        sources: [source],
+        image_name: "staff.png"
+      )
+
+    for url <- ["/images?q=poster", "/images/#{image.id}"] do
+      page = html_response(get(conn, url), 200)
+      assert page =~ "data-image-id="
+      refute page =~ "data-source-url"
+      refute page =~ source
+      refute page =~ "staff.png"
+      refute page =~ image.image_sha512_hash
+    end
+
     detail = json_response(get(conn, "/api/v1/json/images/#{image.id}"), 200)["image"]
     [listed] = json_response(get(conn, "/api/v1/json/search/images"), 200)["images"]
 
@@ -189,6 +207,8 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
       json_response(get(conn, "/api/v1/json/oembed", %{"url" => "/images/#{image.id}"}), 200)
 
     refute Map.has_key?(embed, "author_url")
+    assert embed["cache_age"] == 0
+    refute source in Map.values(embed)
 
     for query <- [
           "file_name:staff.png",

@@ -127,7 +127,7 @@ paths:
           description: Public image embed, with cache_age zero
           content:
             application/json:
-              schema: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Oembed' }
+              schema: { $ref: '#/components/schemas/Oembed' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   /rss/watched:
@@ -166,6 +166,26 @@ components:
                 { type: array, items: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Interaction' } }
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
+    Oembed:
+      type: object
+      additionalProperties: false
+      required: [type, version, url, cache_age, width, height]
+      properties:
+        type: { const: photo }
+        version: { const: '1.0' }
+        title: { type: string }
+        author_name: { type: string, description: Artist tags on the published image }
+        provider_name: { const: Fairbooru }
+        provider_url: { type: string, format: uri }
+        cache_age: { const: 0 }
+        thumbnail_url: { type: string, format: uri }
+        thumbnail_width: { type: integer }
+        thumbnail_height: { type: integer }
+        url: { type: string, format: uri }
+        width: { type: integer }
+        height: { type: integer }
+        derpibooru_id: { type: integer }
+        derpibooru_tags: { type: array, items: { type: string } }
     Image:
       type: object
       additionalProperties: false
