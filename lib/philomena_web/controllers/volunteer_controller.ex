@@ -65,21 +65,33 @@ defmodule PhilomenaWeb.VolunteerController do
   end
 
   defp finish(conn, section, token, {:error, reason})
-       when reason in [:invalid_password, :invalid_name, :unavailable] do
+       when reason in [
+              :invalid_password,
+              :password_mismatch,
+              :compromised_password,
+              :invalid_name,
+              :unavailable
+            ] do
     message =
       case reason do
         :invalid_name ->
           "Choose a different display name."
 
         :invalid_password ->
-          "Choose a unique password of at least 12 characters and no more than 72 bytes. Enter the same password twice."
+          "Use at least 12 characters and no more than 72 bytes. Some characters take more than one byte."
+
+        :password_mismatch ->
+          "The passwords do not match. Enter the same password in both fields."
+
+        :compromised_password ->
+          "This password has appeared in a data breach. Choose a different password you haven’t used elsewhere."
 
         :unavailable ->
           "We couldn’t reach the art team directory. Please try again."
       end
 
     conn
-    |> put_flash(:error, message)
+    |> assign(:volunteer_error, message)
     |> put_status(if(reason == :unavailable, do: 503, else: 422))
     |> page(section, token)
   end

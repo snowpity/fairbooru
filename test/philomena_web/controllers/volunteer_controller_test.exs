@@ -1,5 +1,7 @@
 defmodule PhilomenaWeb.VolunteerControllerTest do
   use PhilomenaWeb.ConnCase, async: false
+  import Phoenix.ConnTest, except: [patch: 3]
+  use Patch
   @endpoint PhilomenaWeb.Endpoint
 
   import Philomena.UsersFixtures
@@ -56,6 +58,64 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
         conn |> put_private(:plug_skip_csrf_protection, false) |> post(path, %{})
       end
     end
+  end
+
+  test "an invitation can be retried with a hyphenated name and a 12-character password", %{
+    conn: conn
+  } do
+    {token, digest, expires_at} = link_fixture()
+
+    invitation =
+      %Account{subject: Ecto.UUID.generate(), email: Ecto.UUID.generate() <> "@example.test"}
+      |> Account.invite(1, digest, expires_at)
+      |> Repo.insert!()
+
+    attrs = Map.put(mismatched_passwords(token), "name", "Artist-Test")
+    form = assert_mismatch(conn, "/invitations/accept", attrs)
+    assert form =~ ~s(value="Artist-Test")
+    assert Repo.exists?(Account.invited(digest))
+
+    Req.Test.expect(Grants, fn request ->
+      assert request.request_path == "/internal/fairbooru/v2/invitations/report"
+      {:ok, body, request} = read_body(request)
+
+      assert JSON.decode!(body) == %{
+               "status" => "accepted",
+               "displayName" => "Artist-Test",
+               "subject" => invitation.subject,
+               "version" => invitation.version
+             }
+
+      send_resp(request, 204, "")
+    end)
+
+    corrected = Map.put(attrs, "password_confirmation", attrs["password"])
+    accepted = post(conn, "/invitations/accept", %{"volunteer" => corrected})
+    assert redirected_to(accepted) == "/sessions/new"
+    assert Phoenix.Flash.get(accepted.assigns.flash, :info) =~ "Invitation accepted."
+    refute Repo.get!(Account, invitation.subject).invitation_digest
+    Req.Test.verify!(Grants)
+  end
+
+  test "a password reset mismatch explains the error and keeps the link usable", %{conn: conn} do
+    {token, digest, expires_at} = link_fixture()
+
+    confirmed_user_fixture()
+    |> account()
+    |> Ecto.Changeset.change(reset_digest: digest, reset_expires_at: expires_at)
+    |> Repo.update!()
+
+    assert_mismatch(conn, "/password/reset", mismatched_passwords(token))
+    assert Repo.exists?(Account.resettable(digest))
+
+    patch(Users, :password_compromised?, fn _ -> true end)
+    attrs = mismatched_passwords(token)
+    matching = Map.put(attrs, "password_confirmation", attrs["password"])
+    result = post(conn, "/password/reset", %{"volunteer" => matching})
+    html = html_response(result, 422)
+    assert html =~ "This password has appeared in a data breach."
+    refute html =~ matching["password"]
+    assert Repo.exists?(Account.resettable(digest))
   end
 
   test "only invited accounts can authenticate and a submission grant gives no private read", %{
@@ -233,6 +293,34 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
 
     assert post(conn, "/password/forgot", %{"volunteer" => %{"email" => String.upcase(email)}}).status ==
              429
+  end
+
+  defp link_fixture do
+    raw = :crypto.strong_rand_bytes(32)
+    expires_at = DateTime.add(DateTime.utc_now(:second), 30, :minute)
+    {Base.url_encode64(raw, padding: false), :crypto.hash(:sha256, raw), expires_at}
+  end
+
+  defp mismatched_passwords(token) do
+    %{
+      "token" => token,
+      "password" => "Qa7!Dec9F2x?",
+      "password_confirmation" => "Qa7!Dec9F2y?"
+    }
+  end
+
+  defp assert_mismatch(conn, path, attrs) do
+    result = post(conn, path, %{"volunteer" => attrs})
+    html = html_response(result, 422)
+    refute html =~ attrs["password"]
+    refute html =~ attrs["password_confirmation"]
+    assert [form] = Regex.run(~r/<form\b[^>]*action="#{path}"[^>]*>.*?<\/form>/s, html)
+    assert [alert] = Regex.run(~r/<[^>]*id="volunteer-error"[^>]*>/, form)
+    assert alert =~ ~s(role="alert")
+    assert alert =~ "autofocus"
+    assert form =~ "do not match"
+    assert form =~ ~s(value="#{attrs["token"]}")
+    form
   end
 
   defp account(user) do

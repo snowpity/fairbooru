@@ -19,6 +19,8 @@
             = password_input f, :password, autocomplete: "current-password", required: true, class: "input input--wide"
         = if @section in [:invitation, :password] do
           = hidden_input f, :token, value: @data.token, autocomplete: "off"
+          = if @conn.assigns[:volunteer_error] do
+            p#volunteer-error.flash--warning role="alert" tabindex="-1" autofocus=true = @conn.assigns.volunteer_error
           noscript Please enable JavaScript and reopen the link in your email.
           p#archive-link-error hidden=true role="alert" Open the complete link from your email to continue.
           = if @section == :invitation do
@@ -27,8 +29,8 @@
               = text_input f, :name, autocomplete: "nickname", required: true, maxlength: 50, class: "input input--wide"
           .field
             = label f, :password, "New password"
-            = password_input f, :password, autocomplete: "new-password", required: true, minlength: 12, maxlength: 72, class: "input input--wide"
-            small Use at least 12 characters and no more than 72 bytes.
+            = password_input f, :password, autocomplete: "new-password", required: true, minlength: 12, maxlength: 72, aria: [describedby: "volunteer-password-help"], class: "input input--wide"
+            small#volunteer-password-help Use at least 12 characters and no more than 72 bytes. We reject passwords found in known data breaches.
           .field
             = label f, :password_confirmation, "Confirm new password"
             = password_input f, :password_confirmation, autocomplete: "new-password", required: true, minlength: 12, maxlength: 72, class: "input input--wide"

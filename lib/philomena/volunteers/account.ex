@@ -50,6 +50,8 @@ defmodule Philomena.Volunteers.Account do
 
     cond do
       changeset.errors[:name] -> {:error, :invalid_name}
+      changeset.errors[:password] -> {:error, :invalid_password}
+      changeset.errors[:password_confirmation] -> {:error, :password_mismatch}
       changeset.valid? -> {:ok, apply_changes(changeset)}
       true -> {:error, :invalid_password}
     end
