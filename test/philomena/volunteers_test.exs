@@ -183,11 +183,16 @@ defmodule Philomena.VolunteersTest do
     for invalid <- [
           params("short"),
           params("long but\0truncated"),
-          params(String.duplicate("å", 37)),
+          params(String.duplicate("å", 37))
+        ] do
+      assert {:error, :invalid_password} = Volunteers.accept(token, invalid)
+    end
+
+    for invalid <- [
           Map.delete(params(), "password_confirmation"),
           %{params() | "password_confirmation" => "mismatch"}
         ] do
-      assert {:error, :invalid_password} = Volunteers.accept(token, invalid)
+      assert {:error, :password_mismatch} = Volunteers.accept(token, invalid)
     end
 
     confirmed_user_fixture(name: "Example Artist")
@@ -204,6 +209,17 @@ defmodule Philomena.VolunteersTest do
 
     stub(identity)
     assert {:ok, _} = Volunteers.accept(token, valid)
+  end
+
+  test "a breached password leaves both kinds of link usable", %{identity: identity} do
+    patch(Users, :password_compromised?, fn value -> value == @replacement end)
+    token = invite(identity)
+    assert {:error, :compromised_password} = Volunteers.accept(token, params(@replacement))
+    assert {:ok, _} = Volunteers.accept(token, params())
+
+    reset = issue_reset(identity)
+    assert {:error, :compromised_password} = Volunteers.reset(reset, params(@replacement))
+    assert {:ok, _} = Volunteers.reset(reset, params("another unique password"))
   end
 
   test "password authentication preserves a required second factor for the challenge", %{

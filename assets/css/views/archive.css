@@ -7,6 +7,12 @@
   padding: 1rem;
 }
 
+.archive-sign-in [role="alert"] {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  line-height: 1.4;
+}
+
 .archive-sign-in .field {
   display: grid;
   gap: 0.35rem;
@@ -16,4 +22,5 @@
 .archive-sign-in .input {
   min-width: 0;
   box-sizing: border-box;
+  font-size: max(1rem, 16px);
 }

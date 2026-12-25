@@ -1,12 +1,30 @@
+import { fireEvent, waitFor } from '@testing-library/dom';
 import { vi } from 'vitest';
 
 vi.mock('../fp', () => ({ setSesCookie: vi.fn() }));
 
 describe('Fairbooru volunteer links', () => {
+  let form: HTMLFormElement;
+  let button: HTMLButtonElement;
+  let token: HTMLInputElement;
+  let password: HTMLInputElement;
+  let confirmation: HTMLInputElement;
+
   beforeEach(() => {
     vi.resetModules();
-    document.body.innerHTML =
-      '<form><input type="hidden" id="volunteer_token"><p id="archive-link-error" hidden></p><button type="submit"></button></form>';
+    document.body.innerHTML = `
+      <form>
+        <input type="hidden" id="volunteer_token">
+        <p id="archive-link-error" hidden></p>
+        <input type="password" id="volunteer_password" required minlength="12" maxlength="72">
+        <input type="password" id="volunteer_password_confirmation" required minlength="12" maxlength="72">
+        <button type="submit">Accept invitation</button>
+      </form>`;
+    form = document.forms[0];
+    button = form.querySelector('button')!;
+    token = form.querySelector('#volunteer_token')!;
+    password = form.querySelector('#volunteer_password')!;
+    confirmation = form.querySelector('#volunteer_password_confirmation')!;
   });
 
   afterEach(() => {
@@ -15,20 +33,88 @@ describe('Fairbooru volunteer links', () => {
   });
 
   it('moves the invitation secret into the form without submitting it or retaining it in the URL', async () => {
-    const token = 'a'.repeat(43);
-    history.replaceState(null, '', `/archive/invitations/accept#${token}`);
-    await import('../archive');
+    const secret = 'a'.repeat(43);
+    history.replaceState(null, '', `/archive/invitations/accept#${secret}`);
+    await vi.importActual('../archive');
     expect(window.location.pathname).toBe('/archive/invitations/accept');
     expect(window.location.hash).toBe('');
-    expect(document.querySelector('input')?.value).toBe(token);
-    expect(document.querySelector('button')?.disabled).toBe(false);
+    expect(token.value).toBe(secret);
+    expect(button.disabled).toBe(false);
   });
 
   it('disables the form when the link is incomplete', async () => {
     history.replaceState(null, '', '/password/reset#partial');
-    await import('../archive');
-    expect(document.querySelector('input')?.value).toBe('');
-    expect(document.querySelector('button')?.disabled).toBe(true);
+    await vi.importActual('../archive');
+    expect(token.value).toBe('');
+    expect(button.disabled).toBe(true);
     expect(document.getElementById('archive-link-error')?.hidden).toBe(false);
+  });
+
+  it('reports a mismatch immediately and clears it when either password changes', async () => {
+    token.value = 'a'.repeat(43);
+    form.insertAdjacentHTML('afterbegin', '<p id="volunteer-error" role="alert">Previous error</p>');
+    await vi.importActual('../archive');
+    expect(form.querySelector('#volunteer-error')).not.toBeNull();
+    password.value = 'test-password';
+    confirmation.value = 'other-password';
+    const report = vi.spyOn(form, 'reportValidity');
+
+    for (const field of [password, confirmation]) {
+      expect(fireEvent.submit(form)).toBe(false);
+      expect(form.querySelector('#volunteer-error')).toBeNull();
+      expect(confirmation.validationMessage).toContain('passwords do not match');
+      expect(button.textContent).toBe('Accept invitation');
+      expect(button.disabled).toBe(false);
+      fireEvent.input(field);
+      expect(confirmation.validity.valid).toBe(true);
+    }
+    expect(report).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks over 72 UTF-8 bytes and accepts a password manager correction without an input event', async () => {
+    token.value = 'a'.repeat(43);
+    await vi.importActual('../archive');
+    password.value = confirmation.value = `${'é'.repeat(36)}a`;
+    expect(fireEvent.submit(form)).toBe(false);
+    expect(password.validationMessage).toContain('72 bytes');
+    expect(button.disabled).toBe(false);
+
+    password.value = confirmation.value = 'é'.repeat(36);
+    // Observe the submit event after browser validation without navigating.
+    const submit = vi.fn((event: Event) => event.preventDefault());
+    form.addEventListener('submit', submit);
+    fireEvent.click(button);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(button.textContent).toBe('Checking…');
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+
+  it.each([
+    ['/invitations/accept', 'Accept invitation'],
+    ['/password/reset', 'Save password'],
+  ])('shows progress only after validation and restores %s on back navigation', async (path, label) => {
+    // A validation retry already has its token in the form and no URL fragment.
+    history.replaceState(null, '', path);
+    token.value = 'a'.repeat(43);
+    button.textContent = label;
+    await vi.importActual('../archive');
+
+    fireEvent.click(button);
+    expect(button.textContent).toBe(label);
+    expect(button.disabled).toBe(false);
+
+    password.value = confirmation.value = 'test-password';
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(button.getAttribute('aria-live')).toBe('polite');
+    expect(button.textContent).toBe('Checking…');
+    expect(fireEvent.submit(form)).toBe(false);
+    await waitFor(() => expect(button.disabled).toBe(true));
+
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).toBe(label);
+    expect(token.value).toBe('a'.repeat(43));
+    expect(fireEvent.submit(form)).toBe(true);
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
   });
 });

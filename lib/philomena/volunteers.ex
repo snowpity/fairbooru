@@ -264,7 +264,10 @@ defmodule Philomena.Volunteers do
   end
 
   @doc "Consume a recovery link once, invalidating all sessions without unlocking an account."
-  @spec reset(term(), map()) :: {:ok, User.t()} | {:error, :invalid_password} | :error
+  @spec reset(term(), map()) ::
+          {:ok, User.t()}
+          | {:error, :invalid_password | :password_mismatch | :compromised_password}
+          | :error
   def reset(token, params) do
     with true <- Janny.enabled?(),
          {:ok, digest} <- decode_token(token),
@@ -293,7 +296,7 @@ defmodule Philomena.Volunteers do
         _ -> :error
       end
     else
-      {:error, :invalid_password} -> {:error, :invalid_password}
+      {:error, reason} -> {:error, reason}
       _ -> :error
     end
   end
@@ -310,7 +313,7 @@ defmodule Philomena.Volunteers do
   defp credentials(params, action) do
     with {:ok, attrs} <- Account.credentials(params, action) do
       if Users.password_compromised?(attrs.password),
-        do: {:error, :invalid_password},
+        do: {:error, :compromised_password},
         else: {:ok, attrs}
     end
   end
