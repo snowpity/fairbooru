@@ -1,0 +1,28 @@
+# Refresh the Fairbooru screenshots
+
+These crops use the current archive templates, scripts and light theme with a synthetic staff account and the sample moon poster. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
+
+Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS.md), a prepared local test database, and the frontend dependencies installed. The first step can reuse an existing Playwright installation if Node can resolve it. Set `GUIDE_CHROMIUM` only to select an existing compatible Chromium executable.
+
+1. Install Playwright for this capture if needed. This example keeps dependencies under the ignored build directory.
+
+   ```sh
+   npm install --prefix _build/guide-browser playwright
+   node _build/guide-browser/node_modules/playwright/cli.js install chromium
+   ```
+
+2. Build the current CSS and JavaScript, render the test pages and take screenshots.
+
+   ```sh
+   (cd assets && node node_modules/vite/bin/vite.js build --outDir ../_build/guide-static)
+   docker compose exec -T -e MIX_ENV=test app mix test docs/guides/capture/screens_test.exs
+   NODE_PATH="$PWD/_build/guide-browser/node_modules" node docs/guides/capture/screens.cjs
+   ```
+
+3. Inspect the [screenshots](../screens) for clipping, missing styles and accurate labels. Regenerate the affected handouts and review the PDF before sharing. Commit the refreshed crops with changes to the guide. Janny Tools captures come from its own simulated staff tests.
+
+On PowerShell, use `Push-Location assets` and `Pop-Location` around the Vite command, then set `$env:NODE_PATH = "$PWD/_build/guide-browser/node_modules"` before running the capture script. The script removes each temporary HTML file after capture. If the browser stops early, rerun the test before capturing again.
+
+## Janny Tools
+
+Publish the companion repository locally with `IncludeFrontend=true` following its README. Run `node docs/guides/capture/janny.cjs ../janny-tools` from the Fairbooru root, replacing the last argument with the path to your checkout. The script uses the packaged Angular app with simulated staff data. Set `JANNY_CHROMIUM` to a compatible browser executable if needed.

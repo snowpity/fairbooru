@@ -14,3 +14,6 @@ infra/** text eol=lf
 scripts/azure/** text eol=lf
 docker/azure/** text eol=lf
 docker/production/setup-production text eol=lf
+
+# Keep byte offsets intact when checking out the printable guides on Windows.
+output/pdf/*.pdf binary

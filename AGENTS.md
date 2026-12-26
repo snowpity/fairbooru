@@ -6,6 +6,8 @@ For Fairbooru feature work, start with the [team workflow](docs/spec-kit.md) and
 [constitution](.specify/memory/constitution.md). The [architecture map](docs/architecture.md)
 distinguishes upstream behavior from the [Fairbooru archive policy](docs/archive-access.md).
 
+When a change affects a user-facing step, label, permission or site styling, refresh the affected [Mare Fair handouts](docs/guides/README.md) in the same change. Capture the real interface with fixtures, rebuild the PDFs and check them at reading size. Keep each guide to one page. Never use live accounts, private art or credentials in screenshots.
+
 ## Development Environment
 
 Everything runs inside Docker Compose (services: `app`, `postgres`, `opensearch`, `valkey`, `files` (S3 proxy), `mediaproc`, `web`). The recommended setup is the devcontainer, which attaches to the `app` service. `scripts/philomena.sh` is the dev CLI (add `scripts/path` to PATH to get it as `philomena`):
