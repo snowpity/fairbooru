@@ -1,18 +1,33 @@
 # Fairbooru archive access
 
-**Google sign-in requires a current Art appointment in both Azure environments.** Removing the assignment ends the website session on its next request. Reappointment requires signing in again. During an outage the archive still serves public content. A Workspace account or Google department alone cannot establish a Fairbooru session.
+**Google sign-in requires a current Art appointment or an explicit developer grant.** The latter is available when the site's Art roster is enabled. Removing an assignment ends sessions based on that assignment on the next request. Reappointment requires signing in again. During an outage the archive still serves public content. A Workspace account or Google department alone cannot establish a Fairbooru session.
+
+## Read artwork for website builds
+
+1. Sign in to Janny Tools with your existing Snowpity staff account. A verified administrator can then select you under **Art → Manage developers → Grant access** for the displayed site. There is no new email account or invitation.
+2. Sign in to Fairbooru with the same Google account. Developers can browse all eligible artwork, including new private uploads as they become available. **Unpublished** filters the list to private work.
+3. Open **API key** at `/account/developer`. Generate a key and save it immediately in a secret available only to the build. Fairbooru shows it once. Replacing it disables the old key. An Art lead who also has developer access can open that address directly.
+4. Send one `Authorization: Bearer <key>` header over HTTPS on each [developer API](../openapi.yaml) request. Never put the key in URLs, client scripts, logs or published files. Protect the preview too. A public build can expose artwork even while the original stays private.
+
+| Request                                   | Result                                                                                                                                          |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/developer/images`               | Images and total count, newest ID first. Optional `q`, `page` and `per_page` (1–100, default 25). For unpublished works use `?q=%5Bprivate%5D`. |
+| `GET /api/developer/images/{id}`          | One image with tags, dimensions, visibility, MIME type and a relative download path.                                                            |
+| `GET /api/developer/images/{id}/download` | The current full file. Use the same bearer header, including for range and HEAD requests.                                                       |
+
+**Revoke access** in Janny Tools removes the developer's browsing and key access at the next request. **Revoke key** in Fairbooru disables just that key. Independent Art permissions stay in effect. Regranting developer access never restores an old key. Files already downloaded cannot be recalled.
 
 Volunteer endpoints return 404 while mail is off. Follow the [production rollout plan](../specs/005-volunteer-access/plan.md) to admit invited volunteers separately after relay approval. Neither stage falls back to legacy v1 grants.
 
 ## Manage the Art team
 
 1. A Janny administrator adds a prospective lead in Admin Tools. The lead signs into Janny with their Snowpity Google account. After the roster shows the verified identity, a verified administrator assigns **Art** in the existing role picker. Assignment is global. Janny administrators need their own Art appointment to sign into Fairbooru as leads.
-2. Art leads sign into Fairbooru through Google and receive all five capabilities. Other contributors, including staff without Art, need an invitation. Public registration stays closed. Existing accounts with the same email are never automatically linked or converted. If delivery fails because an address is already in use, verify the intended identity independently and use a separate volunteer address.
+2. Art leads sign into Fairbooru through Google and receive all five capabilities. Volunteer contributors need an invitation. Developer access is read-only. Public registration stays closed. Existing accounts with the same email are never automatically linked or converted. If delivery fails because an address is already in use, verify the intended identity independently and use a separate volunteer address.
 3. Open **Art** in Janny Tools. The production portal manages only `fairbooru.org`. Use a development instance of Janny Tools for `dev.fairbooru.org`. Check the displayed site, then choose **Invite volunteer**. Private viewing covers the entire eligible archive. Only administrators can grant publishing and deletion. An invitation never appoints a manager. Delivery status means the relay accepted the message. Confirm receipt separately.
 4. The volunteer opens the invitation within 72 hours, chooses a display name and password and signs in directly with Fairbooru. Recovery links expire after 30 minutes. Each link works once. If a link is incomplete, reopen the original email with JavaScript enabled. For a failed or expired invitation, confirm the address, correct delivery problems and select **Resend**.
 5. For seasonal offboarding, select the volunteers and confirm deactivation. An administrator handles accounts with elevated grants. Pending links and existing sessions lose access at the next check. Reinstatement requires a new invitation and a new selection of grants. Removing a lead's Art role ends lead access. Both actions preserve artwork attribution.
 
-Anyone can browse eligible published assets. Use **Include private** or search for `[private]` with private viewing permission. The website rechecks the current assignment once per signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. API keys remain public-only.
+Anyone can browse eligible published assets. Use **Include private** or search for `[private]` with private viewing permission. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
 
 Publishing makes the artwork, description and tags public. Review these and any embedded file metadata first. Public JSON omits staff accounts, source URLs, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
 

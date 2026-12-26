@@ -39,8 +39,23 @@ defmodule Philomena.Archive.Grants do
 
   def for_operation(%Actor{}), do: []
 
+  # Developer reads never authorize searches over filenames or file hashes.
+  def internal_search?(%Actor{archive_access: %{kind: kind}})
+      when kind in [:developer, :developer_key], do: false
+
+  def internal_search?(actor), do: allowed?(actor, :view_private)
+
   defp lead_grants(%Actor{archive_access: %{kind: :workspace}} = actor), do: current_grants(actor)
   defp lead_grants(_), do: []
+
+  defp current_grants(%Actor{
+         user: %User{id: id, google_subject: sub},
+         workspace_subject: proof,
+         archive_access: %{user_id: id, kind: kind, subject: sub, grants: [:view_private]}
+       })
+       when is_binary(sub) and is_integer(id) and
+              ((kind == :developer and proof == sub) or (kind == :developer_key and is_nil(proof))),
+       do: [:view_private]
 
   defp current_grants(%Actor{
          user: %User{id: id, google_subject: sub},

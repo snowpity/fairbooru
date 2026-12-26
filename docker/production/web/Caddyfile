@@ -57,7 +57,7 @@
 }
 
 {$APP_URL} {
-	@private_request path /auth/google/* /account/binding /api/v1/* /img/*
+	@private_request path /auth/google/* /account/binding /account/developer /api/v1/* /api/developer/* /img/*
 	log_skip @private_request
 	@archive_media path /img /img/*
 	@archive_routes {

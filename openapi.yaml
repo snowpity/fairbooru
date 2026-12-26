@@ -1,11 +1,13 @@
 openapi: 3.1.1
 info:
-  title: Fairbooru public archive API
+  title: Fairbooru archive API
   version: v1
   description: |
     Read-only. Public, approved, non-deleted assets are further scoped by active filters and hides.
-    A key may select a viewer's filters or watched feed. It never grants private access or mutations.
-    Use one Authorization bearer header over HTTPS. Legacy clients may instead send one key query parameter.
+    On /api/v1 a key may select a viewer's filters or watched feed. It never grants private access or mutations.
+    Use one Authorization bearer header over HTTPS. Legacy clients on /api/v1 may instead send one key query parameter.
+    The separate /api/developer routes require a personal developer bearer key from /account/developer.
+    They include eligible private images and recheck the staff assignment on every request.
     Request URLs can appear in logs and history. Omit credentials entirely for anonymous public reads.
     Responses must not be stored for reuse. Uploads and curation are website actions only.
     Public images omit original filenames, hashes, uploader accounts and external source URLs.
@@ -17,6 +19,78 @@ security:
   - ApiKey: []
   - LegacyQueryKey: []
 paths:
+  /api/developer/images:
+    servers: [{ url: / }]
+    get:
+      summary: List eligible public and private artwork by descending ID
+      security: [{ DeveloperKey: [] }]
+      parameters:
+        - {
+            name: q,
+            in: query,
+            description: 'Use [private] for unpublished images.',
+            schema: { type: string, maxLength: 4096 },
+          }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PerPage' }
+      responses:
+        '200':
+          description: Eligible images and total matching count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [images, total]
+                properties:
+                  images: { type: array, items: { $ref: '#/components/schemas/DeveloperImage' } }
+                  total: { type: integer }
+        '400': { description: Unsupported query or invalid pagination }
+        '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/developer/images/{id}:
+    servers: [{ url: / }]
+    parameters:
+      - { $ref: '#/components/parameters/DeveloperImageId' }
+    get:
+      summary: Read one eligible image
+      security: [{ DeveloperKey: [] }]
+      responses:
+        '200':
+          description: Image details and relative download path
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [image]
+                properties:
+                  image: { $ref: '#/components/schemas/DeveloperImage' }
+        '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/developer/images/{id}/download:
+    servers: [{ url: / }]
+    parameters:
+      - { $ref: '#/components/parameters/DeveloperImageId' }
+    get:
+      summary: Download the current full file using the same bearer key
+      security: [{ DeveloperKey: [] }]
+      parameters:
+        - { name: Range, in: header, schema: { type: string }, description: One byte range }
+      responses:
+        '200': { description: Complete media file, content: { '*/*': {} } }
+        '206': { description: Selected bytes, content: { '*/*': {} } }
+        '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '416': { description: Unsatisfiable range }
+    head:
+      summary: Check file availability and length
+      security: [{ DeveloperKey: [] }]
+      responses:
+        '200': { description: Current file headers }
+        '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /json/images/{id}:
     get:
       summary: Read a currently public asset
@@ -141,6 +215,8 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
 components:
   securitySchemes:
+    DeveloperKey:
+      { type: http, scheme: bearer, bearerFormat: Opaque, description: Personal developer key for this site only }
     ApiKey: { type: http, scheme: bearer, bearerFormat: Opaque }
     LegacyQueryKey:
       type: apiKey
@@ -148,9 +224,12 @@ components:
       name: key
       description: Deprecated. Prefer bearer authentication to avoid putting credentials in URLs.
   parameters:
+    DeveloperImageId: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
   responses:
+    DeveloperUnauthorized:
+      description: The developer key is missing, invalid or no longer verifiable.
     Forbidden:
       description: Invalid or conflicting credentials, an inactive account, or a missing key for a personalized feed.
     Image:
@@ -166,6 +245,18 @@ components:
                 { type: array, items: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Interaction' } }
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
+    DeveloperImage:
+      type: object
+      additionalProperties: false
+      required: [id, width, height, mime_type, visibility, tags, download]
+      properties:
+        id: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+        mime_type: { type: string }
+        visibility: { type: string, enum: [private, public] }
+        tags: { type: array, items: { type: string } }
+        download: { type: string, format: uri-reference }
     Oembed:
       type: object
       additionalProperties: false

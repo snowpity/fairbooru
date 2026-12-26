@@ -18,6 +18,48 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     %{key: :public_key.generate_key({:rsa, 2048, 65_537})}
   end
 
+  test "verified Workspace developers can read private art without Art privileges", ctx do
+    old = Application.get_env(:philomena, :art_access, false)
+    Application.put_env(:philomena, :art_access, true)
+    on_exit(fn -> Application.put_env(:philomena, :art_access, old) end)
+
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(false, [], 0)
+
+    Req.Test.stub(Philomena.Archive.Grants, fn conn ->
+      assert conn.request_path == "/internal/fairbooru/v2/developers/resolve"
+      {:ok, body, conn} = read_body(conn)
+      assert JSON.decode!(body) == %{"issuer" => @issuer, "subject" => @subject}
+      Req.Test.json(conn, %{active: true, version: 33, grants: ["view_private"]})
+    end)
+
+    signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(signed) == "/"
+    assert %{kind: :developer, version: 33} = get_session(signed, :workspace_session)
+    image = Philomena.ImagesFixtures.image_fixture(visibility: "private")
+    path = "/images/#{image.id}"
+    body = html_response(get(signed, "/images"), 200)
+    assert body =~ "/account/developer"
+    assert body =~ path
+    assert get(signed, path).status == 200
+    assert get(signed, "/images/new").status == 403
+    assert get(signed, "/archive/actions").status == 403
+    assert get(signed, "/search", %{"q" => "file_name:staff.png"}).status == 400
+
+    assert post(signed, "/archive/actions", %{"action" => "publish", "id" => image.id}).status ==
+             403
+
+    Req.Test.stub(
+      Philomena.Archive.Grants,
+      &Req.Test.json(&1, %{active: false, version: 0, grants: []})
+    )
+
+    assert get(signed, path).status == 404
+    assert get(signed, "/account/developer").status == 403
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "Art mode requires a current appointment before creating a Workspace user and on every request",
        ctx do
     old = Application.get_env(:philomena, :art_access, false)

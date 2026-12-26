@@ -6,19 +6,48 @@ defmodule PhilomenaWeb.ArchiveMediaController do
   alias PhilomenaMedia.ArchiveObject
   alias PhilomenaWeb.{ArchiveMediaPath, ArchiveMediaRange}
 
+  defp media_headers(conn) do
+    conn
+    |> put_resp_header("cache-control", "private, no-store")
+    |> put_resp_header("cross-origin-resource-policy", "same-origin")
+    |> put_resp_header("x-content-type-options", "nosniff")
+    |> put_resp_header("content-security-policy", "sandbox; default-src 'none'")
+  end
+
+  def download(conn, %{"id" => id}) do
+    conn = media_headers(conn)
+
+    with method when method in ["GET", "HEAD"] <- conn.private[:archive_media_method],
+         {:ok, image} <- Archive.fetch(conn.assigns.actor, id) do
+      %{year: y, month: m, day: d} = image.created_at
+
+      request = %{
+        date: Enum.map([y, m, d], &Integer.to_string/1),
+        leaf: "full.#{image.image_format}",
+        download: true
+      }
+
+      serve(conn, image, request, method)
+    else
+      _ -> send_resp(conn, 404, "")
+    end
+  end
+
   def show(conn, %{"path" => segments}) do
-    conn =
-      conn
-      |> put_resp_header("cache-control", "private, no-store")
-      |> put_resp_header("cross-origin-resource-policy", "same-origin")
-      |> put_resp_header("x-content-type-options", "nosniff")
-      |> put_resp_header("content-security-policy", "sandbox; default-src 'none'")
+    conn = media_headers(conn)
 
     with method when method in ["GET", "HEAD"] <- conn.private[:archive_media_method],
          %Actor{} = actor <- conn.assigns[:actor],
          {:ok, request} <- ArchiveMediaPath.parse(segments),
-         {:ok, image} <- Archive.fetch(actor, request.id),
-         {:ok, media} <- ArchiveMediaPath.resolve(request, image),
+         {:ok, image} <- Archive.fetch(actor, request.id) do
+      serve(conn, image, request, method)
+    else
+      _ -> send_resp(conn, 404, "")
+    end
+  end
+
+  defp serve(conn, image, request, method) do
+    with {:ok, media} <- ArchiveMediaPath.resolve(request, image),
          {:ok, object} <- ArchiveObject.stat(media.key) do
       case ArchiveMediaRange.select(conn, method, object.size) do
         :unsatisfiable ->

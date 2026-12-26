@@ -55,9 +55,12 @@ defmodule PhilomenaWeb.UserAuth do
         conn,
         %{google_subject: subject} = user,
         %Identity{subject: subject} = identity,
-        version \\ nil
-      ) do
+        version \\ nil,
+        kind \\ :workspace
+      )
+      when kind in [:workspace, :developer] do
     session = %{
+      kind: kind,
       token: Users.generate_workspace_session_token(user),
       subject: subject,
       domain: identity.domain,
@@ -229,7 +232,7 @@ defmodule PhilomenaWeb.UserAuth do
     |> assign(:totp_valid?, totp_valid?)
     |> assign(:archive_authenticated?, authenticated?)
     |> assign(:archive_access, if(authenticated?, do: access))
-    |> assign(:workspace_authenticated?, authenticated? and kind == :workspace)
+    |> assign(:workspace_authenticated?, authenticated? and kind in [:workspace, :developer])
   end
 
   def fetch_current_user(conn, _opts) do
@@ -271,10 +274,17 @@ defmodule PhilomenaWeb.UserAuth do
        when is_binary(token) and is_binary(sub) and is_integer(exp) do
     with true <- exp > System.system_time(:second) and Workspace.allowed_domain?(domain),
          %{} = user <- Users.get_workspace_session_user(token, sub) do
-      if Janny.lead_required?() do
-        resolve_session(user, :workspace, sub, session[:version])
-      else
-        {user, :workspace, nil}
+      case Map.get(session, :kind, :workspace) do
+        :developer ->
+          resolve_session(user, :developer, sub, session[:version])
+
+        :workspace ->
+          if Janny.lead_required?(),
+            do: resolve_session(user, :workspace, sub, session[:version]),
+            else: {user, :workspace, nil}
+
+        _ ->
+          {nil, nil, nil}
       end
     else
       _ -> {nil, nil, nil}
@@ -298,7 +308,8 @@ defmodule PhilomenaWeb.UserAuth do
   defp resolve_session(user, kind, sub, version) when is_integer(version) and version > 0 do
     case Janny.resolve(kind, sub) do
       {:ok, %{active: true, version: ^version, grants: grants}} ->
-        {user, kind, %{user_id: user.id, kind: kind, subject: sub, grants: grants}}
+        {user, kind,
+         %{user_id: user.id, kind: kind, subject: sub, grants: grants, version: version}}
 
       _ ->
         {nil, nil, nil}

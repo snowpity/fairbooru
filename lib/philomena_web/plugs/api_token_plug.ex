@@ -30,6 +30,9 @@ defmodule PhilomenaWeb.ApiTokenPlug do
     end) > 1
   end
 
+  # Do not send a developer secret to the legacy plaintext token query.
+  defp authenticate(conn, <<"fbdev_", _::binary-size(43)>>), do: deny(conn)
+
   defp authenticate(conn, key) when byte_size(key) in 1..255 do
     with true <- Regex.match?(~r/\A[A-Za-z0-9._~+\/-]+=*\z/, key),
          %{} = user <- Users.get_user_by_authentication_token(key) do
