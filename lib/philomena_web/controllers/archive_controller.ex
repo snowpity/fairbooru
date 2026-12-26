@@ -2,6 +2,13 @@ defmodule PhilomenaWeb.ArchiveController do
   use PhilomenaWeb, :controller
   alias Philomena.{Archive, Images}
 
+  plug :developer_scope when action in [:index, :gallery, :galleries, :tags, :random, :featured]
+
+  defp developer_scope(%{assigns: %{archive_access: %{kind: :developer}}} = conn, _opts),
+    do: %{conn | params: Map.put_new(conn.params, "scope", "all")}
+
+  defp developer_scope(conn, _opts), do: conn
+
   def login(conn, _params), do: page(conn, :login)
 
   def index(conn, params), do: listing(conn, params, :images)

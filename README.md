@@ -2,6 +2,8 @@
 
 ![Philomena](/assets/static/images/phoenix.svg)
 
+**Using Fairbooru?** [Download the illustrated one-page guides](docs/guides/README.md) for artists, Art leads and website developers.
+
 **Developing Fairbooru for Mare Fair?** Start with the [architecture and asset lifecycle](docs/architecture.md)
 to see where data lives and which access checks apply. Use the [team's Spec Kit guide](docs/spec-kit.md)
 to take a proposed change from requirements to implementation. The instructions below describe the inherited Philomena stack.

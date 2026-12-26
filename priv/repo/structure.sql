@@ -78,6 +78,20 @@ ALTER SEQUENCE public.adverts_id_seq OWNED BY public.adverts.id;
 
 
 --
+-- Name: archive_developer_keys; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.archive_developer_keys (
+    user_id integer NOT NULL,
+    subject text NOT NULL,
+    origin text NOT NULL,
+    version bigint NOT NULL,
+    digest bytea NOT NULL,
+    issued_at timestamp(0) without time zone NOT NULL
+);
+
+
+--
 -- Name: artist_links; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2788,6 +2802,14 @@ ALTER TABLE ONLY public.adverts
 
 
 --
+-- Name: archive_developer_keys archive_developer_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_developer_keys
+    ADD CONSTRAINT archive_developer_keys_pkey PRIMARY KEY (user_id);
+
+
+--
 -- Name: artist_links artist_links_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3241,6 +3263,13 @@ ALTER TABLE ONLY public.volunteer_accounts
 
 ALTER TABLE ONLY public.workspace_login_states
     ADD CONSTRAINT workspace_login_states_pkey PRIMARY KEY (digest);
+
+
+--
+-- Name: archive_developer_keys_digest_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX archive_developer_keys_digest_index ON public.archive_developer_keys USING btree (digest);
 
 
 --
@@ -4924,6 +4953,14 @@ CREATE INDEX workspace_login_states_expires_at_index ON public.workspace_login_s
 
 
 --
+-- Name: archive_developer_keys archive_developer_keys_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_developer_keys
+    ADD CONSTRAINT archive_developer_keys_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: channel_live_notifications channel_live_notifications_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6130,3 +6167,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20261106213604);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000002);
 INSERT INTO public."schema_migrations" (version) VALUES (20261214000001);
+INSERT INTO public."schema_migrations" (version) VALUES (20261226000001);

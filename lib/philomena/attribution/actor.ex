@@ -28,8 +28,9 @@ defmodule Philomena.Attribution.Actor do
           workspace_subject: String.t() | nil,
           archive_access:
             %{
+              optional(:version) => pos_integer(),
               user_id: pos_integer(),
-              kind: :workspace | :volunteer,
+              kind: :workspace | :volunteer | :developer | :developer_key,
               subject: String.t(),
               grants: Philomena.Archive.Grants.grants()
             }

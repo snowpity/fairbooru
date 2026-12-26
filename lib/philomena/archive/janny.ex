@@ -21,6 +21,12 @@ defmodule Philomena.Archive.Janny do
   def resolve(:workspace, subject) when is_binary(subject) and byte_size(subject) in 1..255,
     do: resolve_subject(Philomena.Workspace.issuer(), subject, :workspace)
 
+  def resolve(:developer, subject) when is_binary(subject) and byte_size(subject) in 1..255 do
+    if enabled?(),
+      do: resolve_subject(Philomena.Workspace.issuer(), subject, :developer),
+      else: :error
+  end
+
   def resolve(:volunteer, subject) do
     if uuid?(subject) do
       resolve_subject(Application.fetch_env!(:philomena, :archive_origin), subject, :volunteer)
@@ -32,8 +38,10 @@ defmodule Philomena.Archive.Janny do
   def resolve(_, _), do: :error
 
   defp resolve_subject(issuer, subject, kind) do
+    path = if kind == :developer, do: "developers/resolve", else: "grants/resolve"
+
     with {:ok, %{status: 200} = response} <-
-           post(@base <> "grants/resolve", %{issuer: issuer, subject: subject}),
+           post(@base <> path, %{issuer: issuer, subject: subject}),
          {:ok, %{"active" => active, "version" => version, "grants" => grants} = data} <-
            decode(response),
          true <- map_size(data) == 3 and is_boolean(active) and is_list(grants),
@@ -51,6 +59,8 @@ defmodule Philomena.Archive.Janny do
 
   defp valid_decision?(true, version, grants, :workspace),
     do: version > 0 and length(grants) == length(@actions)
+
+  defp valid_decision?(true, version, ["view_private"], :developer), do: version > 0
 
   defp valid_decision?(true, version, _, :volunteer), do: version > 0
   defp valid_decision?(_, _, _, _), do: false

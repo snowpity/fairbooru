@@ -63,9 +63,17 @@ html lang="en"
             i.fas.fa-images.hide-desktop aria-hidden="true"
             span Images
           = if @conn.assigns[:archive_access] && PhilomenaWeb.ArchiveView.permitted?(@conn, :view_private) do
-            a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?scope=all")
-              i.fas.fa-lock.hide-desktop aria-hidden="true"
-              span Include private
+            = if @conn.assigns.archive_access.kind == :developer do
+              a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?q=%5Bprivate%5D")
+                i.fas.fa-lock.hide-desktop aria-hidden="true"
+                span Unpublished
+              a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer")
+                i.fas.fa-key.hide-desktop aria-hidden="true"
+                span API key
+            - else
+              a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?scope=all")
+                i.fas.fa-lock.hide-desktop aria-hidden="true"
+                span Include private
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(String.starts_with?(@conn.request_path, "/tags"), do: "page", else: nil)
             i.fas.fa-tags.hide-desktop aria-hidden="true"
             span Tags

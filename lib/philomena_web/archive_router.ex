@@ -31,6 +31,18 @@ defmodule PhilomenaWeb.ArchiveRouter do
     plug PhilomenaWeb.TorPlug
   end
 
+  pipeline :developer_api do
+    plug :private_headers
+    plug PhilomenaWeb.DeveloperTokenPlug
+    plug :fetch_fingerprint
+    plug PhilomenaWeb.EnsureUserEnabledPlug
+    plug PhilomenaWeb.TorPlug
+  end
+
+  pipeline :developer_reader do
+    plug :require_developer_reader
+  end
+
   pipeline :attributed do
     plug PhilomenaWeb.UserAttributionPlug
     plug PhilomenaWeb.CurrentFilterPlug
@@ -85,6 +97,9 @@ defmodule PhilomenaWeb.ArchiveRouter do
   scope "/", PhilomenaWeb do
     pipe_through [:browser, :member_state, :attributed, :viewer]
     get "/account/binding", WorkspaceController, :reference
+    get "/account/developer", DeveloperKeyController, :show
+    post "/account/developer", DeveloperKeyController, :create
+    delete "/account/developer", DeveloperKeyController, :delete
     get "/", ArchiveController, :index
     get "/images", ArchiveController, :index
     get "/search", ArchiveController, :index
@@ -102,6 +117,13 @@ defmodule PhilomenaWeb.ArchiveRouter do
     get "/tags", ArchiveController, :tags
     get "/tags/:slug", ArchiveController, :tags
     get "/:id", ArchiveController, :show
+  end
+
+  scope "/api/developer", PhilomenaWeb do
+    pipe_through [:developer_api, :attributed, :viewer, :developer_reader]
+    get "/images", DeveloperImageController, :index
+    get "/images/:id", DeveloperImageController, :show
+    get "/images/:id/download", ArchiveMediaController, :download
   end
 
   scope "/api/v1", PhilomenaWeb do
@@ -145,5 +167,11 @@ defmodule PhilomenaWeb.ArchiveRouter do
     else
       conn
     end
+  end
+
+  defp require_developer_reader(conn, _opts) do
+    if Philomena.Archive.Grants.allowed?(conn.assigns.actor, :view_private),
+      do: conn,
+      else: conn |> send_resp(403, "") |> halt()
   end
 end

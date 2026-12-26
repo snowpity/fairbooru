@@ -27,9 +27,9 @@ defmodule PhilomenaWeb.WorkspaceController do
     conn = delete_session(conn, :workspace_flow)
 
     with {:ok, identity} <- Workspace.authenticate(flow, params),
-         {:ok, version} <- lead_access(identity.subject),
+         {:ok, kind, version} <- workspace_access(identity.subject),
          {:ok, user} <- Users.fetch_or_register_workspace_user(identity) do
-      UserAuth.log_in_workspace_user(conn, user, identity, version)
+      UserAuth.log_in_workspace_user(conn, user, identity, version, kind)
     else
       {:error, :unauthorized} ->
         Workspace.discard_flow(flow)
@@ -37,14 +37,22 @@ defmodule PhilomenaWeb.WorkspaceController do
     end
   end
 
-  defp lead_access(subject) do
+  defp workspace_access(subject) do
     if Janny.lead_required?() do
       case Janny.resolve(:workspace, subject) do
-        {:ok, %{active: true, version: version}} -> {:ok, version}
+        {:ok, %{active: true, version: version}} -> {:ok, :workspace, version}
+        {:ok, %{active: false, version: 0}} -> developer_access(subject)
         _ -> {:error, :unauthorized}
       end
     else
-      {:ok, nil}
+      {:ok, :workspace, nil}
+    end
+  end
+
+  defp developer_access(subject) do
+    case Janny.resolve(:developer, subject) do
+      {:ok, %{active: true, version: version}} -> {:ok, :developer, version}
+      _ -> {:error, :unauthorized}
     end
   end
 

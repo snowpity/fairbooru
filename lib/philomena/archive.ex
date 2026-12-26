@@ -192,7 +192,7 @@ defmodule Philomena.Archive do
          {:ok, compiled} <-
            Query.compile(if(text == "", do: "*", else: text), user: search_user(actor.user)),
          true <-
-           not Predicate.internal_metadata?(compiled) or Grants.allowed?(actor, :view_private),
+           not Predicate.internal_metadata?(compiled) or Grants.internal_search?(actor),
          {:ok, condition} <- Predicate.compile(compiled) do
       wants_private =
         params["scope"] == "all" or String.contains?(String.downcase(text), "[private]")
@@ -214,6 +214,9 @@ defmodule Philomena.Archive do
 
   defp search_user(nil), do: nil
   defp search_user(user), do: %{user | role: "user", role_map: %{}}
+
+  defp delay_home_images(q, %Actor{archive_access: %{kind: kind}}, _, :images)
+       when kind in [:developer, :developer_key], do: q
 
   defp delay_home_images(q, %Actor{user: user}, params, :images) do
     if Map.get(params, "q") in [nil, ""] and delay_home_images?(user) do
