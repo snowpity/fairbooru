@@ -5,6 +5,9 @@ extend-exclude = [".specify/scripts/**"]
 
 [default]
 extend-ignore-re = [
+  # Preserve the OpenType axis names in the Nunito Sans copyright notice.
+  'NunitoSans-Italic\[YTLC,opsz,wdth,wght\]\.ttf',
+
   # Ignore development secret key. Production secret key should
   # be in environment files and not checked into source control.
   ".*secret_key_base.*",
