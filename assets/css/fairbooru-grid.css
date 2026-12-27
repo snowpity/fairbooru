@@ -37,46 +37,6 @@ body.fairbooru .mf-count {
   font-size: 13px;
 }
 
-body.fairbooru .mf-results .mf-scope {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin-left: auto;
-  padding: 0;
-  gap: 8px;
-  color: var(--mf-ink);
-  background: transparent;
-  font-size: 13px;
-  font-weight: 800;
-}
-
-body.fairbooru .mf-scope:before {
-  content: "";
-  width: 32px;
-  height: 18px;
-  background: var(--mf-muted);
-  border-radius: 12px;
-}
-
-body.fairbooru .mf-scope:after {
-  content: "";
-  position: absolute;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  background: var(--mf-pop);
-  border-radius: 50%;
-}
-
-body.fairbooru .mf-scope[aria-checked="true"]:before {
-  background: var(--mf-key);
-}
-
-body.fairbooru .mf-scope[aria-checked="true"]:after {
-  left: 17px;
-}
-
 body.fairbooru .mf-empty {
   display: grid;
   justify-items: center;
@@ -91,30 +51,20 @@ body.fairbooru .mf-empty i {
   color: var(--mf-accent);
 }
 
-/* Give landscapes extra space, and keep the final row at thumbnail scale. */
+/* The image, credit and visibility keep the same positions in both themes. */
 body.fairbooru .mf-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr));
   gap: var(--mf-gap);
 }
 
 body.fairbooru .mf-print {
   position: relative;
-  flex: 1 1 190px;
   min-width: 0;
-  max-width: 330px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--mf-tile);
   box-shadow: 0 0 0 1px var(--mf-line);
   container-type: inline-size;
-}
-
-body.fairbooru .mf-print[data-shape="portrait"] {
-  flex: 0.8 1 152px;
-}
-
-body.fairbooru .mf-print[data-shape="landscape"] {
-  flex: 1.3 1 247px;
 }
 
 body.fairbooru .mf-print:hover,
@@ -140,28 +90,60 @@ body.fairbooru .mf-frame video {
 }
 
 body.fairbooru .mf-caption {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  grid-template-areas: "credit visibility" "meta meta";
   align-items: center;
-  gap: 6px;
-  min-height: 37px;
-  padding: 5px 10px;
+  gap: 3px 8px;
+  padding: 9px 12px 10px;
   color: var(--mf-muted);
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.4;
+  text-decoration: none;
 }
 
-body.fairbooru .mf-caption strong {
-  color: var(--mf-ink);
-  flex-shrink: 0;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-
-body.fairbooru .mf-tags {
+body.fairbooru .mf-credit,
+body.fairbooru .mf-meta {
+  display: flex;
+  align-items: center;
   min-width: 0;
+  gap: 7px;
+}
+
+body.fairbooru .mf-credit {
+  grid-area: credit;
+  min-height: 23px;
+  color: var(--mf-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+body.fairbooru .mf-credit i {
+  color: var(--mf-accent);
+  font-size: 12px;
+}
+
+body.fairbooru .mf-caption:hover .mf-credit {
+  color: var(--mf-accent);
+}
+
+body.fairbooru .mf-meta {
+  grid-area: meta;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+body.fairbooru .mf-credit span,
+body.fairbooru .mf-meta span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+body.fairbooru .mf-subjects {
+  flex: 1 1 0;
+  padding-left: 7px;
+  border-left: 1px solid var(--mf-line);
 }
 
 body.fairbooru .mf-visibility {
@@ -174,7 +156,10 @@ body.fairbooru .mf-visibility {
 }
 
 body.fairbooru .mf-caption .mf-visibility {
-  margin-left: auto;
+  grid-area: visibility;
+  justify-self: end;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 body.fairbooru .mf-visibility[data-visibility="private"] {
@@ -195,63 +180,22 @@ body.fairbooru .mf-pages a {
   font-weight: 800;
 }
 
-body.fairbooru .mf-detail {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--mf-gap);
-}
-
 body.fairbooru .mf-detail .mf-frame {
-  flex: 3 1 470px;
-  height: clamp(260px, 65vh, 980px);
-  border-radius: 12px;
+  height: clamp(260px, 63vh, 980px);
+  border-radius: 10px;
 }
 
 body.fairbooru .mf-info {
-  display: grid;
-  gap: 18px;
-  flex: 1 1 300px;
-  min-width: 0;
-  padding: var(--mf-gap);
-  border: 1px solid var(--mf-line);
-  border-radius: 12px;
-  background: var(--mf-tile);
-  overflow-wrap: anywhere;
-}
-
-body.fairbooru .mf-info p {
-  margin: 0;
-  line-height: 1.55;
-}
-
-body.fairbooru .mf-labels {
-  color: var(--mf-muted);
-}
-
-body.fairbooru .mf-description {
-  white-space: pre-wrap;
-}
-
-/* Soirée keeps a regular grid with dark mats. */
-body.fairbooru[data-archive-theme="soiree"] .mf-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 174px), 1fr));
-}
-
-body.fairbooru[data-archive-theme="soiree"] .mf-print {
-  background: transparent;
-  border-radius: 4px;
-  box-shadow: none;
+  display: flex;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
 }
 
 body.fairbooru[data-archive-theme="soiree"] .mf-frame {
-  border-radius: 4px;
   background: #100f17;
-}
-
-body.fairbooru[data-archive-theme="soiree"] .mf-caption {
-  padding-inline: 2px;
 }
 
 /* The scrapbook stays on gallery pages. Dark mode uses tinted paper. */
@@ -274,6 +218,10 @@ body.fairbooru .mf-scrapbook h1 {
   font:
     italic bold 28px/1.15 "Georgia",
     serif;
+}
+
+body.fairbooru[data-archive-theme="soiree"] .mf-heading h1 {
+  color: var(--mf-accent);
 }
 
 body.fairbooru[data-archive-theme="soiree"] .mf-heading h1 {
@@ -374,20 +322,21 @@ body.fairbooru .mf-folders li:nth-child(3n) {
   --mf-tab: #f4d68d;
 }
 
-@container (max-width: 174px) {
+@container (max-width: 202px) {
   body.fairbooru .mf-caption {
-    padding-inline: 6px;
-    flex-wrap: wrap;
+    grid-template-areas: "credit credit" "meta visibility";
+    padding: 5px 8px 8px;
+    gap: 1px 4px;
+    grid-template-rows: 23px 23px;
   }
 
-  body.fairbooru .mf-tags {
+  body.fairbooru .mf-subjects {
     display: none;
   }
 }
 
 @media (max-width: 600px) {
-  body.fairbooru .mf-grid,
-  body.fairbooru[data-archive-theme="soiree"] .mf-grid {
+  body.fairbooru .mf-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

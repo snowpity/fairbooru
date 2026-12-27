@@ -17,20 +17,21 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     %{actor: workspace_actor(confirmed_user_fixture())}
   end
 
-  test "developer navigation keeps unpublished artwork and keys separate from Art actions", %{
+  test "developer navigation keeps the key link and uses tag search for visibility", %{
     conn: conn,
     actor: actor
   } do
     developer_access(91)
     body = session(conn, actor, :developer) |> get("/images") |> html_response(200)
-    assert body =~ "Unpublished"
+    refute body =~ "Unpublished"
+    assert body =~ "Search tags or [private]"
     assert body =~ ~s(href="/account/developer")
     refute body =~ "Include private"
     refute body =~ ~s(href="/images/new")
     refute body =~ ~s(href="/archive/actions")
   end
 
-  test "an Art lead can change scope without losing an ordinary search", %{
+  test "an Art lead searches by visibility tag and can edit ordinary tags on the image", %{
     conn: conn,
     actor: actor
   } do
@@ -40,19 +41,25 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     end)
 
     lead = session(conn, actor, :workspace)
-    public = get(lead, "/search?q=poster&page=2") |> html_response(200)
-    assert public =~ ~s(href="/images?q=poster&amp;scope=all")
-    assert public =~ ~s(aria-checked="false")
-    refute public =~ ~s(href="/account/developer")
-    assert public =~ ~s(href="/images/new")
+    image = Philomena.ImagesFixtures.image_fixture(tags: "poster, safe, moon")
+    body = get(lead, "/search", %{"q" => "[private], poster"}) |> html_response(200)
+    assert body =~ ~s(href="/images/#{image.id}")
+    assert body =~ ~s(data-visibility="private")
+    assert body =~ ~s(href="/images/new")
+    refute body =~ ~s(href="/account/developer")
+    refute body =~ "Include private"
+    refute body =~ "mf-scope"
 
-    private = get(lead, "/images?q=poster&scope=all") |> html_response(200)
-    assert private =~ ~s(href="/images?q=poster")
-    assert private =~ ~s(aria-checked="true")
+    detail = get(lead, "/images/#{image.id}") |> html_response(200)
+    assert detail =~ ~s(href="/search?q=%5Bprivate%5D&amp;scope=all")
+    assert detail =~ ~s(href="/search?q=poster&amp;scope=all")
+    assert detail =~ ~s(action="/images/#{image.id}/tags")
+    assert detail =~ ~s(name="image[old_tag_input]")
+    assert detail =~ ~s(name="image[tag_input]")
+    assert detail =~ "Save tags"
 
-    gallery = get(lead, "/galleries/42?q=%5Bprivate%5D") |> html_response(200)
-    assert gallery =~ ~s(href="/galleries/42")
-    assert gallery =~ ~s(aria-checked="true")
+    published = get(lead, "/images", %{"q" => "[public], poster"}) |> html_response(200)
+    refute published =~ ~s(href="/images/#{image.id}")
   end
 
   test "authenticated developers can issue, replace and revoke their own key", %{

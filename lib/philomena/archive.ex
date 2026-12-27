@@ -81,6 +81,44 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc """
+  Counts matching images for the tags on a fetched image.
+
+  Ordinary tag IDs use the public search scope on public images and include
+  authorized private results on private images. The `:visibility` count is
+  always for the image's own visibility label.
+  """
+  @spec image_tag_counts(Actor.t(), Image.t()) :: %{
+          optional(pos_integer() | :visibility) => pos_integer()
+        }
+  def image_tag_counts(%Actor{} = actor, %Image{} = image) do
+    scope = if image.visibility == "private", do: "all", else: "public"
+    {:ok, images} = selected(actor, %{"scope" => scope})
+    tag_ids = for tag <- image.tags, not Tag.reserved_name?(tag.name), do: tag.id
+
+    # Only return counts for tags still attached to a visible source image.
+    tags =
+      from [asset: i] in images,
+        join: m in Tagging,
+        on: m.image_id == i.id,
+        where: m.tag_id in ^tag_ids,
+        group_by: m.tag_id,
+        having: filter(count(), m.image_id == ^image.id) > 0,
+        select: {m.tag_id, count()}
+
+    # Visibility is a property of the image, so count it once without a tag join.
+    visibility =
+      from [asset: i] in images,
+        where: i.visibility == ^image.visibility,
+        having: filter(count(), i.id == ^image.id) > 0,
+        select: {type(^nil, :integer), count()}
+
+    tags
+    |> union_all(^visibility)
+    |> Repo.all()
+    |> Map.new(fn {id, total} -> {id || :visibility, total} end)
+  end
+
   @doc "Aggregates galleries containing images visible to the actor."
   def galleries(%Actor{} = actor, params) do
     with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),

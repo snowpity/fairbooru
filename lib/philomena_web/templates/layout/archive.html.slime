@@ -5,7 +5,7 @@ html lang="en"
     meta name="viewport" content="width=device-width, initial-scale=1"
     title Fairbooru | Mare Fair art archive
     link rel="stylesheet" href=PhilomenaWeb.ArchivePaths.path(@conn, static_path(@conn, "/css/application.css"))
-    link rel="icon" href=archive_asset(@conn, "balloon.webp") type="image/webp"
+    link rel="icon" href=archive_asset(@conn, "favicon.svg") type="image/svg+xml" sizes="any"
     = csrf_meta_tag()
 
     = if vite_hmr?() do
@@ -14,8 +14,9 @@ html lang="en"
     - else
       script type="module" src=PhilomenaWeb.ArchivePaths.path(@conn, ~p"/js/archive.js")
   - theme = archive_theme(@conn)
-  - section = assigns[:section]
   - path = @conn.path_info
+  - section = if List.first(path) == "rules", do: :rules, else: assigns[:section]
+  - can_view_private = @conn.assigns[:archive_access] && PhilomenaWeb.ArchiveView.permitted?(@conn, :view_private)
   - developer? = match?(%{kind: :developer}, @conn.assigns[:archive_access])
   body.fairbooru data-archive-theme=theme data-base-path=PhilomenaWeb.ArchivePaths.prefix(@conn)
     #container.layout--center-aligned
@@ -29,7 +30,7 @@ html lang="en"
         = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/search"), [method: :get, class: "mf-find", role: "search", as: :search, enforce_utf8: false], fn _ ->
           button type="submit" aria-label="Search"
             i.fas.fa-search aria-hidden="true"
-          input#archive-query type="search" name="q" value=@conn.params["q"] placeholder="Search art and tags" aria-label="Search art and tags" autocomplete="off"
+          input#archive-query type="search" name="q" value=@conn.params["q"] placeholder=if(can_view_private, do: "Search tags or [private]", else: "Search art and tags") aria-label="Search art and tags" autocomplete="off"
           = if @conn.params["scope"] do
             input type="hidden" name="scope" value=@conn.params["scope"]
 
@@ -61,22 +62,13 @@ html lang="en"
                   = submit "Sign out"
 
         nav.mf-nav aria-label="Archive sections"
-          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if((path == [] or List.first(path) in ["images", "search"]) and not (developer? and @conn.params["q"] == "[private]"), do: "page")
+          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if(path == [] or List.first(path) in ["images", "search"], do: "page")
             i.far.fa-images aria-hidden="true"
             span Images
-          = if @conn.assigns[:archive_access] && PhilomenaWeb.ArchiveView.permitted?(@conn, :view_private) do
-            = if developer? do
-              a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?q=%5Bprivate%5D") aria-current=if(@conn.params["q"] == "[private]", do: "page")
-                i.fas.fa-lock aria-hidden="true"
-                span Unpublished
-              a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page")
-                i.fas.fa-key aria-hidden="true"
-                span API key
-            - else
-              = if section != :listing do
-                a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?scope=all")
-                  i.fas.fa-lock aria-hidden="true"
-                  span Include private
+          = if developer? and can_view_private do
+            a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page")
+              i.fas.fa-key aria-hidden="true"
+              span API key
           a href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(List.first(path) == "tags", do: "page")
             i.fas.fa-tags aria-hidden="true"
             span Tags

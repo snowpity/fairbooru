@@ -70,20 +70,56 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     end
   end
 
+  test "artwork cards keep credits separate from status and the full image lists searchable tags",
+       %{conn: conn} do
+    image =
+      image_fixture(
+        visibility: "public",
+        tags: "safe, artist:blue_pencil, oc:sky dancer, pony, stars, clouds, moon, night"
+      )
+
+    image_fixture(tags: "safe, stars, poster")
+
+    grid = get(conn, "/images", %{"q" => "stars"}) |> html_response(200)
+    assert grid =~ ~s(class="mf-credit")
+    assert grid =~ ~s(>blue_pencil</span>)
+    assert grid =~ ~s(>sky dancer</span>)
+    assert grid =~ ~s(data-visibility="public")
+    refute grid =~ "Include private"
+
+    body = get(conn, "/images/#{image.id}") |> html_response(200)
+    assert body =~ "mf-tag-panel"
+
+    for category <- ~w(public rating origin oc species general) do
+      assert body =~ ~s(data-tag-category="#{category}")
+    end
+
+    assert body =~ ~s(href="/search?q=oc%3Asky+dancer&amp;scope=public")
+    assert body =~ ~s(href="/search?q=%5Bpublic%5D&amp;scope=public")
+    assert body =~ ~r/>stars<\/span>\s*<span class="mf-tag-count">1<\/span>/
+    refute body =~ "mf-tag-editor"
+    refute body =~ "poster"
+
+    index = get(conn, "/tags") |> html_response(200)
+    assert index =~ ~s(data-tag-category="origin")
+    assert index =~ ~s(href="/search?q=artist%3Ablue_pencil&amp;scope=public")
+    refute index =~ "poster"
+  end
+
   test "archive listings render empty states", %{
     conn: conn
   } do
     images = get(conn, "/images") |> html_response(200)
     assert images =~ "Images"
     assert images =~ "0 matching images"
-    assert images =~ "No published images match this search."
+    assert images =~ "No images match this search."
     assert images =~ "class=\"block__header"
 
     galleries = get(conn, "/galleries") |> html_response(200)
     assert galleries =~ "No galleries contain matching published images."
 
     tags = get(conn, "/tags") |> html_response(200)
-    assert tags =~ "No tags occur on matching published images."
+    assert tags =~ "No tags occur on matching images."
   end
 
   test "public API, counts, HTML, random, featured, gallery and embeds use current SQL rows", %{

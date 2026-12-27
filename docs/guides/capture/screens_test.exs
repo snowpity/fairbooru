@@ -30,15 +30,30 @@ defmodule Fairbooru.GuideScreens do
     actor = workspace_actor(confirmed_user_fixture())
     lead = session(conn, actor, :workspace)
     developer = session(conn, actor, :developer)
-    image = image_fixture(id: 42, visibility: "private", tags: "safe, moon, poster")
+
+    image =
+      image_fixture(
+        id: 42,
+        visibility: "private",
+        description: "Moon poster for the event website.",
+        tags: "safe, artist:sample, oc:moonbeam, moon, poster"
+      )
+
+    # Give the shared tags a different visible count from the character tag.
+    image_fixture(
+      id: 43,
+      visibility: "public",
+      tags:
+        "safe, artist:sample, moon, stars, oc:summer night, oc:morning glow, pony, pegasus, painting, landscape, clouds, sky, sunset"
+    )
 
     File.mkdir_p!("_build/guide-pages")
     save(conn, "/sessions/new", "sign-in")
     save(conn, "/invitations/accept", "accept")
     save(lead, "/images/new", "upload")
-    save(lead, "/archive/actions", "actions")
     save(developer, "/account/developer", "developer-key")
-    save(developer, "/images/#{image.id}", "download")
+    save(lead, "/images/#{image.id}", "download")
+    save(lead, "/images?q=moon&scope=all", "captions")
   end
 
   defp session(conn, actor, kind) do

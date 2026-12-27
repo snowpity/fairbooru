@@ -5,7 +5,7 @@ html lang="en"
     meta name="viewport" content="width=device-width, initial-scale=1"
     title Two Factor Authentication | Fairbooru
     link rel="stylesheet" href=PhilomenaWeb.ArchivePaths.path(@conn, static_path(@conn, "/css/application.css"))
-    link rel="icon" href=archive_asset(@conn, "balloon.webp") type="image/webp"
+    link rel="icon" href=archive_asset(@conn, "favicon.svg") type="image/svg+xml" sizes="any"
 
   body.fairbooru data-archive-theme=archive_theme(@conn)
     main.mf-verification

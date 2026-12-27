@@ -5,7 +5,7 @@
 ## Read artwork for website builds
 
 1. Have an administrator check that your primary Google address (`snowpity.org` or `marefair.org`) is in **Admin Tools → Staff roster**. Sign in to Janny Tools with that account. A verified administrator can then reopen **Art → Manage developers**, search for you and select **Grant access** for the displayed site. Search covers verified roster entries only. An alias cannot bind a different roster entry.
-2. Sign in to Fairbooru with the same Google account. Developers can browse all eligible artwork, including new private uploads as they become available. **Unpublished** filters the list to private work.
+2. Sign in to Fairbooru with the same Google account. Developers can browse all eligible artwork, including new private uploads as they become available. Search for `[private]` to see unpublished work or `[public]` to see only published work.
 3. Open **API key** at `/account/developer`. Generate a key and save it immediately in a secret available only to the build. Fairbooru shows it once. Replacing it disables the old key. An Art lead who also has developer access can open that address directly.
 4. Send one `Authorization: Bearer <key>` header over HTTPS on each [developer API](../openapi.yaml) request. Never put the key in URLs, client scripts, logs or published files. Protect the preview too. A public build can expose artwork even while the original stays private.
 
@@ -27,7 +27,11 @@ Volunteer endpoints return 404 while mail is off. Follow the [production rollout
 4. The volunteer opens the invitation within 72 hours, chooses a display name and password and signs in directly with Fairbooru. Recovery links expire after 30 minutes. Each link works once. If a link is incomplete, reopen the original email with JavaScript enabled. For a failed or expired invitation, confirm the address, correct delivery problems and select **Resend**.
 5. For seasonal offboarding, select the volunteers and confirm deactivation. An administrator handles accounts with elevated grants. Pending links and existing sessions lose access at the next check. Reinstatement requires a new invitation and a new selection of grants. Removing a lead's Art role ends lead access. Both actions preserve artwork attribution.
 
-Anyone can browse eligible published assets. Use **Include private** or search for `[private]` with private viewing permission. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
+Anyone can browse eligible published assets. With private viewing permission, search for `[private]` alone or combine it with ordinary tags, such as `[private], moon, poster`. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
+
+An image’s **Tags** panel links each tag to a matching search. Numbers reflect the images visible in that search. On public artwork, counts include only published work. On private artwork, ordinary tags count published and permitted private work together. The visibility chip counts only images with that visibility.
+
+People with tag editing access can select **Edit** next to **Tags**, revise the comma-separated list and select **Save tags**. Keep the rating and at least three tags. The `[private]` and `[public]` labels come from the image’s visibility and cannot be added or removed in the editor. Publishing and unpublishing remain separate actions.
 
 Publishing makes the artwork, description and tags public. Review these and any embedded file metadata first. Public JSON omits staff accounts, source URLs, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
 

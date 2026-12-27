@@ -1,0 +1,162 @@
+/* Keep the reading column and controls aligned on both the list and the detail page. */
+.fairbooru #content[data-section="rules"] {
+  --rule-inset: clamp(14px, 2.5vw, 26px);
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--mf-ink);
+}
+
+.fairbooru #content[data-section="rules"] > :is(h1, p, .block, .rule) {
+  max-width: 50rem;
+  margin-inline: auto;
+}
+
+.fairbooru #content[data-section="rules"] > h1 {
+  margin-bottom: 6px;
+}
+
+.fairbooru #content[data-section="rules"] > p,
+.fairbooru #content[data-section="rules"] .rule__timestamp {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--mf-muted);
+}
+
+.fairbooru #content[data-section="rules"] > .block {
+  margin-block: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.fairbooru #content[data-section="rules"] > .block + br {
+  display: none;
+}
+
+.fairbooru #content[data-section="rules"] a {
+  color: var(--mf-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+
+.fairbooru #content[data-section="rules"] > .block a {
+  display: inline-block;
+  padding-block: 10px;
+  font-weight: 750;
+}
+
+.fairbooru #content[data-section="rules"] .rule {
+  margin-block: var(--mf-gap);
+  border: 1px solid var(--mf-line);
+  border-radius: 12px;
+  background: var(--mf-tile);
+  scroll-margin-top: var(--mf-gap);
+}
+
+.fairbooru #content[data-section="rules"] .rule:target {
+  outline: 2px solid var(--mf-accent);
+  outline-offset: 3px;
+}
+
+.fairbooru #content[data-section="rules"] .rule__header {
+  gap: 10px;
+  padding: 14px var(--rule-inset);
+  border-bottom: 1px solid var(--mf-line);
+  border-radius: 11px 11px 0 0;
+  background: var(--mf-paper);
+  color: var(--mf-ink);
+}
+
+.fairbooru #content[data-section="rules"] .rule--important .rule__header {
+  background: var(--mf-lockbg);
+  color: var(--mf-lock);
+}
+
+.fairbooru #content[data-section="rules"] .rule__title {
+  flex: 1 1 16rem;
+  min-width: 0;
+  font: 800 clamp(18px, 2vw, 21px)/1.35 var(--font-family-base);
+  color: inherit;
+}
+
+.fairbooru #content[data-section="rules"] .rule__badge {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--mf-lock);
+  color: var(--mf-lockbg);
+  font-size: 13px;
+}
+
+.fairbooru #content[data-section="rules"] .rule__body {
+  padding: 16px var(--rule-inset);
+}
+
+/* The archive serves plain-text rules with newline-separated bullet points. */
+.fairbooru #content[data-section="rules"] .walloftext {
+  width: auto;
+  font-size: inherit;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--mf-ink);
+}
+
+.fairbooru #content[data-section="rules"] .walloftext :is(ul, ol) {
+  margin: 0;
+  padding: 0 0 0 1.25em;
+  white-space: normal;
+}
+
+.fairbooru #content[data-section="rules"] .walloftext li {
+  padding-block: 0.18em;
+}
+
+.fairbooru #content[data-section="rules"] .rule__example {
+  padding: 0 var(--rule-inset);
+  border-top: 1px solid var(--mf-line);
+  background: var(--mf-paper);
+}
+
+.fairbooru #content[data-section="rules"] summary {
+  padding-block: 10px;
+  font-weight: 800;
+  color: var(--mf-accent);
+  cursor: pointer;
+}
+
+.fairbooru #content[data-section="rules"] summary:hover {
+  text-decoration: underline;
+}
+
+.fairbooru #content[data-section="rules"] .rule__example .walloftext {
+  padding-bottom: 16px;
+}
+
+.fairbooru #content[data-section="rules"] .rule__footer {
+  gap: 8px;
+  padding: 10px var(--rule-inset);
+  border-top: 1px solid var(--mf-line);
+}
+
+.fairbooru #content[data-section="rules"] .rule__footer .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--mf-line);
+  border-radius: 8px;
+  background: var(--mf-tile);
+  color: var(--mf-accent);
+  text-decoration: none;
+}
+
+.fairbooru #content[data-section="rules"] .button .small-text {
+  font-size: 14px;
+}
+
+.fairbooru #content[data-section="rules"] .rule__footer .button:hover {
+  background: var(--mf-shade);
+  border-color: var(--mf-accent);
+  color: var(--mf-ink);
+}

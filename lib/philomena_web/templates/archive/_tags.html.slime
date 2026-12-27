@@ -1,0 +1,25 @@
+- tags = archive_tags(@image)
+- visibility = "[#{@image.visibility}]"
+- scope = if @image.visibility == "private", do: "all", else: "public"
+section.mf-panel.mf-tag-panel
+  h2
+    i.fas.fa-tags aria-hidden="true"
+    | Tags
+  = if permitted?(@conn, :edit_tags) do
+    details.mf-tag-editor
+      summary
+        i.fas.fa-pen aria-hidden="true"
+        | Edit
+      - names = Enum.map_join(tags, ", ", & &1.name)
+      = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{@image.id}/tags"), [as: :image, method: :patch], fn form ->
+        = hidden_input form, :old_tag_input, value: names
+        .field
+          = label form, :tag_input, "Edit tags"
+          = textarea form, :tag_input, value: names, rows: 4, required: true, class: "input"
+          small Separate tags with commas. Keep a rating and at least three tags. Change visibility in Actions.
+        = submit "Save tags", class: "button button--state-primary"
+
+  .mf-tag-list
+    = render "_tag.html", conn: @conn, name: visibility, category: @image.visibility, scope: scope, count: Map.get(@counts, :visibility, 0)
+    = for tag <- tags do
+      = render "_tag.html", conn: @conn, name: tag.name, category: tag.category, scope: scope, count: Map.get(@counts, tag.id, 0)
