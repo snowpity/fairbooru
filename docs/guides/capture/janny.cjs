@@ -37,7 +37,7 @@ const fixtures = {
     ],
   },
   '/api/art/developers': {
-    developers: [{ userId: 7, name: 'Sunny Day', email: 'sunny@example.org', version: 0 }],
+    developers: [{ userId: 7, name: 'Sunny Day', email: 'sunny.demo@marefair.org', version: 0 }],
   },
 };
 

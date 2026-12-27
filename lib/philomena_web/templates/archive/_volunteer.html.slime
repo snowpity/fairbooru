@@ -45,7 +45,7 @@
       header.block__header
         h2.block__header__title Art leads and developers
       .block__content
-        p Use your Snowpity account if you have the Art role or developer access in Janny Tools.
+        p Use the snowpity.org or marefair.org Google account with Art or developer access in Janny Tools.
         = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
           = submit "Sign in with Google Workspace", class: "button"
     = link "Browse published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images")

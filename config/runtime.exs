@@ -247,6 +247,10 @@ if config_env() == :prod do
       raise "Azure requires the configured Snowpity Workspace client and callback."
     end
 
+    # The Azure host contract pins the primary Workspace domain. The same
+    # organization also issues signed Google hosted-domain claims for Mare Fair.
+    config :philomena, Philomena.Workspace, hosted_domains: ~w(snowpity.org marefair.org)
+
     if art_access == "false" and relay != "mail.invalid" do
       raise "Azure mail must stay disabled until the Workspace relay is verified."
     end
