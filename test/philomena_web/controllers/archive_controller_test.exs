@@ -106,6 +106,15 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     refute index =~ "poster"
   end
 
+  test "a caption without character tags does not repeat the artist in its subjects", %{
+    conn: conn
+  } do
+    image_fixture(visibility: "public", tags: "safe, artist:blue_pencil, panorama")
+    grid = get(conn, "/images", %{"q" => "panorama"}) |> html_response(200)
+    assert grid =~ ~s(>blue_pencil</span>)
+    assert grid =~ ~s(class="mf-subjects">panorama</span>)
+  end
+
   test "archive listings render empty states", %{
     conn: conn
   } do

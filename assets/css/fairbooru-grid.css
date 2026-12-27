@@ -224,10 +224,6 @@ body.fairbooru[data-archive-theme="soiree"] .mf-heading h1 {
   color: var(--mf-accent);
 }
 
-body.fairbooru[data-archive-theme="soiree"] .mf-heading h1 {
-  color: var(--mf-accent);
-}
-
 body.fairbooru .mf-sticker {
   width: 64px;
   height: 74px;

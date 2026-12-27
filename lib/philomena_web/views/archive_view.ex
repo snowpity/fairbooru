@@ -30,7 +30,13 @@ defmodule PhilomenaWeb.ArchiveView do
   def caption(labels) do
     artists = for "artist:" <> artist <- labels, artist != "", do: artist
     characters = for "oc:" <> character <- labels, character != "", do: character
-    subjects = if characters == [], do: labels -- ["safe", "oc"], else: characters
+
+    subjects =
+      if characters == [] do
+        Enum.reject(labels, &(&1 in ["safe", "oc"] or String.starts_with?(&1, "artist:")))
+      else
+        characters
+      end
 
     {Enum.join(Enum.sort(artists), ", "), Enum.join(Enum.sort(subjects), " · ")}
   end
