@@ -73,4 +73,48 @@ if (token) {
   }
 }
 
-setSesCookie(document.body.dataset.basePath || '/');
+const basePath = document.body.dataset.basePath || '/';
+setSesCookie(basePath);
+
+// Phoenix renders the saved theme before first paint. Keep this preference local
+// to this host and mount, independent of the user's session or role.
+const themeSwitch = document.querySelector<HTMLButtonElement>('.mf-theme');
+if (themeSwitch) {
+  const applyTheme = (dark: boolean) => {
+    document.body.dataset.archiveTheme = dark ? 'soiree' : 'fair-flyer';
+    themeSwitch.setAttribute('aria-pressed', String(dark));
+    themeSwitch.title = dark ? 'Switch to Fair Flyer' : 'Switch to Soirée';
+  };
+  themeSwitch.hidden = false;
+  themeSwitch.addEventListener('click', () => {
+    const dark = document.body.dataset.archiveTheme !== 'soiree';
+    applyTheme(dark);
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `fairbooru_theme=${dark ? 'soiree' : ''}; Path=${basePath}; Max-Age=${dark ? 31536000 : 0}; SameSite=Lax${secure}`;
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) applyTheme(document.cookie.split('; ').includes('fairbooru_theme=soiree'));
+  });
+}
+
+// Enter follows the scope link natively. A switch must also respond to Space.
+const scopeSwitch = document.querySelector<HTMLAnchorElement>('.mf-scope[role="switch"]');
+scopeSwitch?.addEventListener('keydown', event => {
+  if (event.key === ' ') {
+    event.preventDefault();
+    if (!event.repeat) scopeSwitch.click();
+  }
+});
+
+const account = document.querySelector<HTMLDetailsElement>('.mf-account');
+if (account) {
+  document.addEventListener('click', event => {
+    if (event.target instanceof Node && !account.contains(event.target)) account.open = false;
+  });
+  account.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && account.open) {
+      account.open = false;
+      account.querySelector('summary')?.focus();
+    }
+  });
+}

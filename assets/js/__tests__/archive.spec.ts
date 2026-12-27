@@ -118,3 +118,65 @@ describe('Fairbooru volunteer links', () => {
     fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
   });
 });
+
+describe('Mare Fair appearance', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    history.replaceState(null, '', '/fairbooru/images');
+    document.body.dataset.basePath = '/fairbooru';
+    document.body.dataset.archiveTheme = 'fair-flyer';
+    document.body.innerHTML = `
+      <button class="mf-theme" aria-pressed="false" hidden></button>
+      <a href="?scope=all" class="mf-scope" role="switch" aria-checked="false">Include private</a>
+      <details class="mf-account"><summary>Account</summary><button>Sign out</button></details>`;
+  });
+
+  afterEach(() => {
+    document.cookie = 'fairbooru_theme=; Path=/fairbooru; Max-Age=0';
+    history.replaceState(null, '', '/');
+    delete document.body.dataset.basePath;
+    delete document.body.dataset.archiveTheme;
+    document.body.innerHTML = '';
+  });
+
+  it('switches in place and remembers Soirée only within the archive mount', async () => {
+    await vi.importActual('../archive');
+    const button = document.querySelector<HTMLButtonElement>('.mf-theme')!;
+    expect(button.hidden).toBe(false);
+    button.click();
+    expect(document.body.dataset.archiveTheme).toBe('soiree');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.title).toBe('Switch to Fair Flyer');
+    expect(document.cookie).toContain('fairbooru_theme=soiree');
+    history.replaceState(null, '', '/');
+    expect(document.cookie).not.toContain('fairbooru_theme');
+    history.replaceState(null, '', '/fairbooru/images');
+    button.click();
+    expect(document.cookie).not.toContain('fairbooru_theme');
+    expect(document.body.dataset.archiveTheme).toBe('fair-flyer');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('activates the scope link once for Space and leaves Enter to the browser', async () => {
+    await vi.importActual('../archive');
+    const scope = document.querySelector<HTMLAnchorElement>('.mf-scope')!;
+    const clicked = vi.fn((event: Event) => event.preventDefault());
+    scope.addEventListener('click', clicked);
+    expect(fireEvent.keyDown(scope, { key: ' ' })).toBe(false);
+    expect(fireEvent.keyDown(scope, { key: ' ', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(scope, { key: 'Enter' })).toBe(true);
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the account menu on Escape and outside clicks', async () => {
+    await vi.importActual('../archive');
+    const menu = document.querySelector('details')!;
+    menu.open = true;
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(menu.querySelector('summary'));
+    menu.open = true;
+    fireEvent.click(document.body);
+    expect(menu.open).toBe(false);
+  });
+});

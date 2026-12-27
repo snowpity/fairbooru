@@ -17,6 +17,44 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     %{actor: workspace_actor(confirmed_user_fixture())}
   end
 
+  test "developer navigation keeps unpublished artwork and keys separate from Art actions", %{
+    conn: conn,
+    actor: actor
+  } do
+    developer_access(91)
+    body = session(conn, actor, :developer) |> get("/images") |> html_response(200)
+    assert body =~ "Unpublished"
+    assert body =~ ~s(href="/account/developer")
+    refute body =~ "Include private"
+    refute body =~ ~s(href="/images/new")
+    refute body =~ ~s(href="/archive/actions")
+  end
+
+  test "an Art lead can change scope without losing an ordinary search", %{
+    conn: conn,
+    actor: actor
+  } do
+    Req.Test.stub(Grants, fn conn ->
+      all = ~w(view_private create_asset edit_tags publish_asset delete_asset)
+      Req.Test.json(conn, %{active: true, version: 91, grants: all})
+    end)
+
+    lead = session(conn, actor, :workspace)
+    public = get(lead, "/search?q=poster&page=2") |> html_response(200)
+    assert public =~ ~s(href="/images?q=poster&amp;scope=all")
+    assert public =~ ~s(aria-checked="false")
+    refute public =~ ~s(href="/account/developer")
+    assert public =~ ~s(href="/images/new")
+
+    private = get(lead, "/images?q=poster&scope=all") |> html_response(200)
+    assert private =~ ~s(href="/images?q=poster")
+    assert private =~ ~s(aria-checked="true")
+
+    gallery = get(lead, "/galleries/42?q=%5Bprivate%5D") |> html_response(200)
+    assert gallery =~ ~s(href="/galleries/42")
+    assert gallery =~ ~s(aria-checked="true")
+  end
+
   test "authenticated developers can issue, replace and revoke their own key", %{
     conn: conn,
     actor: actor

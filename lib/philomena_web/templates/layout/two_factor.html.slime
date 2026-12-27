@@ -2,16 +2,12 @@ doctype html
 html lang="en"
   head
     meta charset="utf-8"
-    meta http-equiv="X-UA-Compatible" content="IE=edge"
-    = viewport_meta_tag(@conn)
+    meta name="viewport" content="width=device-width, initial-scale=1"
+    title Two Factor Authentication | Fairbooru
+    link rel="stylesheet" href=PhilomenaWeb.ArchivePaths.path(@conn, static_path(@conn, "/css/application.css"))
+    link rel="icon" href=archive_asset(@conn, "balloon.webp") type="image/webp"
 
-    title Two Factor Authentication - Derpibooru
-    link rel="stylesheet" href=~p"/css/application.css"
-    link rel="stylesheet" href=stylesheet_path(@conn, nil)
-    link rel="stylesheet" href=light_stylesheet_path(@conn) media="(prefers-color-scheme: light)"
-    link rel="icon" href="/favicon.ico" type="image/x-icon"
-    link rel="icon" href="/favicon.svg" type="image/svg+xml"
-
-  body.minimal
-    .minimal__container
+  body.fairbooru data-archive-theme=archive_theme(@conn)
+    main.mf-verification
+      img src=archive_asset(@conn, "balloon.webp") alt="Fairbooru"
       = @inner_content

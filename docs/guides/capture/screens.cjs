@@ -16,7 +16,6 @@ async function capture() {
     const page = await browser.newPage({
       colorScheme: 'light',
       deviceScaleFactor: 2,
-      viewport: { width: 488, height: 940 },
       serviceWorkers: 'block',
     });
     await page.route('**/*', async route => {
@@ -25,21 +24,26 @@ async function capture() {
       if (url.origin !== origin || route.request().method() !== 'GET') return route.abort();
       if (/^\/[a-z-]+\.html$/.test(path)) return route.fulfill({ path: pages + path });
       if (path.startsWith('/img/')) return route.fulfill({ path: 'docs/guides/capture/moon.svg' });
-      if (/^\/[\w/-]+\.(css|js|woff2|ico|svg)$/.test(path)) return route.fulfill({ path: assets + path });
+      if (/^\/[\w/-]+\.(css|js|woff2|ico|svg|webp)$/.test(path)) return route.fulfill({ path: assets + path });
       return route.abort();
     });
     const shots = {
       'sign-in': 'main section:first-child',
       accept: 'main section',
-      upload: 'main section',
-      actions: 'main section',
+      upload: 'main section form',
+      actions: 'main section form',
       'developer-key': 'main section:first-child',
       download: 'main section',
     };
     for (const [name, selector] of Object.entries(shots)) {
       await stat(pages + '/' + name + '.html');
+      // A short viewport keeps the full image and its download controls legible in one print crop.
+      await page.setViewportSize(name === 'download' ? { width: 440, height: 232 } : { width: 488, height: 940 });
       const sample = name === 'accept' ? '#' + 'X'.repeat(43) : '';
       await page.goto(origin + '/' + name + '.html' + sample);
+      if (!(await page.locator('body[data-archive-theme="fair-flyer"] .mf-theme[aria-pressed="false"]').isVisible())) {
+        throw Error('Build the archive assets and render fresh Fair Flyer example pages before capturing.');
+      }
       if (name === 'accept') {
         await page.fill('#volunteer_name', 'Moonbeam');
         if (await page.locator('#archive-link-error').isVisible()) throw Error('Invitation example is incomplete');
@@ -57,7 +61,10 @@ async function capture() {
         await page.fill('#change_old_tag_input', 'moon');
         await page.fill('#change_tag_input', 'crescent moon');
       }
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => {
+        document.activeElement?.blur();
+        return document.fonts.ready;
+      });
       const shot = async (target, label) => {
         const area = page.locator(target);
         await area.screenshot({ path: output + '/' + label + '.png', animations: 'disabled' });
@@ -66,8 +73,12 @@ async function capture() {
       };
       await shot(selector, name);
       if (name === 'sign-in') await shot('main section:nth-child(2)', 'google');
-      if (name === 'developer-key') await shot('nav.header', 'developer-nav');
-      if (name === 'upload') await shot('header.header', 'artist-nav');
+      if (name === 'developer-key') await shot('.mf-nav', 'developer-nav');
+      if (name === 'upload') {
+        await page.fill('#archive-query', 'safe, moon, poster');
+        await page.locator('#archive-query').blur();
+        await shot('.mf-header', 'artist-nav');
+      }
       await unlink(pages + '/' + name + '.html');
     }
   } finally {

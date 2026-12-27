@@ -1,6 +1,6 @@
 # Refresh the Fairbooru screenshots
 
-These crops use the current archive templates, scripts and light theme with a synthetic staff account and the sample moon poster. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
+These crops use the current archive templates, scripts and default Fair Flyer theme with a synthetic staff account and the sample moon poster. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
 
 Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS.md), a prepared local test database, and the frontend dependencies installed. The first step can reuse an existing Playwright installation if Node can resolve it. Set `GUIDE_CHROMIUM` only to select an existing compatible Chromium executable.
 
