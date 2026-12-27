@@ -70,6 +70,7 @@ defmodule AzureRuntimeTest do
     app = config[:philomena]
     assert app[:art_leads]
     refute app[:art_access]
+    assert app[Philomena.Workspace][:hosted_domains] == ~w(snowpity.org marefair.org)
     assert app[Philomena.Mailer][:relay] == "mail.invalid"
     assert app[:s3_primary_options][:access_key_id] == String.duplicate("a", 20)
     assert app[:s3_object_prefix] == "fairbooru-dev"
@@ -106,6 +107,7 @@ defmodule AzureRuntimeTest do
     assert app[:s3_object_prefix] == "fairbooru-prod"
     assert app[:art_leads]
     refute app[:art_access]
+    assert app[Philomena.Workspace][:hosted_domains] == ~w(snowpity.org marefair.org)
     assert app[Philomena.Mailer][:relay] == "mail.invalid"
     assert {"images", 1} in config[:exq][:queues]
 
@@ -113,6 +115,7 @@ defmodule AzureRuntimeTest do
       "FAIRBOORU_AZURE_ENVIRONMENT" => "development",
       "FAIRBOORU_LOCAL_STORAGE" => "true",
       "FAIRBOORU_ART_LEADS" => "false",
+      "GOOGLE_WORKSPACE_HOSTED_DOMAINS" => "snowpity.org,untrusted.example.test",
       "FAIRBOORU_OBJECT_PREFIX" => "fairbooru-dev",
       "S3_HOST" => "store",
       "S3_PORT" => "8080",
@@ -132,6 +135,7 @@ defmodule AzureRuntimeTest do
 
     enabled = release()[:philomena]
     assert enabled[:art_access]
+    assert enabled[Philomena.Workspace][:hosted_domains] == ~w(snowpity.org marefair.org)
     assert enabled[Philomena.Mailer][:adapter] == Philomena.Mailer.WorkspaceRelay
     rejects(%{"SMTP_PORT" => "25", "SMTP_PASSWORD" => "synthetic"})
   end
@@ -143,5 +147,15 @@ defmodule AzureRuntimeTest do
     assert release()[:philomena][:art_leads]
     System.put_env("FAIRBOORU_LOCAL_STORAGE", "false")
     refute release()[:philomena][:art_leads]
+  end
+
+  test "non-Azure deployments use only their configured Workspace domains" do
+    configure_development()
+    System.delete_env("FAIRBOORU_AZURE_ENVIRONMENT")
+    System.delete_env("FAIRBOORU_ART_LEADS")
+    System.put_env("GOOGLE_WORKSPACE_HOSTED_DOMAINS", "one.example.test,two.example.test")
+
+    assert release()[:philomena][Philomena.Workspace][:hosted_domains] ==
+             ~w(one.example.test two.example.test)
   end
 end

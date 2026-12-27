@@ -18,6 +18,52 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     %{key: :public_key.generate_key({:rsa, 2048, 65_537})}
   end
 
+  test "Mare Fair developers need both a verified hosted domain and a live grant", ctx do
+    settings = Application.fetch_env!(:philomena, Workspace)
+    access = Application.get_env(:philomena, :art_access, false)
+    domains = ~w(snowpity.org marefair.org)
+    Application.put_env(:philomena, Workspace, Keyword.put(settings, :hosted_domains, domains))
+    Application.put_env(:philomena, :art_access, true)
+
+    on_exit(fn ->
+      Application.put_env(:philomena, Workspace, settings)
+      Application.put_env(:philomena, :art_access, access)
+    end)
+
+    sign_in = fn changes ->
+      {session, params} = start_flow(ctx.key)
+      claims = %{"hd" => "marefair.org", "email" => "synthetic-developer@marefair.org"}
+      stub_callback(ctx.key, session, Map.merge(claims, changes))
+      ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    end
+
+    for invalid <- [
+          %{"hd" => nil},
+          %{"hd" => "sub.marefair.org"},
+          %{"hd" => "marefair.org.example.test"},
+          %{"email_verified" => false}
+        ] do
+      assert sign_in.(invalid).status == 403
+    end
+
+    expect_lead(false, [], 0)
+    expect_developer(false, [], 0)
+    assert sign_in.(%{}).status == 403
+    refute Repo.get_by(User, google_subject: @subject)
+
+    expect_lead(false, [], 0)
+    expect_developer(true, ["view_private"], 7)
+    signed = sign_in.(%{})
+    assert redirected_to(signed) == "/"
+    assert %{domain: "marefair.org", kind: :developer} = get_session(signed, :workspace_session)
+
+    expect_developer(true, ["view_private"], 7)
+    assert get(signed, "/account/binding").status == 200
+    expect_developer(false, [], 0)
+    assert get(signed, "/account/binding").status == 401
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "verified Workspace developers can read private art without Art privileges", ctx do
     old = Application.get_env(:philomena, :art_access, false)
     Application.put_env(:philomena, :art_access, true)
@@ -161,8 +207,16 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
   end
 
   defp expect_lead(active, grants, version) do
+    expect_grant("grants", active, grants, version)
+  end
+
+  defp expect_developer(active, grants, version) do
+    expect_grant("developers", active, grants, version)
+  end
+
+  defp expect_grant(resource, active, grants, version) do
     Req.Test.expect(Philomena.Archive.Grants, fn conn ->
-      assert conn.request_path == "/internal/fairbooru/v2/grants/resolve"
+      assert conn.request_path == "/internal/fairbooru/v2/#{resource}/resolve"
       {:ok, body, conn} = read_body(conn)
       assert JSON.decode!(body) == %{"issuer" => @issuer, "subject" => @subject}
       Req.Test.json(conn, %{active: active, grants: grants, version: version})
