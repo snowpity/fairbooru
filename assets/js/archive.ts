@@ -97,15 +97,6 @@ if (themeSwitch) {
   });
 }
 
-// Enter follows the scope link natively. A switch must also respond to Space.
-const scopeSwitch = document.querySelector<HTMLAnchorElement>('.mf-scope[role="switch"]');
-scopeSwitch?.addEventListener('keydown', event => {
-  if (event.key === ' ') {
-    event.preventDefault();
-    if (!event.repeat) scopeSwitch.click();
-  }
-});
-
 const account = document.querySelector<HTMLDetailsElement>('.mf-account');
 if (account) {
   document.addEventListener('click', event => {

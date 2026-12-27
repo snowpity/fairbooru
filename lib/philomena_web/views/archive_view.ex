@@ -1,6 +1,8 @@
 defmodule PhilomenaWeb.ArchiveView do
   use PhilomenaWeb, :view
 
+  alias Philomena.Tags.Tag
+
   @actions [
     {:edit_tags, "Edit ordinary tags", "edit_tags"},
     {:publish_asset, "Publish", "publish"},
@@ -25,44 +27,50 @@ defmodule PhilomenaWeb.ArchiveView do
   def permitted?(%{assigns: %{workspace_authenticated?: true}}, _), do: true
   def permitted?(_, _), do: false
 
-  # Keep the current collection and search when changing scope. A literal
-  # [private] query requests private results even without scope=all, so leave
-  # that search when switching back to published images.
-  def private_scope?(conn) do
-    conn.params["scope"] == "all" or private_query?(conn.params)
-  end
+  def caption(labels) do
+    artists = for "artist:" <> artist <- labels, artist != "", do: artist
+    characters = for "oc:" <> character <- labels, character != "", do: character
 
-  def scope_link(conn) do
-    params =
-      conn.params
-      |> Map.take(~w(q sf sd per_page))
-      |> Map.filter(fn {_key, value} -> is_binary(value) end)
-
-    params =
-      cond do
-        private_query?(params) -> Map.delete(params, "q")
-        private_scope?(conn) -> params
-        true -> Map.put(params, "scope", "all")
+    subjects =
+      if characters == [] do
+        Enum.reject(labels, &(&1 in ["safe", "oc"] or String.starts_with?(&1, "artist:")))
+      else
+        characters
       end
 
-    path = if conn.private[:phoenix_action] == :gallery, do: conn.request_path, else: "/images"
-    query = if params == %{}, do: "", else: "?" <> URI.encode_query(params)
-    PhilomenaWeb.ArchivePaths.path(conn, path) <> query
+    {Enum.join(Enum.sort(artists), ", "), Enum.join(Enum.sort(subjects), " · ")}
   end
 
-  defp private_query?(params) do
-    String.contains?(String.downcase(params["q"] || ""), "[private]")
+  # New archive tags may not yet have a catalog category. Use the same
+  # namespace conventions for display without changing their stored metadata.
+  def tag_category(%{category: value}) when is_binary(value) and value != "", do: value
+  def tag_category(%{name: "artist:" <> _}), do: "origin"
+  def tag_category(%{name: "oc:" <> _}), do: "oc"
+  def tag_category(%{name: "species:" <> _}), do: "species"
+
+  def tag_category(%{name: name})
+      when name in ~w(safe suggestive questionable explicit semi-grimdark grimdark grotesque),
+      do: "rating"
+
+  def tag_category(%{name: name})
+      when name in ~w(pony pegasus unicorn alicorn dragon griffon changeling) or
+             name == "earth pony",
+      do: "species"
+
+  def tag_category(_), do: "general"
+
+  def archive_tags(image) do
+    image.tags
+    |> Enum.reject(&Tag.reserved_name?(&1.name))
+    |> Enum.map(&%{id: &1.id, name: &1.name, category: tag_category(&1)})
+    |> Tag.display_order()
   end
 
-  def print_shape(%{image_aspect_ratio: ratio}) when is_number(ratio) and ratio < 0.9,
-    do: "portrait"
+  def tag_link(conn, name, scope) do
+    query = URI.encode_query(%{"q" => name, "scope" => scope})
+    PhilomenaWeb.ArchivePaths.path(conn, "/search") <> "?" <> query
+  end
 
-  def print_shape(%{image_aspect_ratio: ratio}) when is_number(ratio) and ratio > 1.2,
-    do: "landscape"
-
-  def print_shape(_image), do: "square"
-
-  def label_list(image), do: Enum.join(Philomena.Archive.labels(image), ", ")
   def display_url(conn, image), do: PhilomenaWeb.ImageView.pretty_url(image, true, false, conn)
   def download_url(conn, image), do: PhilomenaWeb.ImageView.pretty_url(image, true, true, conn)
 

@@ -19,23 +19,30 @@
           - else
             h1 = if @conn.params["q"] in [nil, ""], do: "Images", else: "Search Results"
           span.mf-count = "#{@data.total} matching images"
-        = if @conn.assigns[:archive_access] && @conn.assigns.archive_access.kind != :developer && permitted?(@conn, :view_private) do
-          a.mf-scope href=scope_link(@conn) role="switch" aria-checked=to_string(private_scope?(@conn)) Include private
       = if @data.images == [] do
         .mf-empty
           i.far.fa-images aria-hidden="true"
-          p = if private_scope?(@conn), do: "No images match this search.", else: "No published images match this search."
+          p No images match this search.
       - else
         .mf-grid
           = for image <- @data.images do
             - path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}")
             - labels = Philomena.Archive.labels(image)
-            article.mf-print data-image-id=image.id data-shape=print_shape(image)
+            - {artists, subjects} = caption(tl(labels))
+            article.mf-print data-image-id=image.id
               .mf-frame
                 = render PhilomenaWeb.ImageView, "_image_container.html", link: path, image: image, size: :thumb, conn: @conn
               a.mf-caption href=path title=Enum.join(labels, ", ")
-                strong = "##{image.id}"
-                span.mf-tags = Enum.join(tl(labels), ", ")
+                strong.mf-credit
+                  = if artists != "" do
+                    i.fas.fa-pen-nib aria-hidden="true"
+                    span = artists
+                  - else
+                    span = if subjects == "", do: "Image", else: subjects
+                .mf-meta
+                  span = "##{image.id}"
+                  = if artists != "" and subjects != "" do
+                    span.mf-subjects = subjects
                 = render "_visibility.html", image: image
 
     nav.mf-pages aria-label="Image pages"
@@ -56,9 +63,15 @@
         .mf-downloads
           = link "View full size", to: display_url(@conn, @data.image), class: "button"
           = link "Download", to: download_url(@conn, @data.image), class: "button button--state-primary"
-        p.mf-labels = label_list(@data.image)
-        = if @data.image.description && @data.image.description != "" do
-          p.mf-description = @data.image.description
+
+    = if @data.image.description && @data.image.description != "" do
+      section.mf-panel
+        h2
+          i.fas.fa-file-lines aria-hidden="true"
+          | Description
+        p.mf-description = @data.image.description
+
+    = render "_tags.html", conn: @conn, image: @data.image, counts: @data.counts
 
   - :galleries ->
     section.mf-albums.mf-scrapbook
@@ -84,16 +97,16 @@
         = link "Next page", to: following
 
   - :tags ->
-    section.block
-      header.block__header
-        h1.block__header__title Tags
-      .block__content
+    section.mf-panel
+      h2
+        i.fas.fa-tags aria-hidden="true"
+        | Tags
+      .mf-tag-list
         = if @data.tags == [] do
-          p No tags occur on matching published images.
+          p No tags occur on matching images.
         - else
-          ul.block__list
-            = for tag <- @data.tags do
-              li = link "#{tag.name} - #{tag.images} visible images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/search") <> "?" <> URI.encode_query(%{"q" => tag.name, "scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
+          = for tag <- @data.tags do
+            = render "_tag.html", conn: @conn, name: tag.name, category: tag_category(tag), scope: @conn.params["scope"] || "public", count: tag.images
     nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Tag pages"
       = if previous = page_link(@conn, -1, @data.total) do
         => link "Previous page", to: previous

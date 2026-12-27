@@ -24,7 +24,8 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def show(conn, %{"id" => id}) do
     with {:ok, image} <- Archive.fetch(conn.assigns.actor, id) do
-      page(conn, :image, %{image: image})
+      counts = Archive.image_tag_counts(conn.assigns.actor, image)
+      page(conn, :image, %{image: image, counts: counts})
     else
       error -> failure(conn, error)
     end

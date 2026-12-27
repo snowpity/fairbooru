@@ -127,7 +127,6 @@ describe('Mare Fair appearance', () => {
     document.body.dataset.archiveTheme = 'fair-flyer';
     document.body.innerHTML = `
       <button class="mf-theme" aria-pressed="false" hidden></button>
-      <a href="?scope=all" class="mf-scope" role="switch" aria-checked="false">Include private</a>
       <details class="mf-account"><summary>Account</summary><button>Sign out</button></details>`;
   });
 
@@ -155,17 +154,6 @@ describe('Mare Fair appearance', () => {
     expect(document.cookie).not.toContain('fairbooru_theme');
     expect(document.body.dataset.archiveTheme).toBe('fair-flyer');
     expect(button.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('activates the scope link once for Space and leaves Enter to the browser', async () => {
-    await vi.importActual('../archive');
-    const scope = document.querySelector<HTMLAnchorElement>('.mf-scope')!;
-    const clicked = vi.fn((event: Event) => event.preventDefault());
-    scope.addEventListener('click', clicked);
-    expect(fireEvent.keyDown(scope, { key: ' ' })).toBe(false);
-    expect(fireEvent.keyDown(scope, { key: ' ', repeat: true })).toBe(false);
-    expect(fireEvent.keyDown(scope, { key: 'Enter' })).toBe(true);
-    expect(clicked).toHaveBeenCalledTimes(1);
   });
 
   it('closes the account menu on Escape and outside clicks', async () => {

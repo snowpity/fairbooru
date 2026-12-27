@@ -1,0 +1,148 @@
+/* Compact archive panels keep the artwork and its metadata in reading order. */
+.fairbooru .mf-panel {
+  position: relative;
+  background: var(--mf-tile);
+  border: 1px solid var(--mf-line);
+  border-radius: 8px;
+  margin-top: var(--mf-gap);
+}
+
+.fairbooru .mf-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  min-height: 42px;
+  margin: 0;
+  color: var(--mf-ink);
+  background: var(--mf-shade);
+  border-radius: 7px 7px 0 0;
+  font: 800 16px/1.4 var(--font-family-base);
+}
+
+.fairbooru .mf-description {
+  padding: 12px 14px;
+  margin: 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.fairbooru .mf-tag-editor summary {
+  position: absolute;
+  top: 0;
+  left: 96px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 42px;
+  color: var(--mf-accent);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.fairbooru .mf-tag-editor summary:hover,
+.fairbooru .mf-tag-editor[open] summary {
+  text-decoration: underline;
+}
+
+.fairbooru .mf-tag-editor form {
+  padding: 14px;
+  border-bottom: 1px solid var(--mf-line);
+}
+
+.fairbooru .mf-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px;
+}
+
+/* Names follow the booru palette. Counts use the same hue with a stronger tint. */
+.fairbooru .mf-tag {
+  --tag-light: #16623a;
+  --tag-dark: #87df9c;
+  --tag-color: var(--tag-light);
+  --tag-tint: 8%;
+  --tag-count-tint: 16%;
+  display: inline-flex;
+  max-width: 100%;
+  color: var(--tag-color);
+  background: color-mix(in srgb, var(--tag-color) var(--tag-tint), var(--mf-tile));
+  border: 1px solid color-mix(in srgb, var(--tag-color) 32%, var(--mf-tile));
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.fairbooru[data-archive-theme="soiree"] .mf-tag {
+  --tag-color: var(--tag-dark);
+  --tag-tint: 7%;
+  --tag-count-tint: 19%;
+}
+
+.fairbooru .mf-tag span {
+  min-width: 0;
+  padding: 4px 7px;
+}
+
+.fairbooru .mf-tag .mf-tag-count {
+  display: flex;
+  align-items: center;
+  flex: none;
+  background: color-mix(in srgb, var(--tag-color) var(--tag-count-tint), var(--mf-tile));
+  color: var(--mf-ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: bold;
+}
+
+.fairbooru .mf-tag:hover,
+.fairbooru .mf-tag:focus-visible {
+  border-color: var(--tag-color);
+  color: var(--tag-color);
+}
+
+.fairbooru .mf-tag:hover span:first-child {
+  text-decoration: underline;
+}
+
+.fairbooru .mf-tag[data-tag-category="public"] {
+  --tag-light: #574960;
+  --tag-dark: #ddd1e7;
+}
+
+.fairbooru .mf-tag[data-tag-category="private"],
+.fairbooru .mf-tag[data-tag-category="error"] {
+  --tag-light: #982344;
+  --tag-dark: #ffa0b9;
+}
+
+.fairbooru .mf-tag[data-tag-category="rating"] {
+  --tag-light: #125699;
+  --tag-dark: #83c6ff;
+}
+
+.fairbooru .mf-tag[data-tag-category="origin"] {
+  --tag-light: #5535ac;
+  --tag-dark: #b7abff;
+}
+
+.fairbooru .mf-tag[data-tag-category="character"],
+.fairbooru .mf-tag[data-tag-category="oc"] {
+  --tag-light: #026370;
+  --tag-dark: #65d9e5;
+}
+
+.fairbooru .mf-tag[data-tag-category="species"],
+.fairbooru .mf-tag[data-tag-category="body-type"] {
+  --tag-light: #943c15;
+  --tag-dark: #ff9e76;
+}
+
+.fairbooru .mf-tag[data-tag-category="content-official"],
+.fairbooru .mf-tag[data-tag-category="content-fanmade"],
+.fairbooru .mf-tag[data-tag-category="spoiler"] {
+  --tag-light: #71530a;
+  --tag-dark: #f8d36f;
+}

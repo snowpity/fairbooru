@@ -145,6 +145,10 @@ def navigation(c,y,accent,pale):
     screen(c, 'artist-nav', 307, y-28, 266, 94)
     note(c, 307, y+33, 266, 'Choose the <b>moon</b> for Soirée dark mode or the <b>sun</b> to return to Fair Flyer.', 46, size=11.5)
 
+def image_tags(c,y,accent,pale):
+    screen(c, 'download', 307, y-46, 266, 58)
+    screen(c, 'tags', 307, y+36, 266, 78)
+
 def developer(c,y,accent,pale):
     screen(c,'developer-nav',307,y-54,266,37)
     screen(c,'developer-key',307,y+27,266,86)
@@ -172,10 +176,10 @@ if __name__ == '__main__':
         '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
-        ('Find a picture','Search for <b>safe, moon, poster</b> in the top bar. Separate tags with commas to narrow the results. If you can view private work, search for <b>[private]</b> or select <b>Include private</b> when shown.',navigation),
-        ('Open and download','Choose a thumbnail. The number beside <b>Image</b> is its ID. Here it is <b>42</b>. Choose <b>View full size</b> to inspect the art or <b>Download</b> to save it. Keep work marked <b>[private]</b> off public pages.', 'download'),
-        ('Correct a tag','With editing access, open <b>Actions</b>, enter the ID and choose <b>Edit ordinary tags</b>. Put <b>moon</b> in the existing tags field and <b>crescent moon</b> in the replacement field. Select <b>Apply permitted action</b>.','actions')],
-        '<b>Only change the tags you need.</b> The example keeps “safe” and “poster”. If you cannot see Actions or edit a private image, ask your Art lead to check your permissions.', SITE+'/images','fairbooru.org/images')
+        ('Find a picture','Search for <b>moon, poster</b> to find pictures with both tags. Add <b>[public]</b> for published art. With private viewing access, try <b>[private], moon, poster</b> to find unpublished moon posters.',navigation),
+        ('Explore the tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> below the picture. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character. The number on each tag counts the matches you can see.',image_tags),
+        ('Correct a tag','With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the other tags, including the <b>safe</b> rating, and separate them with commas. Choose <b>Save tags</b>.','actions')],
+        '<b>Keep private art off public pages.</b> Use <b>[private]</b> and <b>[public]</b> in searches only. Editing tags leaves visibility unchanged. If you need editing access, ask your Art lead.', SITE+'/images','fairbooru.org/images')
 
     make('access','Art leads + admins','Manage team access','Open Art in Janny Tools. Check the site name before you start.','m','#086B73','#DEF6F4',[
         ('Invite an artist','Choose <b>Invite volunteer</b>. Enter their email and select only the permissions they need. <b>Upload assets</b> lets them submit. <b>View private assets</b> reveals the whole private archive. Choose <b>Send invitation</b>.','janny-invite'),
@@ -184,7 +188,7 @@ if __name__ == '__main__':
         '<b>Missing from the list?</b> In <b>Admin Tools</b>, check the <b>Staff roster</b> for their primary snowpity.org or marefair.org Google address. Ask them to sign in to Janny Tools again, then reopen <b>Manage developers</b>.', JANNY,'Open Art in Janny Tools')
 
     make('developers','Website developers','Get your API key','Read approved artwork, including new unpublished uploads.','mm','#8F4224','#FFF0D8',[
-        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Choose <b>Unpublished</b> to browse private artwork.', 'google'),
+        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Search for <b>[private]</b> to browse unpublished artwork.', 'google'),
         ('Generate your key','Open <b>API key</b> and select <b>Generate API key</b>. Copy it now. You will only see it once. Store it as a secret on the build server. Keep it out of URLs, logs, commits and browser code.',developer),
         ('Fetch the artwork','Use <b>https://fairbooru.org</b> and send the bearer header on every request. Replace &lt;key&gt; with your secret. Pick an image from the list and request its <b>download</b> path with the same header.',api)],
         '<b>Protect your preview.</b> Your build can expose private files even if the key stays secret. If a key leaks, open <b>API key</b>, choose <b>Replace or revoke your key</b> and update the build.',SITE+'/account/developer','fairbooru.org/account/developer')

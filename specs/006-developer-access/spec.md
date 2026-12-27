@@ -4,7 +4,7 @@ An administrator grants one verified Snowpity developer access to all eligible u
 
 ## Acceptance
 
-- A verified developer signs in with Google. **Unpublished** lists private images. Search and direct downloads respect visibility, moderation, filters and hides. Developer access grants no upload, tagging, publishing, deletion or invitation rights.
+- A verified developer signs in with Google. Searching for `[private]` lists private images. Search and direct downloads respect visibility, moderation, filters and hides. Developer access grants no upload, tagging, publishing, deletion or invitation rights.
 - The developer generates a key on the account page. A build can list eligible assets and fetch the current full representation. Neither legacy API keys nor browser sessions can authorize the developer API.
 - The next protected request after revocation fails for both the browser and the key. A fresh grant requires a new sign-in and key. An independent Art appointment remains valid. A missing or invalid staff response never reveals private artwork.
 

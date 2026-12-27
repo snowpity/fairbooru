@@ -1,0 +1,3 @@
+a.mf-tag data-tag-category=@category href=tag_link(@conn, @name, @scope) aria-label="#{@name}, #{@count} #{if @count == 1, do: "image", else: "images"}"
+  span = @name
+  span.mf-tag-count = @count

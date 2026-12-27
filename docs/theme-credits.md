@@ -6,7 +6,7 @@ The [archive assets](../assets/static/css/fairbooru/) ship with Fairbooru. The b
 
 These illustrations belong to the Mare Fair site artwork collection. The theme uses transparent WebP copies at display resolution, preserving the original proportions and colors. The font licenses below apply only to the fonts.
 
-- **Balloon** · [Mare Fair 2025](https://2025.marefair.org/), `src/assets/logo/balloon.png`.
+- **Balloon** · [Mare Fair 2025](https://2025.marefair.org/), `src/assets/logo/balloon.png`. The square `favicon.svg` embeds the same `balloon.webp` with transparent space on either side to keep the balloon's proportions in browser tabs.
 - **Fair Flyer holding a camera** · Plunger, [2024 scrapbook](https://2024.marefair.org/scrapbook/), `src/assets/gallery/FF-Plunger.png`.
 - **Soirée with balloons** · [2024 mascot page](https://2024.marefair.org/mascots/), `src/assets/mascots/s.png`. The [2024 credits](https://2024.marefair.org/credits/) list Batsy for the mascot bio illustrations.
 - **Swirly Mimosa** · MKogWheel, [2025 scrapbook](https://2025.marefair.org/scrapbook/), `src/assets/gallery/Swirly_Mimosa.png`.
