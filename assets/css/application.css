@@ -61,3 +61,5 @@
 @import "views/stats";
 @import "views/tag_change";
 @import "views/tags";
+@import "./fairbooru.css";
+@import "./fairbooru-grid.css";

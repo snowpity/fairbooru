@@ -24,4 +24,4 @@ When labels, permissions, steps or styling change in Fairbooru or Janny Tools, u
 
 4. Check the affected PDFs at reading size. Verify the steps, example data, footer links and one-page layout. Commit the sources, screenshots and regenerated PDFs together.
 
-The build reads the Mare Fair mascots from `marefair.org/src/assets/mascots`, the balloon from `marefair.org-2025/src/assets/logo/balloon.png`, and Fredoka and Nunito Sans from the installed dependencies of `janny-tools/frontend` (run `npm ci` there first). Keep these checkouts alongside Fairbooru or point `MARE_FAIR_REPOS` at their parent folder.
+The guides use the balloon, Fredoka and Nunito Sans from [Fairbooru's theme assets](../../assets/static/css/fairbooru). The full mascot illustrations come from `marefair.org/src/assets/mascots`. Keep that checkout alongside Fairbooru or point `MARE_FAIR_REPOS` at its parent folder.

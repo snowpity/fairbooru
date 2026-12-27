@@ -22,13 +22,17 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     body = html_response(response, 200)
     assert get_resp_header(response, "content-type") == ["text/html; charset=utf-8"]
     assert body =~ ~s(id="container")
-    assert body =~ ~s(class="header")
-    assert body =~ ~s(class="header header--secondary")
-    assert body =~ ~s(class="header__navigation)
+    assert body =~ ~s(class="mf-header")
+    assert body =~ ~s(class="mf-nav")
+    assert body =~ ~s(data-archive-theme="fair-flyer")
+    assert body =~ ~s(aria-label="Soirée dark mode")
+    assert body =~ ~s(aria-pressed="false")
     assert body =~ ~s(id="content")
     assert body =~ ~s(id="footer")
     assert body =~ ~s(/css/application.css)
-    assert body =~ ~s(/css/light-blue.css)
+    assert body =~ ~s(/css/fairbooru/balloon.webp)
+    refute body =~ ~s(/css/light-blue.css)
+    refute body =~ ~s(/css/dark-blue.css)
     assert body =~ ~s(aria-label="Archive sections")
 
     for path <- ["/images", "/tags", "/galleries", "/rules", "/sessions/new"] do
@@ -50,7 +54,23 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     end
   end
 
-  test "archive listings use the established image-box components and render empty states", %{
+  test "only the exact Soirée preference changes the archive theme", %{conn: conn} do
+    for {value, theme} <- [{"soiree", "soiree"}, {"other", "fair-flyer"}] do
+      body =
+        conn
+        |> put_req_cookie("fairbooru_theme", value)
+        |> get("/galleries")
+        |> html_response(200)
+
+      assert body =~ ~s(data-archive-theme="#{theme}")
+      assert body =~ ~s(aria-pressed="#{theme == "soiree"}")
+      assert body =~ "mf-scrapbook"
+      refute body =~ "Include private"
+      refute body =~ "Submit art"
+    end
+  end
+
+  test "archive listings render empty states", %{
     conn: conn
   } do
     images = get(conn, "/images") |> html_response(200)

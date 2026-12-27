@@ -1,0 +1,7 @@
+span.mf-visibility data-visibility=@image.visibility
+  = if @image.visibility == "public" do
+    i.fas.fa-globe aria-hidden="true"
+    | Public
+  - else
+    i.fas.fa-lock aria-hidden="true"
+    | Private

@@ -27,7 +27,9 @@ defmodule PhilomenaWeb.ArchivePathPrefixTest do
     body = html_response(response, 200)
 
     assert body =~ ~s(href="/fairbooru/css/application.css")
-    assert body =~ ~s(href="/fairbooru/css/dark-blue.css")
+    assert body =~ ~s(href="/fairbooru/css/fairbooru/balloon.webp")
+    assert body =~ ~s(src="/fairbooru/css/fairbooru/fair-flyer.webp")
+    assert body =~ ~s(src="/fairbooru/css/fairbooru/soiree.webp")
     assert body =~ ~s(src="/fairbooru/js/archive.js")
     assert body =~ ~s(action="/fairbooru/search")
     assert body =~ ~s(data-base-path="/fairbooru")

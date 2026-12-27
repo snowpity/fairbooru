@@ -9,55 +9,75 @@
     = render "_volunteer.html", assigns
 
   - :listing ->
-    section.block
-      header.block__header.flex.flex--centered.flex--spaced-out
-        h1.block__header__title = if @conn.params["q"], do: "Search Results", else: "Images"
-        span.block__header__item = "#{@data.total} matching images"
+    - gallery? = @conn.private[:phoenix_action] == :gallery
+    section class=if(gallery?, do: "mf-listing mf-scrapbook", else: "mf-listing")
+      header.block__header.mf-results
+        .mf-heading
+          = if gallery? do
+            img.mf-sticker src=PhilomenaWeb.LayoutView.archive_asset(@conn, "mimosa.webp") aria-hidden="true"
+            h1 = "Gallery ##{@conn.path_params["id"]}"
+          - else
+            h1 = if @conn.params["q"] in [nil, ""], do: "Images", else: "Search Results"
+          span.mf-count = "#{@data.total} matching images"
+        = if @conn.assigns[:archive_access] && @conn.assigns.archive_access.kind != :developer && permitted?(@conn, :view_private) do
+          a.mf-scope href=scope_link(@conn) role="switch" aria-checked=to_string(private_scope?(@conn)) Include private
       = if @data.images == [] do
-        .block__content
-          p = if @conn.params["scope"] == "all", do: "No images match this search.", else: "No published images match this search."
+        .mf-empty
+          i.far.fa-images aria-hidden="true"
+          p = if private_scope?(@conn), do: "No images match this search.", else: "No published images match this search."
       - else
-        .block__content
-          div.media-list
-            = for image <- @data.images do
-              article.media-box data-image-id=image.id
-                = link "##{image.id} - #{label_list(image)}", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}"), class: "media-box__header media-box__header--link"
-                .media-box__content.media-box__content--small
-                  = render PhilomenaWeb.ImageView, "_image_container.html", link: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}"), image: image, size: :thumb_small, conn: @conn
+        .mf-grid
+          = for image <- @data.images do
+            - path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}")
+            - labels = Philomena.Archive.labels(image)
+            article.mf-print data-image-id=image.id data-shape=print_shape(image)
+              .mf-frame
+                = render PhilomenaWeb.ImageView, "_image_container.html", link: path, image: image, size: :thumb, conn: @conn
+              a.mf-caption href=path title=Enum.join(labels, ", ")
+                strong = "##{image.id}"
+                span.mf-tags = Enum.join(tl(labels), ", ")
+                = render "_visibility.html", image: image
 
-    nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Image pages"
+    nav.mf-pages aria-label="Image pages"
       = if previous = page_link(@conn, -1, @data.total) do
         => link "Previous page", to: previous
       = if following = page_link(@conn, 1, @data.total) do
         = link "Next page", to: following
 
   - :image ->
-    section.block
-      header.block__header.flex.flex--centered.flex--spaced-out
-        h1.block__header__title = "Image ##{@data.image.id}"
-        span.block__header__item = label_list(@data.image)
-      .block__content
-        = if preview?(@conn, @data.image) do
-          .media-box.media-box__content.media-box__content--large
-            = render PhilomenaWeb.ImageView, "_image_container.html", link: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{@data.image.id}"), image: @data.image, size: :large, conn: @conn
-        = if @data.image.description && @data.image.description != "" do
-          p = @data.image.description
-        .flex.flex--gap-normal
+    section.mf-detail
+      = if preview?(@conn, @data.image) do
+        .mf-frame
+          = render PhilomenaWeb.ImageView, "_image_container.html", link: display_url(@conn, @data.image), image: @data.image, size: :large, conn: @conn
+      .mf-info
+        header.mf-heading
+          h1 = "Image ##{@data.image.id}"
+          = render "_visibility.html", image: @data.image
+        .mf-downloads
           = link "View full size", to: display_url(@conn, @data.image), class: "button"
-          = link "Download", to: download_url(@conn, @data.image), class: "button"
+          = link "Download", to: download_url(@conn, @data.image), class: "button button--state-primary"
+        p.mf-labels = label_list(@data.image)
+        = if @data.image.description && @data.image.description != "" do
+          p.mf-description = @data.image.description
 
   - :galleries ->
-    section.block
-      header.block__header
-        h1.block__header__title Galleries
-      .block__content
-        = if @data.galleries == [] do
+    section.mf-albums.mf-scrapbook
+      header.mf-heading
+        img.mf-sticker src=PhilomenaWeb.LayoutView.archive_asset(@conn, "mimosa.webp") aria-hidden="true"
+        h1 Galleries
+      = if @data.galleries == [] do
+        .mf-empty
+          i.far.fa-folder-open aria-hidden="true"
           p No galleries contain matching published images.
-        - else
-          ul.block__list
-            = for gallery <- @data.galleries do
-              li = link "#{gallery.title} - #{gallery.image_count} visible images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/galleries/#{gallery.id}") <> "?" <> URI.encode_query(%{"scope" => @conn.params["scope"] || "public"}), class: "block__list__link"
-    nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Gallery pages"
+      - else
+        ul.mf-folders
+          = for gallery <- @data.galleries do
+            li
+              - query = URI.encode_query(%{"scope" => @conn.params["scope"] || "public"})
+              a href=PhilomenaWeb.ArchivePaths.path(@conn, "/galleries/#{gallery.id}?#{query}")
+                strong = gallery.title
+                span = "#{gallery.image_count} visible images"
+    nav.mf-pages aria-label="Gallery pages"
       = if previous = page_link(@conn, -1, @data.total) do
         => link "Previous page", to: previous
       = if following = page_link(@conn, 1, @data.total) do

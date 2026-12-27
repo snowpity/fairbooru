@@ -5,8 +5,8 @@ defmodule Fairbooru.GuideScreens do
   import Philomena.AttributionFixtures
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
-  alias Philomena.{Repo, Users}
   alias Philomena.Archive.Grants
+  alias Philomena.Users
 
   test "render the handout examples from isolated archive fixtures", %{conn: conn} do
     :test = Mix.env()
@@ -28,8 +28,6 @@ defmodule Fairbooru.GuideScreens do
     end)
 
     actor = workspace_actor(confirmed_user_fixture())
-    settings = Repo.preload(actor.user, :settings).settings
-    settings |> Ecto.Changeset.change(theme: "light-blue") |> Repo.update!()
     lead = session(conn, actor, :workspace)
     developer = session(conn, actor, :developer)
     image = image_fixture(id: 42, visibility: "private", tags: "safe, moon, poster")

@@ -18,16 +18,16 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = ROOT / 'output/pdf'
 REPOS = Path(os.environ.get('MARE_FAIR_REPOS', ROOT.parent))
-FONTS = REPOS / 'janny-tools/frontend/node_modules/@fontsource-variable'
+THEME = ROOT / 'assets/static/css/fairbooru'
 PONIES = REPOS / 'marefair.org/src/assets/mascots'
-BALLOON = REPOS / 'marefair.org-2025/src/assets/logo/balloon.png'
+BALLOON = THEME / 'balloon.webp'
 SITE = 'https://fairbooru.org'
 JANNY = 'https://janny-tools-aqajdeb9cyhueydv.eastus-01.azurewebsites.net/art'
 INK, TEXT, MUTED = '#302043', '#3E3551', '#645876'
 W, H = 612, 792
 
 def register(name, family, weight):
-    font = TTFont(FONTS / family / 'files' / f'{family}-latin-wght-normal.woff2')
+    font = TTFont(THEME / f'{family}.woff2')
     instantiateVariableFont(font, {'wght': weight}, inplace=True)
     # ReportLab indexes faces by PostScript name. Keep both Nunito weights distinct.
     for entry in font['name'].names:
@@ -142,9 +142,8 @@ def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link
     print(f.name, f.stat().st_size//1024, 'KiB')
 
 def navigation(c,y,accent,pale):
-    screen(c, 'artist-nav', 307, y-27, 266, 65)
-    text(c, 315,y+29, 'Try a search', 'Title', 13, accent)
-    text(c, 315,y+49, 'safe, moon, poster', 'BodyBold', 12.3)
+    screen(c, 'artist-nav', 307, y-28, 266, 94)
+    note(c, 307, y+33, 266, 'Choose the <b>moon</b> for Soirée dark mode or the <b>sun</b> to return to Fair Flyer.', 46, size=11.5)
 
 def developer(c,y,accent,pale):
     screen(c,'developer-nav',307,y-54,266,37)
@@ -173,7 +172,7 @@ if __name__ == '__main__':
         '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
-        ('Find a picture','Search by tag in the top bar. Combine tags with commas to narrow the results. If you can view private work, search for <b>[private]</b> or select <b>Include private</b> when shown.',navigation),
+        ('Find a picture','Search for <b>safe, moon, poster</b> in the top bar. Separate tags with commas to narrow the results. If you can view private work, search for <b>[private]</b> or select <b>Include private</b> when shown.',navigation),
         ('Open and download','Choose a thumbnail. The number beside <b>Image</b> is its ID. Here it is <b>42</b>. Choose <b>View full size</b> to inspect the art or <b>Download</b> to save it. Keep work marked <b>[private]</b> off public pages.', 'download'),
         ('Correct a tag','With editing access, open <b>Actions</b>, enter the ID and choose <b>Edit ordinary tags</b>. Put <b>moon</b> in the existing tags field and <b>crescent moon</b> in the replacement field. Select <b>Apply permitted action</b>.','actions')],
         '<b>Only change the tags you need.</b> The example keeps “safe” and “poster”. If you cannot see Actions or edit a private image, ask your Art lead to check your permissions.', SITE+'/images','fairbooru.org/images')
