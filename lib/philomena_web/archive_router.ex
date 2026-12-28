@@ -106,6 +106,8 @@ defmodule PhilomenaWeb.ArchiveRouter do
     get "/images/random", ArchiveController, :random
     get "/images/featured", ArchiveController, :featured
     get "/images/new", ArchiveController, :new
+    post "/images/import/preview", ArchiveController, :preview_import
+    post "/images/import", ArchiveController, :import_image
     post "/images", ArchiveController, :create
     get "/images/:id", ArchiveController, :show
     put "/images/:id/tags", ArchiveController, :edit_tags

@@ -2,6 +2,8 @@
 
 These crops use the current archive templates, scripts and Evening Plum styling with a synthetic staff account and the sample moon poster. Two fixtures show the globe and lock above the thumbnails and give their shared tags a count of two. The capture checks both icons at four viewport widths. The tag editor changes only the example text in the browser and never submits the form. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
 
+The import preview uses the real form with simulated Derpibooru metadata and a local PNG of the moon poster. The fixture never fetches a real post or sends a submission. The matching credit panel uses a fictional artist and an example source link.
+
 Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS.md), a prepared local test database, and the frontend dependencies installed. The first step can reuse an existing Playwright installation if Node can resolve it. Set `GUIDE_CHROMIUM` only to select an existing compatible Chromium executable.
 
 1. Install Playwright for this capture if needed. This example keeps dependencies under the ignored build directory.
@@ -21,7 +23,7 @@ Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS
 
 3. Inspect the [screenshots](../screens) for clipping, missing styles and accurate labels. Regenerate the affected handouts and review the PDF before sharing. Commit the refreshed crops with changes to the guide. Janny Tools captures come from its own simulated staff tests.
 
-On PowerShell, use `Push-Location assets` and `Pop-Location` around the Vite command, then set `$env:NODE_PATH = "$PWD/_build/guide-browser/node_modules"` before running the capture script. The script removes each temporary HTML file after capture. If the browser stops early, rerun the test before capturing again.
+On PowerShell, use `Push-Location assets` and `Pop-Location` around the Vite command, then set `$env:NODE_PATH = "$PWD/_build/guide-browser/node_modules"` before running the capture script. If you already built the current assets under `priv/static`, skip the Vite command and set `$env:GUIDE_ASSETS = 'priv/static'`. The script removes each temporary HTML file after capture. If the browser stops early, rerun the test before capturing again.
 
 ## Janny Tools
 

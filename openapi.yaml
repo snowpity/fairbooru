@@ -10,7 +10,9 @@ info:
     They include eligible private images and recheck the staff assignment on every request.
     Request URLs can appear in logs and history. Omit credentials entirely for anonymous public reads.
     Responses must not be stored for reuse. Uploads and curation are website actions only.
-    Public images omit original filenames, hashes, uploader accounts and external source URLs.
+    Images omit original filenames, hashes, uploader accounts and private source fields.
+    Imported images include a reviewed credit. Display the artist names and original
+    source links alongside the artwork. The origin post is available as a separate link.
     Public search excludes matching on filenames and hashes. Embeds omit the source URL.
 servers:
   - url: /api/v1
@@ -245,6 +247,17 @@ components:
                 { type: array, items: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Interaction' } }
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
+    ImportCredit:
+      type: object
+      description: Reviewed attribution for an imported image. Omitted on ordinary uploads.
+      additionalProperties: false
+      required: [artists, provider, post_url, sources]
+      properties:
+        artists: { type: array, items: { type: string }, description: Names from artist tags when provided }
+        provider: { const: derpibooru }
+        post_url: { type: string, format: uri, description: Canonical HTTPS link to the imported post }
+        sources:
+          { type: array, items: { type: string, format: uri }, description: Original HTTPS source links when provided }
     DeveloperImage:
       type: object
       additionalProperties: false
@@ -256,6 +269,7 @@ components:
         mime_type: { type: string }
         visibility: { type: string, enum: [private, public] }
         tags: { type: array, items: { type: string } }
+        credit: { $ref: '#/components/schemas/ImportCredit' }
         download: { type: string, format: uri-reference }
     Oembed:
       type: object
@@ -297,6 +311,7 @@ components:
         tags: { type: array, items: { type: string } }
         tag_ids: { type: array, items: { type: integer } }
         tag_count: { type: integer }
+        credit: { $ref: '#/components/schemas/ImportCredit' }
         description: { type: [string, 'null'] }
         processed: { type: boolean }
         thumbnails_generated: { type: boolean }

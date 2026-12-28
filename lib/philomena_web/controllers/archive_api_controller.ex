@@ -1,6 +1,7 @@
 defmodule PhilomenaWeb.ArchiveApiController do
   use PhilomenaWeb, :controller
   alias Philomena.{Archive, Interactions}
+  alias Philomena.Images.ImportCredit
   alias PhilomenaWeb.Api.Json.{ImageView, OembedView}
 
   # Only publish fields approved for the archive. Upstream serializers also
@@ -140,6 +141,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
   defp representation(conn, image) do
     ImageView.render("image.json", %{image: image, conn: conn})
     |> Map.take(@image_fields)
+    |> Map.merge(ImportCredit.public_fields(image.import_credit))
     |> Map.put(:tags, Archive.labels(image))
     |> Map.put(:visibility, "public")
     |> Map.update!(:view_url, &absolute/1)

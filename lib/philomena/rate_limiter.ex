@@ -100,8 +100,9 @@ defmodule Philomena.RateLimiter do
     :ok
   end
 
-  defp considered_for_limit?(_user, operation) when operation in [:image_create, :tag_update],
-    do: true
+  defp considered_for_limit?(_user, operation)
+       when operation in [:image_create, :tag_update, :booru_preview, :booru_download],
+       do: true
 
   defp considered_for_limit?(nil, _operation), do: true
 

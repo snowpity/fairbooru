@@ -1,7 +1,7 @@
 import { setSesCookie } from './fp';
 import { oncePersistedPageShown } from './utils/events';
 
-function watchVolunteerForm(form: HTMLFormElement, button: HTMLButtonElement) {
+function watchForm(form: HTMLFormElement, button: HTMLButtonElement, pending: string) {
   const label = button.textContent;
   button.setAttribute('aria-live', 'polite');
   let submitting = false;
@@ -40,7 +40,7 @@ function watchVolunteerForm(form: HTMLFormElement, button: HTMLButtonElement) {
     }
 
     submitting = true;
-    button.textContent = 'Checking…';
+    button.textContent = pending;
     // Disabling the submitter immediately can cancel the submission in Safari.
     const frame = requestAnimationFrame(() => {
       button.disabled = true;
@@ -69,11 +69,53 @@ if (token) {
     document.getElementById('archive-link-error')?.removeAttribute('hidden');
     if (button) button.disabled = true;
   } else if (token.form && button) {
-    watchVolunteerForm(token.form, button);
+    watchForm(token.form, button, 'Checking…');
   }
 }
 
 setSesCookie(document.body.dataset.basePath || '/');
+
+const postLink = document.querySelector<HTMLInputElement>('.mf-upload input[type="url"]');
+const tagInput = document.querySelector<HTMLTextAreaElement>('.mf-import-review textarea[name="import[tag_input]"]');
+const chips = document.querySelector<HTMLElement>('.mf-import-tags');
+for (const field of [postLink, tagInput]) {
+  const button = field?.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (field?.form && button && !button.disabled) {
+    watchForm(field.form, button, field === postLink ? 'Fetching artwork…' : 'Submitting…');
+  }
+}
+
+// Preserve the server's tag colors while the reviewed list is edited.
+if (tagInput && chips) {
+  const categories = new Map(
+    Array.from(chips.querySelectorAll<HTMLElement>('.mf-tag'), chip => [
+      chip.textContent.trim(),
+      chip.dataset.tagCategory,
+    ]),
+  );
+  tagInput.addEventListener('input', () => {
+    const names = new Set(
+      tagInput.value
+        .split(',', 6000)
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const preview = document.createDocumentFragment();
+    for (const name of names) {
+      const chip = document.createElement('span');
+      chip.className = 'mf-tag';
+      let category = categories.get(name) ?? 'general';
+      if (name.startsWith('artist:')) category = 'origin';
+      if (name.startsWith('oc:')) category = 'oc';
+      chip.dataset.tagCategory = category;
+      const label = document.createElement('span');
+      label.textContent = name;
+      chip.append(label);
+      preview.append(chip);
+    }
+    chips.replaceChildren(preview);
+  });
+}
 
 const account = document.querySelector<HTMLDetailsElement>('.mf-account');
 if (account) {

@@ -63,11 +63,54 @@ defmodule PhilomenaWeb.ArchiveController do
     end
   end
 
-  def new(conn, _params) do
+  def new(conn, params) do
     case Images.new_image(conn.assigns.actor) do
-      {:ok, _form} -> page(conn, :upload)
+      {:ok, _form} -> page(conn, :upload, %{booru: params["from"] == "booru"})
       error -> failure(conn, error)
     end
+  end
+
+  def preview_import(conn, %{"import" => %{"url" => url}}) when is_binary(url) do
+    case Images.preview_import(conn.assigns.actor, url) do
+      {:ok, review} -> page(conn, :import_review, review)
+      {:error, reason} -> import_error(conn, reason, :upload, %{booru: true})
+    end
+  end
+
+  def preview_import(conn, _params), do: failure(conn, {:error, :invalid})
+
+  def import_image(conn, %{"import" => attrs}) when is_map(attrs) do
+    case Images.import_image(conn.assigns.actor, attrs) do
+      {:ok, _id} = result ->
+        receipt(conn, result, "Submission received.")
+
+      {:error, :expired, draft} ->
+        import_error(conn, :expired, :upload, %{booru: true, draft: draft})
+
+      {:error, reason, review} ->
+        import_error(conn, reason, :import_review, review)
+
+      {:error, :expired} ->
+        import_error(conn, :expired, :upload, %{booru: true})
+
+      {:error, :too_much_text} ->
+        import_error(conn, :too_much_text, :upload, %{booru: true})
+
+      error ->
+        failure(conn, error)
+    end
+  end
+
+  def import_image(conn, _params), do: failure(conn, {:error, :invalid})
+
+  defp import_error(conn, reason, _section, _data)
+       when reason in [:unauthorized, :ban, :forced_filter],
+       do: failure(conn, {:error, reason})
+
+  defp import_error(conn, reason, section, data) do
+    conn
+    |> put_status(if(reason == :rate_limited, do: 429, else: 422))
+    |> page(section, Map.put(data, :error, reason))
   end
 
   def create(conn, %{"image" => attrs}) when is_map(attrs) do

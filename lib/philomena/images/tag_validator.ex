@@ -4,6 +4,15 @@ defmodule Philomena.Images.TagValidator do
 
   @max_tags 6_000
 
+  # Give uploaders feedback before fetching a large file. The final changeset
+  # still validates the canonical tags after aliases and implications.
+  def valid_import?(names) do
+    validation =
+      validate_tag_input(change({%{}, %{tag_input: :string}}), Enum.map(names, &%{name: &1}))
+
+    validation.valid?
+  end
+
   def validate_added_tag_names(changeset, names) do
     validate_number_of_tags(changeset, MapSet.new(names), 0, @max_tags)
   end

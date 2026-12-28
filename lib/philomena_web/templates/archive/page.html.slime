@@ -27,10 +27,14 @@
               - path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}")
               - labels = Philomena.Archive.labels(image)
               article.media-box.mf-print data-image-id=image.id
-                a.media-box__header.media-box__header--link.mf-caption href=path title=Enum.join(labels, ", ")
-                  strong = "##{image.id}"
-                  span.mf-credit = caption(tl(labels))
-                  = render "_visibility.html", image: image
+                .mf-caption-row
+                  a.media-box__header.media-box__header--link.mf-caption href=path title=Enum.join(labels, ", ")
+                    strong = "##{image.id}"
+                    span.mf-credit = image_caption(image, tl(labels))
+                    = render "_visibility.html", image: image
+                  = if credit = image.import_credit do
+                    a.mf-original href=List.first(credit.sources, credit.post_url) aria-label="Original source" title="Original source" rel="noopener noreferrer nofollow"
+                      i.fas.fa-link aria-hidden="true"
                 .media-box__content
                   = render PhilomenaWeb.ImageView, "_image_container.html", link: path, image: image, size: :thumb, conn: @conn
 
@@ -60,6 +64,7 @@
           | Description
         p.mf-description = @data.image.description
 
+    = render "_credit.html", image: @data.image
     = render "_tags.html", conn: @conn, image: @data.image, counts: @data.counts
 
   - :galleries ->
@@ -99,22 +104,10 @@
         = link "Next page", to: following
 
   - :upload ->
-    section.block
-      header.block__header
-        h1.block__header__title Submit a private asset
-      .block__content
-        p A successful submission is private by default. You will not receive access to it unless you are also granted private viewing.
-        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images"), [as: :image, multipart: true], fn form ->
-          .field
-            = label form, :image, "Art file"
-            = file_input form, :image, required: true
-          .field
-            = label form, :tag_input, "Ordinary tags (include a rating)"
-            = text_input form, :tag_input, class: "input input--wide", required: true
-          .field
-            = label form, :description, "Description"
-            = textarea form, :description, class: "input input--wide"
-          = submit "Submit privately", class: "button button--state-primary"
+    = render "_upload.html", assigns
+
+  - :import_review ->
+    = render "_import_review.html", assigns
 
   - :tools ->
     section.block

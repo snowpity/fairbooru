@@ -2,6 +2,7 @@ defmodule PhilomenaWeb.DeveloperImageController do
   use PhilomenaWeb, :controller
 
   alias Philomena.Archive
+  alias Philomena.Images.ImportCredit
   alias PhilomenaWeb.ArchivePaths
 
   def index(conn, params) do
@@ -38,5 +39,6 @@ defmodule PhilomenaWeb.DeveloperImageController do
       tags: Archive.labels(image),
       download: ArchivePaths.path(conn, "/api/developer/images/#{image.id}/download")
     }
+    |> Map.merge(ImportCredit.public_fields(image.import_credit))
   end
 end

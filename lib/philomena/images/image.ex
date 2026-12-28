@@ -9,6 +9,7 @@ defmodule Philomena.Images.Image do
   alias Philomena.ImageVotes.ImageVote
   alias Philomena.ImageFaves.ImageFave
   alias Philomena.ImageHides.ImageHide
+  alias Philomena.Images.ImportCredit
   alias Philomena.Images.Source
   alias Philomena.Images.Subscription
   alias Philomena.Users.User
@@ -48,6 +49,7 @@ defmodule Philomena.Images.Image do
     has_one :intensity, ImageIntensity
     has_many :galleries, through: [:gallery_interactions, :image]
     has_many :sources, Source, on_replace: :delete
+    embeds_one :import_credit, ImportCredit
     has_many :reports, Report
 
     field :image, :string
@@ -133,6 +135,16 @@ defmodule Philomena.Images.Image do
     |> change(Actor.to_changes(actor))
     |> validate_length(:description, max: 50_000, count: :bytes)
     |> validate_format(:source_url, ~r/\Ahttps?:\/\//)
+  end
+
+  # Only the import workflow supplies a reviewed snapshot. Ordinary image
+  # parameters and later tag edits must never create or alter a public credit.
+  def import_credit_changeset(changeset, nil), do: changeset
+
+  def import_credit_changeset(changeset, %ImportCredit{} = credit) do
+    changeset
+    |> put_embed(:import_credit, credit)
+    |> unique_constraint(:import_credit, name: :images_import_post_url_index)
   end
 
   def image_changeset(image, attrs) do

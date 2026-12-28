@@ -119,6 +119,41 @@ describe('Fairbooru volunteer links', () => {
   });
 });
 
+describe('Booru import review', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    document.body.innerHTML = `<section class="mf-import-review"><form>
+      <div class="mf-import-tags"><span class="mf-tag" data-tag-category="rating"><span>safe</span></span></div>
+      <textarea name="import[tag_input]">safe, moon, poster</textarea>
+      <button type="submit">Submit privately</button>
+    </form></section>`;
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('keeps edited tags as plain text and prevents repeated submissions', async () => {
+    await vi.importActual('../archive');
+    const form = document.forms[0];
+    const text = form.querySelector('textarea')!;
+    fireEvent.input(text, { target: { value: 'SAFE, oc:moon, artist:sample, <img>, safe' } });
+    expect(Array.from(form.querySelectorAll<HTMLElement>('.mf-tag'), chip => chip.dataset.tagCategory)).toEqual([
+      'rating',
+      'oc',
+      'origin',
+      'general',
+    ]);
+    expect(form.querySelector('img')).toBeNull();
+    expect(form.querySelector('.mf-import-tags')?.textContent).toContain('<img>');
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(fireEvent.submit(form)).toBe(false);
+    expect(form.querySelector('button')!.textContent).toBe('Submitting…');
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(form.querySelector('button')!.textContent).toBe('Submit privately');
+  });
+});
+
 describe('Archive account menu', () => {
   beforeEach(() => {
     vi.resetModules();

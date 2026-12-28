@@ -1,0 +1,140 @@
+.mf-upload-choice,
+.mf-import-buttons,
+.mf-caption-row {
+  display: flex;
+  align-items: center;
+}
+
+.mf-upload-choice {
+  border-bottom: var(--border);
+  background: var(--mf-thumb);
+}
+
+.mf-upload-choice a {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 4px;
+  font-weight: bold;
+  border-bottom: 2px solid transparent;
+}
+
+.mf-upload-choice a[aria-current] {
+  color: var(--mf-current);
+  background: var(--mf-shade);
+  border-bottom-color: currentcolor;
+}
+
+.fairbooru .mf-import-review {
+  max-width: 60rem;
+  margin-inline: auto;
+}
+
+.mf-review-grid {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr);
+  gap: 1.25rem;
+  padding: 0.5rem;
+}
+
+.mf-review-grid aside {
+  min-width: 0;
+}
+
+.mf-review-grid aside > h2 {
+  margin: 8px 0 0;
+  font-size: 1rem;
+}
+
+.mf-review-grid aside > p {
+  margin: 4px 0 10px;
+  color: var(--mf-muted);
+}
+
+.mf-review-grid label {
+  font-weight: bold;
+}
+
+.mf-import-thumb {
+  display: grid;
+  place-items: center;
+  background: var(--mf-thumb);
+  border: var(--border);
+  padding: 8px;
+  min-height: 9rem;
+}
+
+.mf-import-thumb img {
+  max-width: 100%;
+  max-height: 250px;
+  object-fit: contain;
+}
+
+.fairbooru .mf-import-tags {
+  max-height: 9rem;
+  overflow-y: auto;
+  padding: 3px 0;
+}
+
+.fairbooru .mf-import-tags .mf-tag:hover span {
+  text-decoration: none;
+}
+
+.mf-review-grid small,
+.mf-upload small {
+  color: var(--mf-muted);
+  line-height: 1.45;
+}
+
+.mf-import-credit :is(ul, p) {
+  margin: 8px;
+  padding: 0;
+  overflow-wrap: anywhere;
+  list-style: none;
+}
+
+.mf-import-credit li + li {
+  margin-top: 6px;
+}
+
+.mf-permission {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.mf-import-buttons {
+  gap: 1rem;
+  margin-block: 0.5rem;
+}
+
+.fairbooru .mf-caption-row .mf-caption {
+  flex: 1;
+  min-width: 0;
+}
+
+.mf-original {
+  display: grid;
+  place-items: center;
+  padding-inline: 5px;
+  height: var(--media-box-header-height);
+  background: var(--media-box-color);
+  font-size: 12px;
+}
+
+@media (max-width: 680px) {
+  .mf-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mf-upload-choice a {
+    font-size: 12px;
+  }
+
+  .mf-import-review > .block__header {
+    flex-wrap: wrap;
+  }
+}
