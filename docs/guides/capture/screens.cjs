@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 const { mkdir, readFile, stat, unlink } = require('node:fs/promises');
 
 const pages = '_build/guide-pages';
-const assets = '_build/guide-static';
+const assets = process.env.GUIDE_ASSETS || '_build/guide-static';
 const output = 'docs/guides/screens';
 const origin = 'https://guide.invalid';
 
@@ -16,6 +16,10 @@ async function checkCaptions(page) {
     items.map(item => item.closest('article').dataset.imageId + ':' + item.textContent.trim()).sort(),
   );
   if (labels.join(',') !== '42:Private,43:Public') throw Error('Expected private image #42 and public image #43');
+  const original = page.getByRole('link', { name: 'Original source' });
+  if ((await original.getAttribute('href')) !== 'https://artist.example.test/moon') {
+    throw Error('The sample import must link to the artist’s original source');
+  }
   // Keep the search, navigation and both thumbnail icons together in the guide.
   const captions = page.locator('.mf-caption');
   const bottom = await captions.evaluateAll(items =>
@@ -35,13 +39,15 @@ async function checkCaptions(page) {
         const credit = caption.querySelector('.mf-credit').getBoundingClientRect();
         const selector = item.textContent.trim() === 'Private' ? '.fa-lock' : '.fa-globe';
         const icon = item.querySelector(selector)?.getBoundingClientRect();
+        const source = caption.parentElement.querySelector('.mf-original')?.getBoundingClientRect();
         return (
           icon?.width > 0 &&
           icon.height > 0 &&
           icon.right <= row.right &&
           icon.left >= credit.right &&
           icon.top >= row.top &&
-          icon.bottom <= row.bottom
+          icon.bottom <= row.bottom &&
+          (!source || (source.left >= row.right && source.right <= innerWidth))
         );
       }),
     );
@@ -71,19 +77,21 @@ async function capture() {
     const shots = {
       'sign-in': 'main section:first-child',
       accept: 'main section',
-      upload: 'main section form',
+      upload: '.mf-upload',
+      import: '.mf-import-review',
       'developer-key': 'main section:first-child',
       download: '.mf-info',
     };
     for (const [name, selector] of Object.entries(shots)) {
       await stat(pages + '/' + name + '.html');
-      await page.setViewportSize({ width: 432, height: 940 });
+      await page.setViewportSize({ width: name === 'import' ? 828 : 432, height: 940 });
       const sample = name === 'accept' ? '#' + 'X'.repeat(43) : '';
       await page.goto(origin + '/' + name + '.html' + sample);
       if (name === 'accept') {
         await page.fill('#volunteer_name', 'Moonbeam');
         if (await page.locator('#archive-link-error').isVisible()) throw Error('Invitation example is incomplete');
       } else if (name === 'upload') {
+        await page.getByRole('link', { name: 'Import from Booru' }).waitFor();
         await page.setInputFiles('#image_image', {
           name: 'moon-poster.svg',
           mimeType: 'image/svg+xml',
@@ -91,6 +99,16 @@ async function capture() {
         });
         await page.fill('#image_tag_input', 'safe, moon, poster');
         await page.fill('#image_description', 'Moon poster for the event website.');
+      } else if (name === 'import') {
+        const review = page.locator(selector);
+        for (const required of [
+          'artist.example.test/moon',
+          'I have permission to reuse this artwork',
+          'Submit privately',
+        ]) {
+          if (!(await review.innerText()).includes(required)) throw Error('Missing import example text: ' + required);
+        }
+        await review.locator('img').evaluate(img => img.decode());
       }
       await page.evaluate(() => {
         document.activeElement?.blur();
@@ -106,6 +124,7 @@ async function capture() {
       if (name === 'sign-in') await shot('main section:nth-child(2)', 'google');
       if (name === 'developer-key') await shot('.mf-nav', 'developer-nav');
       if (name === 'download') {
+        await shot('.mf-import-credit', 'credit');
         const counts = await page
           .locator('.mf-tag')
           .evaluateAll(tags =>

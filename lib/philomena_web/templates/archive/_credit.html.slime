@@ -1,0 +1,13 @@
+= if credit = @image.import_credit do
+  section.mf-panel.mf-import-credit
+    h2
+      i.fas.fa-link aria-hidden="true"
+      | Credit and sources
+    = if credit.artists != [] do
+      p = "Art by #{Enum.join(credit.artists, ", ")}"
+    ul
+      = for source <- credit.sources do
+        li
+          a href=source rel="noopener noreferrer nofollow" = source
+      li
+        a href=credit.post_url rel="noopener noreferrer nofollow" View on Derpibooru

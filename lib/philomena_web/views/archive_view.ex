@@ -27,6 +27,11 @@ defmodule PhilomenaWeb.ArchiveView do
   def permitted?(%{assigns: %{workspace_authenticated?: true}}, _), do: true
   def permitted?(_, _), do: false
 
+  def image_caption(%{import_credit: %{artists: [_ | _] = artists}}, _labels),
+    do: Enum.join(artists, ", ")
+
+  def image_caption(_, labels), do: caption(labels)
+
   def caption(labels) do
     artists = for "artist:" <> artist <- labels, artist != "", do: artist
     characters = for "oc:" <> character <- labels, character != "", do: character
@@ -55,6 +60,59 @@ defmodule PhilomenaWeb.ArchiveView do
       do: "species"
 
   def tag_category(_), do: "general"
+
+  def import_message(:invalid_url),
+    do: "Paste a Derpibooru image page link, such as https://derpibooru.org/images/12345."
+
+  def import_message(:merged),
+    do: "This post was merged. Open its current image page on Derpibooru and paste that link."
+
+  def import_message(:not_ready), do: "Derpibooru is still processing the image. Try again later."
+
+  def import_message(:unavailable),
+    do: "The post is unavailable to public visitors. Check the link and its visibility."
+
+  def import_message(:unsupported),
+    do: "This file format cannot be imported. Try uploading a supported file."
+
+  def import_message(:too_large),
+    do: "This file exceeds the import size limit. Choose a smaller file."
+
+  def import_message(:rate_limited), do: "Too many requests. Wait before trying again."
+
+  def import_message(:invalid_response),
+    do: "The source could not provide a usable image. Check the post or try again later."
+
+  def import_message(:invalid_credit),
+    do:
+      "We couldn't verify the artist or public source links. Check the original post before uploading."
+
+  def import_message(:expired),
+    do: "Your preview is no longer valid. Copy any edits below and fetch the post again."
+
+  def import_message(:changed),
+    do:
+      "The source changed since your preview. Copy your edits and fetch the post again to review it."
+
+  def import_message(:permission),
+    do: "Confirm that you have permission to reuse this artwork before submitting."
+
+  def import_message(:description), do: "Shorten the description to 50,000 bytes or less."
+
+  def import_message(:too_much_text),
+    do: "The review was too long. Go back and shorten the tags or description."
+
+  def import_message(:attribution),
+    do:
+      "Keep the original artist tags and the edit tag if present. They determine which upload restrictions apply."
+
+  def import_message(:tags),
+    do:
+      "Use at least three distinct, comma-separated tags with a valid rating. Leave out visibility labels and empty tags."
+
+  def import_message(_),
+    do:
+      "The submission could not be accepted. Check the file, artist restrictions and tags. It may already be in the archive."
 
   def archive_tags(image) do
     image.tags

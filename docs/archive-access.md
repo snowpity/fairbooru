@@ -33,7 +33,15 @@ An image’s **Tags** panel links each tag to a matching search. Numbers reflect
 
 People with tag editing access can select **Edit** next to **Tags**, revise the comma-separated list and select **Save tags**. Keep the rating and at least three tags. The `[private]` and `[public]` labels come from the image’s visibility and cannot be added or removed in the editor. Publishing and unpublishing remain separate actions.
 
-Publishing makes the artwork, description and tags public. Review these and any embedded file metadata first. Public JSON omits staff accounts, source URLs, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
+Publishing makes the artwork, description, tags and reviewed import credit public. Review these and any embedded file metadata first. Public JSON omits staff accounts, private source history, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
+
+### Import from Booru
+
+Anyone with `create_asset` can open **Upload → Import from Booru**. Paste a public Derpibooru image page, then choose **Fetch artwork**. Check the thumbnail, artist names and source links. Edit tags and description as needed. Keep the source artist tags and any original `edit` tag so the archive can enforce artist restrictions. Confirm you have permission to reuse the work and choose **Submit privately**. A public post alone does not grant permission.
+
+The preview expires after 15 minutes. If the original changes, fetch it again to review the new version. A successful submission stores a separate copy and follows the usual visibility and publication rules. There is no later synchronization with the source.
+
+Both image APIs include `credit` only for an imported image the caller can already see. Show the names in `artists` beside the artwork and link the reviewed `sources` and original `post_url`. The latter points back to the post on the named `provider`. Artists or sources may be empty. These fields come from the reviewed post and stay independent of later tag edits.
 
 See the [v2 service contract](../specs/003-invited-artists/contracts/janny.md), [seasonal verification checklist](../specs/005-volunteer-access/tasks.md) and [Azure deployment runbook](azure-deployment.md).
 

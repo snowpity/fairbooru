@@ -143,11 +143,11 @@ def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link
 
 def navigation(c,y,accent,pale):
     screen(c, 'artist-nav', 307, y-28, 266, 94)
-    note(c, 307, y+33, 266, 'The <b>globe</b> beside #43 means the picture is public. The <b>lock</b> beside #42 means it’s private.', 46, size=11.5)
+    note(c, 307, y+33, 266, 'The <b>globe</b> marks #43 as public. The <b>lock</b> marks #42 as private. The <b>link</b> beside it opens the original source.', 46, size=11.5)
 
 def image_tags(c,y,accent,pale):
-    screen(c, 'download', 307, y-46, 266, 58)
-    screen(c, 'tags', 307, y+36, 266, 78)
+    screen(c, 'credit', 307, y-43, 266, 65)
+    screen(c, 'tags', 307, y+39, 266, 72)
 
 def developer(c,y,accent,pale):
     screen(c,'developer-nav',307,y-54,266,37)
@@ -169,15 +169,15 @@ if __name__ == '__main__':
     register('BodyBold','nunito-sans',810)
     pdfmetrics.registerFontFamily('Body',normal='Body',bold='BodyBold')
 
-    make('artists','Artists','Your first upload','From your invitation email to a private submission.','ff','#A52359','#FDE8F0',[
-        ('Accept your invitation', 'Open the email link within <b>72 hours</b>. Pick a display name and enter a unique password twice. Use at least 12 characters. A password manager can help. Choose <b>Accept invitation</b>.', 'accept'),
-        ('Sign in as a volunteer', 'Under <b>Volunteer sign-in</b>, enter the email address that received your invite and your new password. Choose <b>Sign in</b>. If the link expired, ask your Art lead to resend it.', 'sign-in'),
-        ('Send your artwork', 'Choose the <b>Submit</b> arrow at the top, then pick your file. Add at least three distinct tags separated by commas, including a rating. For this poster, try <b>safe, moon, poster</b>. Choose <b>Submit privately</b>.', 'upload')],
+    make('artists','Artists','Your first upload','Start with a file or a public Derpibooru post.','ff','#A52359','#FDE8F0',[
+        ('Join and sign in', 'Open your invite within <b>72 hours</b>. Pick a display name. Enter a unique password (12+ characters) in both boxes. Choose <b>Accept invitation</b>. Under <b>Volunteer sign-in</b>, use the same email address and your new password.', 'accept'),
+        ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> or <b>Import from Booru</b>. For an import, paste the Derpibooru post URL into <b>Image link</b> and choose <b>Fetch artwork</b>. No Derpibooru key is needed.', 'upload'),
+        ('Review and submit', 'Use at least three tags, including a rating. Try <b>safe, moon, poster</b>. Check the description. For imports, review the artist and sources and confirm you have permission to reuse the art. Choose <b>Submit privately</b>.', 'import')],
         '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
         ('Find a picture','Search for <b>moon</b> or try <b>moon, poster</b> to match both tags. Add <b>[public]</b> for published art. With private viewing access, try <b>[private], moon, poster</b> to find unpublished moon posters.',navigation),
-        ('Explore the tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. Below it, select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character. Each tag counts the matches you can see.',image_tags),
+        ('Check credits and tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. For imports, find the artist and original links under <b>Credit and sources</b>. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character.',image_tags),
         ('Correct a tag','With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the other tags, including the <b>safe</b> rating, and separate them with commas. Choose <b>Save tags</b>.','actions')],
         '<b>Keep private art off public pages.</b> Use <b>[private]</b> and <b>[public]</b> in searches only. Editing tags leaves visibility unchanged. If you need editing access, ask your Art lead.', SITE+'/images','fairbooru.org/images')
 
@@ -190,5 +190,5 @@ if __name__ == '__main__':
     make('developers','Website developers','Get your API key','Read approved artwork, including new unpublished uploads.','mm','#8F4224','#FFF0D8',[
         ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Search for <b>[private]</b> to browse unpublished artwork.', 'google'),
         ('Generate your key','Open <b>API key</b> and select <b>Generate API key</b>. Copy it now. You will only see it once. Store it as a secret on the build server. Keep it out of URLs, logs, commits and browser code.',developer),
-        ('Fetch the artwork','Use <b>https://fairbooru.org</b> and send the bearer header on every request. Replace &lt;key&gt; with your secret. Pick an image from the list and request its <b>download</b> path with the same header.',api)],
+        ('Fetch and credit art','Use <b>https://fairbooru.org</b> and send your bearer key for the list and each <b>download</b> path. When an image includes <b>credit</b>, display its <b>artists</b> and link its <b>sources</b> and <b>post_url</b> alongside the art.',api)],
         '<b>Protect your preview.</b> Your build can expose private files even if the key stays secret. If a key leaks, open <b>API key</b>, choose <b>Replace or revoke your key</b> and update the build.',SITE+'/account/developer','fairbooru.org/account/developer')

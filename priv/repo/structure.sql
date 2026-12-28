@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict CRSH5T57rmsz3T55boQIMJv9CDQarP7KWmGNYYFgh18yiJK3gDpjBcPAOYpwh6X
+\restrict FBl6egqV1pTkJq5VAgNqFRrVPVKgCBiZsZ2OqB4po127QkAaY0I7M8AsO6775GG
 
--- Dumped from database version 18.6
--- Dumped by pg_dump version 18.6
+-- Dumped from database version 18.7
+-- Dumped by pg_dump version 18.7
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -1042,7 +1042,8 @@ CREATE TABLE public.images (
     image_orig_size integer NOT NULL,
     visibility character varying(255) DEFAULT 'private'::character varying NOT NULL,
     archive_deleted_at timestamp(0) without time zone,
-    CONSTRAINT images_visibility_check CHECK (((visibility)::text = ANY ((ARRAY['private'::character varying, 'public'::character varying])::text[])))
+    import_credit jsonb,
+    CONSTRAINT images_visibility_check CHECK (((visibility)::text = ANY (ARRAY[('private'::character varying)::text, ('public'::character varying)::text])))
 );
 
 
@@ -3508,6 +3509,13 @@ CREATE INDEX image_tag_locks_tag_id_index ON public.image_tag_locks USING btree 
 --
 
 CREATE INDEX images_approved_index ON public.images USING btree (approved) WHERE (approved = false);
+
+
+--
+-- Name: images_import_post_url_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX images_import_post_url_index ON public.images USING btree (((import_credit ->> 'post_url'::text))) WHERE (import_credit IS NOT NULL);
 
 
 --
@@ -6116,7 +6124,7 @@ ALTER TABLE ONLY public.volunteer_accounts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict CRSH5T57rmsz3T55boQIMJv9CDQarP7KWmGNYYFgh18yiJK3gDpjBcPAOYpwh6X
+\unrestrict FBl6egqV1pTkJq5VAgNqFRrVPVKgCBiZsZ2OqB4po127QkAaY0I7M8AsO6775GG
 
 INSERT INTO public."schema_migrations" (version) VALUES (20200503002523);
 INSERT INTO public."schema_migrations" (version) VALUES (20200607000511);
@@ -6168,3 +6176,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20261209000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261209000002);
 INSERT INTO public."schema_migrations" (version) VALUES (20261214000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261226000001);
+INSERT INTO public."schema_migrations" (version) VALUES (20261228000001);

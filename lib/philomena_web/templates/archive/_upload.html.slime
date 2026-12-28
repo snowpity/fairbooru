@@ -1,0 +1,41 @@
+- booru = @data[:booru]
+- new_path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/new")
+section.block.mf-upload
+  header.block__header
+    h1.block__header__title Submit a private asset
+  nav.mf-upload-choice aria-label="Artwork source"
+    a href=new_path aria-current=if(!booru, do: "page")
+      i.fas.fa-upload aria-hidden="true"
+      | Upload a file
+    a href=(new_path <> "?from=booru") aria-current=if(booru, do: "page")
+      i.fas.fa-link aria-hidden="true"
+      | Import from Booru
+  .block__content
+    p A successful submission is private by default. You will not receive access to it unless you are also granted private viewing.
+    = if booru do
+      = if @data[:error] do
+        .flash.flash--warning role="alert" = import_message(@data.error)
+      = if draft = @data[:draft] do
+        = for {key, name} <- [{"tag_input", "Your tags"}, {"description", "Your description"}], is_binary(draft[key]) && draft[key] != "" do
+          .field
+            label
+              = name
+              textarea.input.input--wide readonly=true = draft[key]
+      = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images/import/preview"), [as: :import], fn form ->
+        .field
+          = label form, :url, "Image link"
+          = url_input form, :url, value: "", placeholder: "https://derpibooru.org/images/12345", class: "input input--wide", required: true, maxlength: 2048, aria: [describedby: "link-help"]
+          small#link-help Paste a public Derpibooru post. You can review the artwork, tags and credit before submitting.
+        = submit "Fetch artwork", class: "button button--state-primary"
+    - else
+      = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images"), [as: :image, multipart: true], fn form ->
+        .field
+          = label form, :image, "Art file"
+          = file_input form, :image, required: true
+        .field
+          = label form, :tag_input, "Ordinary tags (include a rating)"
+          = text_input form, :tag_input, class: "input input--wide", required: true
+        .field
+          = label form, :description, "Description"
+          = textarea form, :description, class: "input input--wide"
+        = submit "Submit privately", class: "button button--state-primary"

@@ -39,7 +39,7 @@ if config_env() != :test do
     credential: System.get_env("FAIRBOORU_JANNY_TOKEN")
 end
 
-config :phoenix, :filter_parameters, ~w(password token secret code state nonce subject key)
+config :phoenix, :filter_parameters, ~w(password token secret code state nonce subject key import)
 
 if config_env() != :test do
   config :philomena, Philomena.Workspace,

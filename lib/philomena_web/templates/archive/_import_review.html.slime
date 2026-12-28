@@ -1,0 +1,40 @@
+- back = PhilomenaWeb.ArchivePaths.path(@conn, "/images/new") <> "?from=booru"
+- tags = Philomena.Tags.Tag.parse_tag_list(@data.tag_input)
+section.block.mf-import-review
+  header.block__header.flex.flex--centered.flex--spaced-out
+    h1.block__header__title Import from Booru
+    a.block__header__item href=back Choose another post
+  .block__content
+    = if @data[:error] do
+      .flash.flash--warning role="alert" = import_message(@data.error)
+    .mf-review-grid
+      aside
+        = if @data.thumbnail do
+          .mf-import-thumb
+            img src=@data.thumbnail alt="Preview of the selected artwork"
+        h2 = "Derpibooru ##{@data.post.id}"
+        p = "#{@data.post.width} × #{@data.post.height} · #{String.upcase(@data.post.format)}"
+        = render "_credit.html", image: %{import_credit: @data.credit}
+        small Credit stays with the image. Check the artist and source links before submitting.
+      = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images/import"), [as: :import], fn form ->
+        = hidden_input form, :token, value: @data.token
+        .field
+          = label form, :tag_input, "Tags"
+          = if @data.omitted > 0 do
+            p.flash.flash--warning = "#{@data.omitted} unsupported or reserved tags left out. Please review the list."
+          .mf-tag-list.mf-import-tags aria-label="Tag preview"
+            = for tag <- tags do
+              span.mf-tag data-tag-category=tag_category(%{name: tag})
+                span = tag
+          = textarea form, :tag_input, value: @data.tag_input, rows: 4, class: "input input--wide", required: true, aria: [describedby: "tags-help"]
+          small#tags-help Separate tags with commas. Keep a rating and at least three tags.
+        .field
+          = label form, :description, "Description"
+          = textarea form, :description, value: @data.description, rows: 4, class: "input input--wide"
+        label.mf-permission
+          = checkbox form, :permission, required: true
+          span I have permission to reuse this artwork.
+        p This submission stays private until someone with publishing access releases it.
+        .mf-import-buttons
+          = submit "Submit privately", class: "button button--state-primary", disabled: @data[:error] == :changed
+          a href=back Cancel

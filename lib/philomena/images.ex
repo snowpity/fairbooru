@@ -25,6 +25,7 @@ defmodule Philomena.Images do
   alias Philomena.DnpEntries
   alias Philomena.Images.Image
   alias Philomena.Images.ArchiveMutation
+  alias Philomena.Images.BooruImport
   alias Philomena.Images.Filtering
   alias Philomena.Images.Uploader
   alias Philomena.Images.Tagging
@@ -1330,6 +1331,30 @@ defmodule Philomena.Images do
     end
   end
 
+  @doc "Preview one public post for an uploader. No archive records or media objects are created."
+  @spec preview_import(Actor.t(), term()) :: {:ok, map()} | {:error, atom()}
+  def preview_import(%Actor{} = actor, url) do
+    with {:ok, _} <- ArchiveMutation.authorize(actor, :create_asset) do
+      BooruImport.preview(actor, url)
+    end
+  end
+
+  @doc "Confirm a reviewed post and submit through the same private pipeline as a local file."
+  @spec import_image(Actor.t(), map()) ::
+          {:ok, integer()} | {:error, atom()} | {:error, atom(), map()}
+  def import_image(%Actor{} = actor, params) do
+    with {:ok, _} <- ArchiveMutation.authorize(actor, :create_asset),
+         {:ok, review} <- BooruImport.review(actor, params) do
+      with {:ok, upload} <- BooruImport.download(actor, review, params),
+           fields = Map.take(params, ["tag_input", "description"]),
+           {:ok, id} <- insert_image(actor, fields, upload, review.credit) do
+        {:ok, id}
+      else
+        {:error, reason} -> {:error, reason, review}
+      end
+    end
+  end
+
   @image_create_window 5
 
   @doc group: "Forms and uploads"
@@ -1354,9 +1379,14 @@ defmodule Philomena.Images do
   """
   @spec create_image(Actor.t(), map() | nil, PhilomenaMedia.Upload.t() | nil) ::
           {:ok, integer()} | {:error, :ban | :unauthorized | :rate_limited | :invalid}
-  def create_image(%Actor{user: user} = actor, params, upload) do
-    with {:ok, _grants} <- ArchiveMutation.authorize(actor, :create_asset),
-         true <- is_map(params),
+  def create_image(%Actor{} = actor, params, upload) do
+    with {:ok, _grants} <- ArchiveMutation.authorize(actor, :create_asset) do
+      insert_image(actor, params, upload, nil)
+    end
+  end
+
+  defp insert_image(%Actor{user: user} = actor, params, upload, credit) do
+    with true <- is_map(params),
          {:ok, tag_input_form} <-
            %TagInputForm{}
            |> TagInputForm.changeset(params)
@@ -1375,6 +1405,7 @@ defmodule Philomena.Images do
       image_changeset =
         %Image{}
         |> Image.creation_changeset(params, actor)
+        |> Image.import_credit_changeset(credit)
         |> Uploader.analyze_upload(upload)
         |> Image.approve_changeset()
 
