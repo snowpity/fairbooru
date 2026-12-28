@@ -31,6 +31,21 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc """
+  Checks whether an image ID may be announced to unscoped subscribers.
+  Recheck publication in SQL with the anonymous default filter after processing.
+  """
+  @spec publicly_visible?(Image.t()) :: boolean()
+  def publicly_visible?(%Image{} = image) do
+    visitor = %Actor{ip: %Postgrex.INET{address: {0, 0, 0, 0}}}
+
+    public?(image) and
+      visitor
+      |> eligible()
+      |> where([asset: i], i.id == ^image.id and i.visibility == "public")
+      |> Repo.exists?()
+  end
+
   @doc "Lists visible images in a requested collection with SQL-derived totals."
   def list(%Actor{} = actor, params, collection \\ :images) do
     with {:ok, images} <- selected(actor, params),
