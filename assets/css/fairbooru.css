@@ -1,23 +1,23 @@
 /* Evening Plum uses Philomena's layout, headers, blocks and form controls. */
 .fairbooru {
-  color-scheme: light;
-  --mf-paper: #faf9fc;
-  --mf-tile: #ffffff;
-  --mf-shade: #f0edf6;
-  --mf-thumb: #f6f4f9;
-  --mf-band: #e3deed;
-  --mf-ink: #2d2737;
-  --mf-muted: #615771;
-  --mf-line: #d2cbdf;
-  --mf-accent: #59438b;
-  --mf-current: #715015;
-  --mf-lock: #92344b;
-  --mf-lockbg: #ffe5ec;
-  --header-color: #59486f;
-  --header-field-color: #fbf9ff;
-  --header-hover-color: #403153;
-  --header-secondary-color: #ede9f4;
-  --success-light-color: #e2f5ed;
+  color-scheme: dark;
+  --mf-paper: #191620;
+  --mf-tile: #241f2d;
+  --mf-shade: #342d42;
+  --mf-thumb: #1f1a26;
+  --mf-band: #3c334b;
+  --mf-ink: #f5f1fc;
+  --mf-muted: #d0c6dc;
+  --mf-line: #50465d;
+  --mf-accent: #d5bdfd;
+  --mf-current: #f6cf82;
+  --mf-lock: #ffb5c7;
+  --mf-lockbg: #543745;
+  --header-color: #392d4b;
+  --header-field-color: #251f31;
+  --header-hover-color: #272036;
+  --header-secondary-color: #2a2339;
+  --success-light-color: #27453a;
   --background-color: var(--mf-tile);
   --page-background-color: var(--mf-paper);
   --foreground-color: var(--mf-ink);
@@ -59,33 +59,12 @@
   --button-primary-hover-border: #403153;
 }
 
-.fairbooru[data-archive-theme="dark"] {
-  color-scheme: dark;
-  --mf-paper: #191620;
-  --mf-tile: #241f2d;
-  --mf-shade: #342d42;
-  --mf-thumb: #1f1a26;
-  --mf-band: #3c334b;
-  --mf-ink: #f5f1fc;
-  --mf-muted: #d0c6dc;
-  --mf-line: #50465d;
-  --mf-accent: #d5bdfd;
-  --mf-current: #f6cf82;
-  --mf-lock: #ffb5c7;
-  --mf-lockbg: #543745;
-  --header-color: #392d4b;
-  --header-field-color: #251f31;
-  --header-hover-color: #272036;
-  --header-secondary-color: #2a2339;
-  --success-light-color: #27453a;
-}
-
 .fairbooru .mf-header > div {
   min-height: var(--header-height);
   padding-inline: 8px;
 }
 
-.mf-header :is(.header__link, .mf-theme:not([hidden]), summary, .header__search__button) {
+.mf-header :is(.header__link, summary, .header__search__button) {
   display: inline-flex;
   height: var(--header-height);
   align-items: center;
@@ -143,7 +122,7 @@
   list-style: none;
 }
 
-.fairbooru .mf-header :is(.header__link, .mf-theme, summary):hover,
+.fairbooru .mf-header :is(.header__link, summary):hover,
 .fairbooru .mf-account[open] summary {
   background: var(--header-hover-color);
 }
@@ -161,9 +140,7 @@
   position: relative;
 }
 
-.mf-account summary::-webkit-details-marker,
-.mf-theme[aria-pressed="false"] .fa-sun,
-.mf-theme[aria-pressed="true"] .fa-moon {
+.mf-account summary::-webkit-details-marker {
   display: none;
 }
 
@@ -224,12 +201,11 @@
     padding-inline: 2px;
   }
 
-  .fairbooru .mf-header :is(.header__link, .mf-theme:not([hidden]), summary, .header__search__button) {
+  .fairbooru .mf-header :is(.header__link, summary, .header__search__button) {
     padding-inline: 8px;
   }
 
   .mf-find span,
-  .mf-theme span,
   .mf-submit span,
   .mf-account summary span {
     display: none;

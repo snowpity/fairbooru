@@ -1,6 +1,6 @@
 # Refresh the Fairbooru screenshots
 
-These crops use the current archive templates, scripts and Evening Plum in light mode with a synthetic staff account and the sample moon poster. Two fixtures show the globe and lock above the thumbnails and give their shared tags a count of two. The capture checks both icons in light and dark mode. The tag editor changes only the example text in the browser and never submits the form. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
+These crops use the current archive templates, scripts and Evening Plum styling with a synthetic staff account and the sample moon poster. Two fixtures show the globe and lock above the thumbnails and give their shared tags a count of two. The capture checks both icons at four viewport widths. The tag editor changes only the example text in the browser and never submits the form. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
 
 Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS.md), a prepared local test database, and the frontend dependencies installed. The first step can reuse an existing Playwright installation if Node can resolve it. Set `GUIDE_CHROMIUM` only to select an existing compatible Chromium executable.
 

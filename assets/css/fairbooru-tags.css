@@ -76,9 +76,7 @@
 
 /* Names follow the booru palette. Counts use the same hue with a stronger tint. */
 .fairbooru .mf-tag {
-  --tag-light: #196736;
-  --tag-dark: #7ee293;
-  --tag-color: var(--tag-light);
+  --tag-color: #7ee293;
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
@@ -88,10 +86,6 @@
   font-weight: bold;
   line-height: 1.4;
   text-decoration: none;
-}
-
-.fairbooru[data-archive-theme="dark"] .mf-tag {
-  --tag-color: var(--tag-dark);
 }
 
 .fairbooru .mf-tag span {
@@ -130,32 +124,27 @@
 }
 
 .fairbooru .mf-tag[data-tag-category="rating"] {
-  --tag-light: #1258a2;
-  --tag-dark: #7ec4ff;
+  --tag-color: #7ec4ff;
 }
 
 .fairbooru .mf-tag[data-tag-category="origin"] {
-  --tag-light: #5732ab;
-  --tag-dark: #bbaaff;
+  --tag-color: #bbaaff;
 }
 
 .fairbooru .mf-tag[data-tag-category="character"],
 .fairbooru .mf-tag[data-tag-category="oc"] {
-  --tag-light: #046475;
-  --tag-dark: #62d5ea;
+  --tag-color: #62d5ea;
 }
 
 .fairbooru .mf-tag[data-tag-category="species"],
 .fairbooru .mf-tag[data-tag-category="body-type"] {
-  --tag-light: #93401c;
-  --tag-dark: #ff985d;
+  --tag-color: #ff985d;
 }
 
 .fairbooru .mf-tag[data-tag-category="content-official"],
 .fairbooru .mf-tag[data-tag-category="content-fanmade"],
 .fairbooru .mf-tag[data-tag-category="spoiler"] {
-  --tag-light: #71530a;
-  --tag-dark: #f8d36f;
+  --tag-color: #f8d36f;
 }
 
 @media (max-width: 510px) {

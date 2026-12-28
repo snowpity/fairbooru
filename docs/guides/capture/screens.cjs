@@ -12,8 +12,10 @@ async function checkCaptions(page) {
   await page.goto(origin + '/captions.html');
   await page.evaluate(() => document.fonts.ready);
   const badges = page.locator('.mf-caption .mf-visibility');
-  const labels = (await badges.allTextContents()).map(text => text.trim()).sort();
-  if (labels.join(',') !== 'Private,Public') throw Error('Expected both visibility labels');
+  const labels = await badges.evaluateAll(items =>
+    items.map(item => item.closest('article').dataset.imageId + ':' + item.textContent.trim()).sort(),
+  );
+  if (labels.join(',') !== '42:Private,43:Public') throw Error('Expected private image #42 and public image #43');
   // Keep the search, navigation and both thumbnail icons together in the guide.
   const captions = page.locator('.mf-caption');
   const bottom = await captions.evaluateAll(items =>
@@ -24,33 +26,26 @@ async function checkCaptions(page) {
     clip: { x: 0, y: 0, width: page.viewportSize().width, height: Math.ceil(bottom) },
     animations: 'disabled',
   });
-  for (const dark of [false, true]) {
-    if (dark) await page.locator('.mf-theme').click();
-    const theme = dark ? 'dark' : 'light';
-    if ((await page.locator('body').getAttribute('data-archive-theme')) !== theme) {
-      throw Error(`Expected Evening Plum in ${theme} mode`);
-    }
-    for (const width of [320, 390, 768, 1836]) {
-      await page.setViewportSize({ width, height: 800 });
-      const fits = await badges.evaluateAll(items =>
-        items.every(item => {
-          const caption = item.closest('.mf-caption');
-          const row = caption.getBoundingClientRect();
-          const credit = caption.querySelector('.mf-credit').getBoundingClientRect();
-          const selector = item.textContent.trim() === 'Private' ? '.fa-lock' : '.fa-globe';
-          const icon = item.querySelector(selector)?.getBoundingClientRect();
-          return (
-            icon?.width > 0 &&
-            icon.height > 0 &&
-            icon.right <= row.right &&
-            icon.left >= credit.right &&
-            icon.top >= row.top &&
-            icon.bottom <= row.bottom
-          );
-        }),
-      );
-      if (!fits) throw Error(`Visibility icon overlaps the credit or escapes the caption at ${width}px`);
-    }
+  for (const width of [320, 390, 768, 1836]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await badges.evaluateAll(items =>
+      items.every(item => {
+        const caption = item.closest('.mf-caption');
+        const row = caption.getBoundingClientRect();
+        const credit = caption.querySelector('.mf-credit').getBoundingClientRect();
+        const selector = item.textContent.trim() === 'Private' ? '.fa-lock' : '.fa-globe';
+        const icon = item.querySelector(selector)?.getBoundingClientRect();
+        return (
+          icon?.width > 0 &&
+          icon.height > 0 &&
+          icon.right <= row.right &&
+          icon.left >= credit.right &&
+          icon.top >= row.top &&
+          icon.bottom <= row.bottom
+        );
+      }),
+    );
+    if (!fits) throw Error(`Visibility icon overlaps the credit or escapes the caption at ${width}px`);
   }
   await unlink(pages + '/captions.html');
 }
@@ -61,7 +56,6 @@ async function capture() {
   const browser = await chromium.launch({ executablePath: process.env.GUIDE_CHROMIUM });
   try {
     const page = await browser.newPage({
-      colorScheme: 'light',
       deviceScaleFactor: 2,
       serviceWorkers: 'block',
     });
@@ -86,9 +80,6 @@ async function capture() {
       await page.setViewportSize({ width: 432, height: 940 });
       const sample = name === 'accept' ? '#' + 'X'.repeat(43) : '';
       await page.goto(origin + '/' + name + '.html' + sample);
-      if (!(await page.locator('body[data-archive-theme="light"] .mf-theme[aria-pressed="false"]').isVisible())) {
-        throw Error('Build the archive assets and render fresh Evening Plum example pages before capturing.');
-      }
       if (name === 'accept') {
         await page.fill('#volunteer_name', 'Moonbeam');
         if (await page.locator('#archive-link-error').isVisible()) throw Error('Invitation example is incomplete');

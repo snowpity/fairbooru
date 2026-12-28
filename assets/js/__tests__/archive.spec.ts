@@ -119,51 +119,15 @@ describe('Fairbooru volunteer links', () => {
   });
 });
 
-describe('Mare Fair appearance', () => {
+describe('Archive account menu', () => {
   beforeEach(() => {
     vi.resetModules();
-    history.replaceState(null, '', '/fairbooru/images');
-    document.body.dataset.basePath = '/fairbooru';
-    document.body.dataset.archiveTheme = 'light';
     document.body.innerHTML = `
-      <button class="mf-theme" aria-pressed="false" hidden><span>Dark mode</span></button>
       <details class="mf-account"><summary>Account</summary><button>Sign out</button></details>`;
   });
 
   afterEach(() => {
-    document.cookie = 'fairbooru_theme=; Path=/fairbooru; Max-Age=0';
-    history.replaceState(null, '', '/');
-    delete document.body.dataset.basePath;
-    delete document.body.dataset.archiveTheme;
     document.body.innerHTML = '';
-  });
-
-  it('switches in place and remembers dark mode only within the archive mount', async () => {
-    await vi.importActual('../archive');
-    const button = document.querySelector<HTMLButtonElement>('.mf-theme')!;
-    expect(button.hidden).toBe(false);
-    button.click();
-    expect(document.body.dataset.archiveTheme).toBe('dark');
-    expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(button.title).toBe('Switch to light mode');
-    expect(button.textContent).toBe('Light mode');
-    expect(document.cookie).toContain('fairbooru_theme=dark');
-    history.replaceState(null, '', '/');
-    expect(document.cookie).not.toContain('fairbooru_theme');
-    history.replaceState(null, '', '/fairbooru/images');
-    button.click();
-    expect(document.cookie).not.toContain('fairbooru_theme');
-    expect(document.body.dataset.archiveTheme).toBe('light');
-    expect(button.textContent).toBe('Dark mode');
-    expect(button.getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('restores the original dark preference when navigating back to a cached page', async () => {
-    await vi.importActual('../archive');
-    document.cookie = 'fairbooru_theme=soiree; Path=/fairbooru';
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-    expect(document.body.dataset.archiveTheme).toBe('dark');
-    expect(document.querySelector('.mf-theme')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('closes the account menu on Escape and outside clicks', async () => {

@@ -24,9 +24,9 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     assert body =~ ~s(id="container")
     assert body =~ ~s(class="header mf-header")
     assert body =~ ~s(class="header header--secondary mf-nav")
-    assert body =~ ~s(data-archive-theme="light")
-    assert body =~ ~s(aria-label="Dark mode")
-    assert body =~ ~s(aria-pressed="false")
+    assert body =~ ~s(name="color-scheme")
+    refute body =~ "mf-theme"
+    refute body =~ "data-archive-theme"
     assert body =~ ~s(id="content")
     assert body =~ ~s(id="footer")
     assert body =~ ~s(/css/application.css)
@@ -54,16 +54,17 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     end
   end
 
-  test "Evening Plum accepts the existing dark preference and defaults to light", %{conn: conn} do
-    for {value, theme} <- [{"dark", "dark"}, {"soiree", "dark"}, {"other", "light"}] do
+  test "Evening Plum ignores old appearance cookies", %{conn: conn} do
+    for value <- ["dark", "soiree", "fair-flyer", "light", "other"] do
       body =
         conn
         |> put_req_cookie("fairbooru_theme", value)
         |> get("/galleries")
         |> html_response(200)
 
-      assert body =~ ~s(data-archive-theme="#{theme}")
-      assert body =~ ~s(aria-pressed="#{theme == "dark"}")
+      assert body =~ ~s(content="dark")
+      refute body =~ "mf-theme"
+      refute body =~ "data-archive-theme"
       assert body =~ ~s(class="block mf-albums")
       refute body =~ "mf-scrapbook"
       refute body =~ "Include private"

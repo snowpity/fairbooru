@@ -143,7 +143,7 @@ def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link
 
 def navigation(c,y,accent,pale):
     screen(c, 'artist-nav', 307, y-28, 266, 94)
-    note(c, 307, y+33, 266, 'A <b>globe</b> marks public art and a <b>lock</b> marks private art. Choose the <b>moon</b> for dark mode or the <b>sun</b> for light mode.', 46, size=11.5)
+    note(c, 307, y+33, 266, 'The <b>globe</b> beside #43 means the picture is public. The <b>lock</b> beside #42 means it’s private.', 46, size=11.5)
 
 def image_tags(c,y,accent,pale):
     screen(c, 'download', 307, y-46, 266, 58)

@@ -2,6 +2,7 @@ doctype html
 html lang="en"
   head
     meta charset="utf-8"
+    meta name="color-scheme" content="dark"
     meta name="viewport" content="width=device-width, initial-scale=1"
     title Fairbooru | Mare Fair art archive
     link rel="stylesheet" href=PhilomenaWeb.ArchivePaths.path(@conn, static_path(@conn, "/css/application.css"))
@@ -13,12 +14,11 @@ html lang="en"
       script type="module" src=vite_asset_url(@conn, "/js/archive.ts")
     - else
       script type="module" src=PhilomenaWeb.ArchivePaths.path(@conn, ~p"/js/archive.js")
-  - theme = archive_theme(@conn)
   - path = @conn.path_info
   - section = if List.first(path) == "rules", do: :rules, else: assigns[:section]
   - can_view_private = @conn.assigns[:archive_access] && PhilomenaWeb.ArchiveView.permitted?(@conn, :view_private)
   - developer? = match?(%{kind: :developer}, @conn.assigns[:archive_access])
-  body.fairbooru data-archive-theme=theme data-base-path=PhilomenaWeb.ArchivePaths.prefix(@conn)
+  body.fairbooru data-base-path=PhilomenaWeb.ArchivePaths.prefix(@conn)
     #container.layout--center-aligned
       header.header.mf-header
         .flex.flex--centered
@@ -42,10 +42,6 @@ html lang="en"
             a.header__link.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/sessions/new") aria-label="Sign in"
               i.fas.fa-sign-in-alt aria-hidden="true"
               span Sign in
-          button.mf-theme type="button" aria-label="Dark mode" aria-pressed=to_string(theme == "dark") title=if(theme == "dark", do: "Switch to light mode", else: "Switch to dark mode") hidden=true
-            i.fas.fa-moon aria-hidden="true"
-            i.fas.fa-sun aria-hidden="true"
-            span = if theme == "dark", do: "Light mode", else: "Dark mode"
           = if @conn.assigns[:archive_authenticated?] do
             details.mf-account
               summary aria-label="Account menu"

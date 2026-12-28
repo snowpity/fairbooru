@@ -73,34 +73,7 @@ if (token) {
   }
 }
 
-const basePath = document.body.dataset.basePath || '/';
-setSesCookie(basePath);
-
-// Phoenix renders the saved theme before first paint. Keep this preference local
-// to this host and mount, independent of the user's session or role.
-const themeSwitch = document.querySelector<HTMLButtonElement>('.mf-theme');
-if (themeSwitch) {
-  const applyTheme = (dark: boolean) => {
-    document.body.dataset.archiveTheme = dark ? 'dark' : 'light';
-    themeSwitch.setAttribute('aria-pressed', String(dark));
-    themeSwitch.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
-    const label = themeSwitch.querySelector('span');
-    if (label) label.textContent = dark ? 'Light mode' : 'Dark mode';
-  };
-  themeSwitch.hidden = false;
-  themeSwitch.addEventListener('click', () => {
-    const dark = document.body.dataset.archiveTheme !== 'dark';
-    applyTheme(dark);
-    const secure = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `fairbooru_theme=${dark ? 'dark' : ''}; Path=${basePath}; Max-Age=${dark ? 31536000 : 0}; SameSite=Lax${secure}`;
-  });
-  window.addEventListener('pageshow', event => {
-    if (event.persisted) {
-      const cookies = document.cookie.split('; ');
-      applyTheme(cookies.includes('fairbooru_theme=dark') || cookies.includes('fairbooru_theme=soiree'));
-    }
-  });
-}
+setSesCookie(document.body.dataset.basePath || '/');
 
 const account = document.querySelector<HTMLDetailsElement>('.mf-account');
 if (account) {
