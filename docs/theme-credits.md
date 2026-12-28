@@ -1,6 +1,6 @@
 # Fairbooru theme credits
 
-The [archive assets](../assets/static/css/fairbooru/) ship with Fairbooru. The browser loads them from the site itself. No request to a font provider or an artwork bucket is needed for the theme.
+Evening Plum uses Philomena’s system fonts, the Mare Fair balloon in the header and Soirée in the footer. The [archive assets](../assets/static/css/fairbooru/) also include the artwork and fonts for the handouts and earlier designs. All assets are served locally.
 
 ## Mare Fair artwork
 

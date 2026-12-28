@@ -20,74 +20,60 @@ html lang="en"
   - developer? = match?(%{kind: :developer}, @conn.assigns[:archive_access])
   body.fairbooru data-archive-theme=theme data-base-path=PhilomenaWeb.ArchivePaths.prefix(@conn)
     #container.layout--center-aligned
-      header.mf-header
-        a.mf-brand href=PhilomenaWeb.ArchivePaths.path(@conn, "/") aria-label="Fairbooru home"
-          img src=archive_asset(@conn, "balloon.webp") aria-hidden="true"
-          span
-            | Fair
-            span booru
+      header.header.mf-header
+        .flex.flex--centered
+          a.header__link.mf-brand href=PhilomenaWeb.ArchivePaths.path(@conn, "/") aria-label="Fairbooru home"
+            img src=archive_asset(@conn, "balloon.webp") alt=""
+            strong Fairbooru
+          = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/search"), [method: :get, class: "header__search mf-find flex flex--no-wrap flex--centered", role: "search", as: :search, enforce_utf8: false], fn _ ->
+            input#archive-query.input.header__input.header__input--search type="search" name="q" value=@conn.params["q"] placeholder=if(can_view_private, do: "Tags or [private]", else: "Search art and tags") aria-label="Search art and tags" autocomplete="off"
+            = if @conn.params["scope"] do
+              input type="hidden" name="scope" value=@conn.params["scope"]
+            button.header__search__button type="submit" aria-label="Search"
+              i.fas.fa-search aria-hidden="true"
+              span Search
 
-        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/search"), [method: :get, class: "mf-find", role: "search", as: :search, enforce_utf8: false], fn _ ->
-          button type="submit" aria-label="Search"
-            i.fas.fa-search aria-hidden="true"
-          input#archive-query type="search" name="q" value=@conn.params["q"] placeholder=if(can_view_private, do: "Search tags or [private]", else: "Search art and tags") aria-label="Search art and tags" autocomplete="off"
-          = if @conn.params["scope"] do
-            input type="hidden" name="scope" value=@conn.params["scope"]
-
-        .mf-feature aria-hidden="true"
-          img.mf-flyer src=archive_asset(@conn, "fair-flyer.webp") alt=""
-          img.mf-soiree src=archive_asset(@conn, "soiree.webp") alt=""
-
-        .mf-tools
           = if @conn.assigns[:archive_authenticated?] do
             = if PhilomenaWeb.ArchiveView.permitted?(@conn, :create_asset) do
-              a.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/new") title="Submit art"
+              a.header__link.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/new") title="Submit art" aria-label="Submit art"
                 i.fas.fa-upload aria-hidden="true"
                 span Submit
           - else
-            a.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/sessions/new")
+            a.header__link.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/sessions/new") aria-label="Sign in"
               i.fas.fa-sign-in-alt aria-hidden="true"
               span Sign in
-          button.mf-theme type="button" aria-label="Soirée dark mode" aria-pressed=to_string(theme == "soiree") title=if(theme == "soiree", do: "Switch to Fair Flyer", else: "Switch to Soirée") hidden=true
+          button.mf-theme type="button" aria-label="Dark mode" aria-pressed=to_string(theme == "dark") title=if(theme == "dark", do: "Switch to light mode", else: "Switch to dark mode") hidden=true
             i.fas.fa-moon aria-hidden="true"
             i.fas.fa-sun aria-hidden="true"
+            span = if theme == "dark", do: "Light mode", else: "Dark mode"
           = if @conn.assigns[:archive_authenticated?] do
             details.mf-account
               summary aria-label="Account menu"
-                i.far.fa-user aria-hidden="true"
+                i.fas.fa-user aria-hidden="true"
+                span Account
               .mf-menu
                 = if @conn.assigns[:workspace_authenticated?] do
                   a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/binding") Account
                 = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/sessions"), [method: :delete, as: :logout], fn _ ->
                   = submit "Sign out"
 
-        nav.mf-nav aria-label="Archive sections"
-          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if(path == [] or List.first(path) in ["images", "search"], do: "page")
-            i.far.fa-images aria-hidden="true"
-            span Images
+      nav.header.header--secondary.mf-nav aria-label="Archive sections"
+        .header__navigation
+          a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if(path == [] or List.first(path) in ["images", "search"], do: "page") Images
           = if developer? and can_view_private do
-            a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page")
-              i.fas.fa-key aria-hidden="true"
-              span API key
-          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(List.first(path) == "tags", do: "page")
-            i.fas.fa-tags aria-hidden="true"
-            span Tags
-          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/galleries") aria-current=if(List.first(path) == "galleries", do: "page")
-            i.fas.fa-th-large aria-hidden="true"
-            span Galleries
-          a href=PhilomenaWeb.ArchivePaths.path(@conn, "/rules") aria-current=if(List.first(path) == "rules", do: "page")
-            i.fas.fa-book-open aria-hidden="true"
-            span Site Rules
+            a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page") API key
+          a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(List.first(path) == "tags", do: "page") Tags
+          a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/galleries") aria-current=if(List.first(path) == "galleries", do: "page") Galleries
+          a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/rules") aria-current=if(List.first(path) == "rules", do: "page") Site Rules
           = if @conn.assigns[:archive_authenticated?] && PhilomenaWeb.ArchiveView.actions(@conn) != [] do
-            a.mf-actions href=PhilomenaWeb.ArchivePaths.path(@conn, "/archive/actions") aria-current=if(section == :tools, do: "page")
-              i.fas.fa-sliders aria-hidden="true"
-              span Actions
+            a.header__link.mf-actions href=PhilomenaWeb.ArchivePaths.path(@conn, "/archive/actions") aria-current=if(section == :tools, do: "page") Actions
 
-      main#content data-section=section
+      main#content.layout--wide data-section=section
         = if get_flash(@conn, :info) do
           .flash.flash--success role="status" = get_flash(@conn, :info)
         = if get_flash(@conn, :error) do
           .flash.flash--warning role="alert" = get_flash(@conn, :error)
         = @inner_content
       footer#footer
+        img src=archive_asset(@conn, "soiree.webp") alt=""
         span Fairbooru · Mare Fair art archive

@@ -81,19 +81,24 @@ setSesCookie(basePath);
 const themeSwitch = document.querySelector<HTMLButtonElement>('.mf-theme');
 if (themeSwitch) {
   const applyTheme = (dark: boolean) => {
-    document.body.dataset.archiveTheme = dark ? 'soiree' : 'fair-flyer';
+    document.body.dataset.archiveTheme = dark ? 'dark' : 'light';
     themeSwitch.setAttribute('aria-pressed', String(dark));
-    themeSwitch.title = dark ? 'Switch to Fair Flyer' : 'Switch to Soirée';
+    themeSwitch.title = dark ? 'Switch to light mode' : 'Switch to dark mode';
+    const label = themeSwitch.querySelector('span');
+    if (label) label.textContent = dark ? 'Light mode' : 'Dark mode';
   };
   themeSwitch.hidden = false;
   themeSwitch.addEventListener('click', () => {
-    const dark = document.body.dataset.archiveTheme !== 'soiree';
+    const dark = document.body.dataset.archiveTheme !== 'dark';
     applyTheme(dark);
     const secure = location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `fairbooru_theme=${dark ? 'soiree' : ''}; Path=${basePath}; Max-Age=${dark ? 31536000 : 0}; SameSite=Lax${secure}`;
+    document.cookie = `fairbooru_theme=${dark ? 'dark' : ''}; Path=${basePath}; Max-Age=${dark ? 31536000 : 0}; SameSite=Lax${secure}`;
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted) applyTheme(document.cookie.split('; ').includes('fairbooru_theme=soiree'));
+    if (event.persisted) {
+      const cookies = document.cookie.split('; ');
+      applyTheme(cookies.includes('fairbooru_theme=dark') || cookies.includes('fairbooru_theme=soiree'));
+    }
   });
 }
 

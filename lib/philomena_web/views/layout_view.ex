@@ -12,9 +12,10 @@ defmodule PhilomenaWeb.LayoutView do
   @themes Settings.themes()
 
   def archive_theme(conn) do
-    if Conn.fetch_cookies(conn).cookies["fairbooru_theme"] == "soiree",
-      do: "soiree",
-      else: "fair-flyer"
+    # Keep the dark preference saved before Evening Plum.
+    if Conn.fetch_cookies(conn).cookies["fairbooru_theme"] in ["dark", "soiree"],
+      do: "dark",
+      else: "light"
   end
 
   def archive_asset(conn, name) do

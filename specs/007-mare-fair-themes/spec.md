@@ -1,13 +1,13 @@
-# Mare Fair archive themes
+# Evening Plum for the Mare Fair archive
 
 ## What changes
 
-The mounted archive previously rendered the inherited blue theme. The [archive layout](../../lib/philomena_web/templates/layout/archive.html.slime) now gives visitors, artists and staff the same Mare Fair identity across search, galleries and account pages.
+The previous Fair Flyer and Soirée design used a sidebar, display fonts and framed gallery prints. Evening Plum returns the [archive layout](../../lib/philomena_web/templates/layout/archive.html.slime) to Philomena's two header rows, Verdana text, compact blocks and square media grid. Plum, lavender and gold distinguish the site, with a balloon at home and Soirée in the footer.
 
-- A first visit shows Fair Flyer. The moon selects Soirée and the sun restores Fair Flyer. A browser can remember Soirée for one year on the current host and archive path. An absent or unknown preference opens Fair Flyer.
-- Galleries use Scrapbook folder tabs, framed prints and a mascot sticker in either theme. Image labels identify public and private art in words. The existing image renderer handles previews and filtering.
-- Both modes use the same desktop sidebar, display type and compact phone navigation. The balloon icon fits inside a square. The ornament stays entirely visible beneath the wordmark. Site Rules, including examples, important rules and anchored rules, have readable contrast in both modes.
-- Grid captions reserve a line for credits and keep visibility intact even with long tags. Each image shows its description and categorized tags below the artwork. Tag counts and the search links use the same visibility rules as the archive. The inline editor uses the existing tag update endpoint and appears only with tag editing permission.
+- A first visit shows light mode. The moon selects dark mode and the sun restores light mode. The one-year preference is local to the current host and archive mount. An old `soiree` cookie still opens dark mode. An unknown preference opens light mode.
+- Each thumbnail in search and galleries has one compact header showing its number, artist or subject, and an accessible globe or lock. Long credits truncate before the icon. The image page spells out Public or Private. The existing renderer handles previews and filtering.
+- Both modes share navigation and typography on phones and desktops. The balloon favicon keeps its proportions. Site Rules, including examples, important rules and anchored rules, have readable contrast in both modes.
+- The image page keeps full-size and download links, then the description and categorized tags below the artwork. Tag counts and the search links use the same visibility rules as the archive. The inline editor uses the existing tag update endpoint and appears only with tag editing permission.
 - Search for `[private]` or `[public]` in place of the former visibility controls. Developers retain the API key link. Signed-out visitors receive the public result set even if they send a theme cookie.
 
 ## Boundaries and checks

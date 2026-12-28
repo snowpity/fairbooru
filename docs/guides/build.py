@@ -143,7 +143,7 @@ def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link
 
 def navigation(c,y,accent,pale):
     screen(c, 'artist-nav', 307, y-28, 266, 94)
-    note(c, 307, y+33, 266, 'Choose the <b>moon</b> for Soirée dark mode or the <b>sun</b> to return to Fair Flyer.', 46, size=11.5)
+    note(c, 307, y+33, 266, 'A <b>globe</b> marks public art and a <b>lock</b> marks private art. Choose the <b>moon</b> for dark mode or the <b>sun</b> for light mode.', 46, size=11.5)
 
 def image_tags(c,y,accent,pale):
     screen(c, 'download', 307, y-46, 266, 58)
@@ -172,12 +172,12 @@ if __name__ == '__main__':
     make('artists','Artists','Your first upload','From your invitation email to a private submission.','ff','#A52359','#FDE8F0',[
         ('Accept your invitation', 'Open the email link within <b>72 hours</b>. Pick a display name and enter a unique password twice. Use at least 12 characters. A password manager can help. Choose <b>Accept invitation</b>.', 'accept'),
         ('Sign in as a volunteer', 'Under <b>Volunteer sign-in</b>, enter the email address that received your invite and your new password. Choose <b>Sign in</b>. If the link expired, ask your Art lead to resend it.', 'sign-in'),
-        ('Send your artwork', 'Choose <b>Submit</b> at the top, then pick your file. Add at least three distinct tags separated by commas, including a rating. For this poster, try <b>safe, moon, poster</b>. Choose <b>Submit privately</b>.', 'upload')],
+        ('Send your artwork', 'Choose the <b>Submit</b> arrow at the top, then pick your file. Add at least three distinct tags separated by commas, including a rating. For this poster, try <b>safe, moon, poster</b>. Choose <b>Submit privately</b>.', 'upload')],
         '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
-        ('Find a picture','Search for <b>moon, poster</b> to find pictures with both tags. Add <b>[public]</b> for published art. With private viewing access, try <b>[private], moon, poster</b> to find unpublished moon posters.',navigation),
-        ('Explore the tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> below the picture. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character. The number on each tag counts the matches you can see.',image_tags),
+        ('Find a picture','Search for <b>moon</b> or try <b>moon, poster</b> to match both tags. Add <b>[public]</b> for published art. With private viewing access, try <b>[private], moon, poster</b> to find unpublished moon posters.',navigation),
+        ('Explore the tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. Below it, select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character. Each tag counts the matches you can see.',image_tags),
         ('Correct a tag','With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the other tags, including the <b>safe</b> rating, and separate them with commas. Choose <b>Save tags</b>.','actions')],
         '<b>Keep private art off public pages.</b> Use <b>[private]</b> and <b>[public]</b> in searches only. Editing tags leaves visibility unchanged. If you need editing access, ask your Art lead.', SITE+'/images','fairbooru.org/images')
 

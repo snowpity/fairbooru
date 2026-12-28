@@ -14,25 +14,42 @@ async function checkCaptions(page) {
   const badges = page.locator('.mf-caption .mf-visibility');
   const labels = (await badges.allTextContents()).map(text => text.trim()).sort();
   if (labels.join(',') !== 'Private,Public') throw Error('Expected both visibility labels');
+  // Keep the search, navigation and both thumbnail icons together in the guide.
+  const captions = page.locator('.mf-caption');
+  const bottom = await captions.evaluateAll(items =>
+    Math.max(...items.map(item => item.getBoundingClientRect().bottom)),
+  );
+  await page.screenshot({
+    path: output + '/artist-nav.png',
+    clip: { x: 0, y: 0, width: page.viewportSize().width, height: Math.ceil(bottom) },
+    animations: 'disabled',
+  });
   for (const dark of [false, true]) {
     if (dark) await page.locator('.mf-theme').click();
+    const theme = dark ? 'dark' : 'light';
+    if ((await page.locator('body').getAttribute('data-archive-theme')) !== theme) {
+      throw Error(`Expected Evening Plum in ${theme} mode`);
+    }
     for (const width of [320, 390, 768, 1836]) {
       await page.setViewportSize({ width, height: 800 });
       const fits = await badges.evaluateAll(items =>
         items.every(item => {
-          const card = item.closest('article').getBoundingClientRect();
-          const badge = item.getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(item.lastChild);
+          const caption = item.closest('.mf-caption');
+          const row = caption.getBoundingClientRect();
+          const credit = caption.querySelector('.mf-credit').getBoundingClientRect();
+          const selector = item.textContent.trim() === 'Private' ? '.fa-lock' : '.fa-globe';
+          const icon = item.querySelector(selector)?.getBoundingClientRect();
           return (
-            range.getClientRects().length === 1 &&
-            badge.width > 0 &&
-            badge.right <= card.right &&
-            badge.left >= card.left
+            icon?.width > 0 &&
+            icon.height > 0 &&
+            icon.right <= row.right &&
+            icon.left >= credit.right &&
+            icon.top >= row.top &&
+            icon.bottom <= row.bottom
           );
         }),
       );
-      if (!fits) throw Error(`Visibility badge wraps or escapes the caption at ${width}px`);
+      if (!fits) throw Error(`Visibility icon overlaps the credit or escapes the caption at ${width}px`);
     }
   }
   await unlink(pages + '/captions.html');
@@ -66,11 +83,11 @@ async function capture() {
     };
     for (const [name, selector] of Object.entries(shots)) {
       await stat(pages + '/' + name + '.html');
-      await page.setViewportSize({ width: 488, height: 940 });
+      await page.setViewportSize({ width: 432, height: 940 });
       const sample = name === 'accept' ? '#' + 'X'.repeat(43) : '';
       await page.goto(origin + '/' + name + '.html' + sample);
-      if (!(await page.locator('body[data-archive-theme="fair-flyer"] .mf-theme[aria-pressed="false"]').isVisible())) {
-        throw Error('Build the archive assets and render fresh Fair Flyer example pages before capturing.');
+      if (!(await page.locator('body[data-archive-theme="light"] .mf-theme[aria-pressed="false"]').isVisible())) {
+        throw Error('Build the archive assets and render fresh Evening Plum example pages before capturing.');
       }
       if (name === 'accept') {
         await page.fill('#volunteer_name', 'Moonbeam');
@@ -97,11 +114,6 @@ async function capture() {
       await shot(selector, name);
       if (name === 'sign-in') await shot('main section:nth-child(2)', 'google');
       if (name === 'developer-key') await shot('.mf-nav', 'developer-nav');
-      if (name === 'upload') {
-        await page.fill('#archive-query', '[private], moon, poster');
-        await page.locator('#archive-query').blur();
-        await shot('.mf-header', 'artist-nav');
-      }
       if (name === 'download') {
         const counts = await page
           .locator('.mf-tag')
@@ -113,6 +125,7 @@ async function capture() {
         }
         await shot('.mf-tag-panel', 'tags');
         await page.locator('.mf-tag-editor summary').click();
+        await page.mouse.move(0, 0);
         const tags = page.locator('#image_tag_input');
         const original = (await tags.inputValue()).split(',').map(tag => tag.trim());
         if (!original.includes('moon') || !original.includes('oc:moonbeam')) throw Error('Missing example tags');

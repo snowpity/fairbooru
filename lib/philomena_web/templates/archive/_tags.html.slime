@@ -7,7 +7,7 @@ section.mf-panel.mf-tag-panel
     | Tags
   = if permitted?(@conn, :edit_tags) do
     details.mf-tag-editor
-      summary
+      summary aria-label="Edit tags"
         i.fas.fa-pen aria-hidden="true"
         | Edit
       - names = Enum.map_join(tags, ", ", & &1.name)
@@ -15,8 +15,8 @@ section.mf-panel.mf-tag-panel
         = hidden_input form, :old_tag_input, value: names
         .field
           = label form, :tag_input, "Edit tags"
-          = textarea form, :tag_input, value: names, rows: 4, required: true, class: "input"
-          small Separate tags with commas. Keep a rating and at least three tags. Change visibility in Actions.
+          = textarea form, :tag_input, value: names, rows: 4, required: true, aria: [describedby: "tag-input-help"], class: "input input--wide input--resize-vertical"
+          small#tag-input-help Separate tags with commas. Keep a rating and at least three tags. Change visibility in Actions.
         = submit "Save tags", class: "button button--state-primary"
 
   .mf-tag-list

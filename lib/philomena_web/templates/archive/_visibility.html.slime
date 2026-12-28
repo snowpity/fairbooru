@@ -1,7 +1,7 @@
-span.mf-visibility data-visibility=@image.visibility
+span.mf-visibility data-visibility=@image.visibility title=String.capitalize(@image.visibility)
   = if @image.visibility == "public" do
     i.fas.fa-globe aria-hidden="true"
-    | Public
+    span Public
   - else
     i.fas.fa-lock aria-hidden="true"
-    | Private
+    span Private
