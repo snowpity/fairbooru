@@ -1,24 +1,22 @@
 /* Keep the reading column and controls aligned on both the list and the detail page. */
 .fairbooru #content[data-section="rules"] {
-  --rule-inset: clamp(14px, 2.5vw, 26px);
-  font-size: 16px;
-  line-height: 1.6;
+  --rule-inset: 8px;
+  line-height: 1.5;
   color: var(--mf-ink);
 }
 
 .fairbooru #content[data-section="rules"] > :is(h1, p, .block, .rule) {
-  max-width: 50rem;
+  max-width: 45rem;
   margin-inline: auto;
 }
 
 .fairbooru #content[data-section="rules"] > h1 {
-  margin-bottom: 6px;
+  margin-block: 0 var(--block-spacing);
 }
 
 .fairbooru #content[data-section="rules"] > p,
 .fairbooru #content[data-section="rules"] .rule__timestamp {
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 13px;
   color: var(--mf-muted);
 }
 
@@ -41,29 +39,28 @@
 
 .fairbooru #content[data-section="rules"] > .block a {
   display: inline-block;
-  padding-block: 10px;
-  font-weight: 750;
+  padding-block: 6px;
+  font-weight: bold;
 }
 
 .fairbooru #content[data-section="rules"] .rule {
-  margin-block: var(--mf-gap);
+  margin-block: var(--block-spacing);
   border: 1px solid var(--mf-line);
-  border-radius: 12px;
   background: var(--mf-tile);
-  scroll-margin-top: var(--mf-gap);
+  scroll-margin-top: var(--block-spacing);
 }
 
 .fairbooru #content[data-section="rules"] .rule:target {
   outline: 2px solid var(--mf-accent);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 
 .fairbooru #content[data-section="rules"] .rule__header {
-  gap: 10px;
-  padding: 14px var(--rule-inset);
+  gap: 6px;
+  min-height: var(--block-header-height);
+  padding: 4px var(--rule-inset);
   border-bottom: 1px solid var(--mf-line);
-  border-radius: 11px 11px 0 0;
-  background: var(--mf-paper);
+  background: var(--mf-band);
   color: var(--mf-ink);
 }
 
@@ -75,26 +72,26 @@
 .fairbooru #content[data-section="rules"] .rule__title {
   flex: 1 1 16rem;
   min-width: 0;
-  font: 800 clamp(18px, 2vw, 21px)/1.35 var(--font-family-base);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: normal;
   color: inherit;
 }
 
 .fairbooru #content[data-section="rules"] .rule__badge {
-  padding: 3px 9px;
-  border-radius: 6px;
   background: var(--mf-lock);
   color: var(--mf-lockbg);
-  font-size: 13px;
 }
 
 .fairbooru #content[data-section="rules"] .rule__body {
-  padding: 16px var(--rule-inset);
+  padding: 9px var(--rule-inset);
 }
 
 /* The archive serves plain-text rules with newline-separated bullet points. */
 .fairbooru #content[data-section="rules"] .walloftext {
   width: auto;
-  font-size: inherit;
+  font-size: 14px;
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
   color: var(--mf-ink);
@@ -117,8 +114,8 @@
 }
 
 .fairbooru #content[data-section="rules"] summary {
-  padding-block: 10px;
-  font-weight: 800;
+  padding-block: 7px;
+  font-weight: bold;
   color: var(--mf-accent);
   cursor: pointer;
 }
@@ -128,12 +125,12 @@
 }
 
 .fairbooru #content[data-section="rules"] .rule__example .walloftext {
-  padding-bottom: 16px;
+  padding-bottom: 9px;
 }
 
 .fairbooru #content[data-section="rules"] .rule__footer {
-  gap: 8px;
-  padding: 10px var(--rule-inset);
+  gap: 6px;
+  padding: 5px var(--rule-inset);
   border-top: 1px solid var(--mf-line);
 }
 
@@ -141,22 +138,31 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-width: 32px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: 1px solid var(--mf-line);
-  border-radius: 8px;
-  background: var(--mf-tile);
+  background: var(--mf-shade);
   color: var(--mf-accent);
   text-decoration: none;
 }
 
 .fairbooru #content[data-section="rules"] .button .small-text {
-  font-size: 14px;
+  font-size: 12px;
 }
 
 .fairbooru #content[data-section="rules"] .rule__footer .button:hover {
-  background: var(--mf-shade);
+  background: var(--mf-band);
   border-color: var(--mf-accent);
   color: var(--mf-ink);
+}
+
+@media (pointer: coarse) {
+  .fairbooru #content[data-section="rules"] .rule__footer .button,
+  .fairbooru #content[data-section="rules"] > .block a,
+  .fairbooru #content[data-section="rules"] summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding-block: 12px;
+  }
 }

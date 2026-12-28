@@ -1,361 +1,101 @@
-/* The framed prints share the archive's existing filtered image renderer. */
-body.fairbooru .mf-results,
-body.fairbooru .mf-heading,
-body.fairbooru .mf-downloads {
+/* The stock media list supplies square thumbnails and the caption strip. */
+.fairbooru .mf-print {
+  min-width: 0;
+  background: var(--mf-thumb);
+}
+
+.fairbooru a.mf-caption {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.85rem;
+  gap: 5px;
+  box-sizing: border-box;
+  padding-inline: 5px;
+  height: var(--media-box-header-height);
+  font-weight: normal;
 }
 
-body.fairbooru .mf-results,
-body.fairbooru .mf-albums > .mf-heading {
-  margin-bottom: var(--mf-gap);
-  min-height: 44px;
-  padding: 0;
-  color: var(--mf-ink);
-  background: transparent;
-  line-height: 1.3;
-}
-
-body.fairbooru .mf-heading h1 {
-  margin: 0;
-  color: var(--mf-ink);
-  font-family: var(--mf-heading), sans-serif;
-  font-size: clamp(24px, 3vw, 31px);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-body.fairbooru .mf-listing:not(.mf-scrapbook) .mf-heading {
-  flex: 1 1 120px;
-  min-width: 0;
-}
-
-body.fairbooru .mf-count {
-  color: var(--mf-muted);
-  font-size: 13px;
-}
-
-body.fairbooru .mf-empty {
-  display: grid;
-  justify-items: center;
-  gap: 1rem;
-  padding: clamp(3rem, 10vw, 8rem) 1rem;
-  text-align: center;
-  color: var(--mf-muted);
-}
-
-body.fairbooru .mf-empty i {
-  font-size: 38px;
+.mf-caption strong {
   color: var(--mf-accent);
 }
 
-/* The image, credit and visibility keep the same positions in both themes. */
-body.fairbooru .mf-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr));
-  gap: var(--mf-gap);
-}
-
-body.fairbooru .mf-print {
-  position: relative;
-  min-width: 0;
-  border-radius: 10px;
-  background: var(--mf-tile);
-  box-shadow: 0 0 0 1px var(--mf-line);
-  container-type: inline-size;
-}
-
-body.fairbooru .mf-print:hover,
-body.fairbooru .mf-print:focus-within {
-  outline: 2px solid var(--mf-accent);
-  outline-offset: 2px;
-}
-
-body.fairbooru .mf-frame {
-  height: clamp(175px, 20vw, 240px);
-  background: var(--mf-shade);
+.mf-credit {
   overflow: hidden;
-  border-radius: 12px 12px 0 0;
-  text-align: center;
+  text-overflow: ellipsis;
 }
 
-body.fairbooru .mf-frame .image-container,
-body.fairbooru .mf-frame picture img,
-body.fairbooru .mf-frame video {
+.mf-visibility {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  white-space: nowrap;
+  color: var(--mf-muted);
+}
+
+.mf-visibility[data-visibility="private"] {
+  color: var(--mf-lock);
+}
+
+.mf-caption .mf-visibility {
+  flex: none;
+  margin-left: auto;
+}
+
+/* Keep the full label for assistive technology and on the image page. */
+.mf-caption .mf-visibility span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.fairbooru .mf-print .image-container {
+  position: absolute;
+  inset: 0;
+}
+
+.fairbooru :is(.mf-print, .mf-frame) .image-container :is(a, picture, img, video) {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-body.fairbooru .mf-caption {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  grid-template-areas: "credit visibility" "meta meta";
-  align-items: center;
-  gap: 3px 8px;
-  padding: 9px 12px 10px;
-  color: var(--mf-muted);
-  font-size: 12px;
-  line-height: 1.4;
-  text-decoration: none;
+.mf-count,
+.mf-info .mf-visibility {
+  font-size: 13px;
 }
 
-body.fairbooru .mf-credit,
-body.fairbooru .mf-meta {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 7px;
+.mf-pages:empty {
+  display: none;
 }
 
-body.fairbooru .mf-credit {
-  grid-area: credit;
-  min-height: 23px;
-  color: var(--mf-ink);
-  font-size: 14px;
-  font-weight: 800;
-}
-
-body.fairbooru .mf-credit i {
-  color: var(--mf-accent);
-  font-size: 12px;
-}
-
-body.fairbooru .mf-caption:hover .mf-credit {
-  color: var(--mf-accent);
-}
-
-body.fairbooru .mf-meta {
-  grid-area: meta;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-}
-
-body.fairbooru .mf-credit span,
-body.fairbooru .mf-meta span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-body.fairbooru .mf-subjects {
-  flex: 1 1 0;
-  padding-left: 7px;
-  border-left: 1px solid var(--mf-line);
-}
-
-body.fairbooru .mf-visibility {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--mf-muted);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-body.fairbooru .mf-caption .mf-visibility {
-  grid-area: visibility;
-  justify-self: end;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-
-body.fairbooru .mf-visibility[data-visibility="private"] {
-  border-radius: 6px;
-  padding: 3px 6px;
-  background: var(--mf-lockbg);
-  color: var(--mf-lock);
-}
-
-body.fairbooru .mf-pages {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--mf-gap);
-}
-
-body.fairbooru .mf-pages a {
-  padding-block: 14px;
-  font-weight: 800;
-}
-
-body.fairbooru .mf-detail .mf-frame {
-  height: clamp(260px, 63vh, 980px);
-  border-radius: 10px;
-}
-
-body.fairbooru .mf-info {
-  display: flex;
-  gap: 10px 16px;
+.mf-info {
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 14px;
 }
 
-body.fairbooru[data-archive-theme="soiree"] .mf-frame {
-  background: #100f17;
+.mf-downloads {
+  display: flex;
+  justify-content: center;
 }
 
-/* The scrapbook stays on gallery pages. Dark mode uses tinted paper. */
-body.fairbooru .mf-scrapbook {
-  --mf-page: #fbf3e0;
-  --mf-tab: #e9b7a9;
-  padding: 0 var(--mf-gap) var(--mf-gap);
-  background-color: var(--mf-page);
-  background-image: radial-gradient(#b4905f30 0.75px, transparent 0.75px);
-  background-size: 11px 11px;
-  border-radius: 12px;
-}
-
-body.fairbooru[data-archive-theme="soiree"] .mf-scrapbook {
-  --mf-page: #302833;
-  --mf-tile: #403541;
-}
-
-body.fairbooru .mf-scrapbook h1 {
-  font:
-    italic bold 28px/1.15 "Georgia",
-    serif;
-}
-
-body.fairbooru[data-archive-theme="soiree"] .mf-heading h1 {
-  color: var(--mf-accent);
-}
-
-body.fairbooru .mf-sticker {
-  width: 64px;
-  height: 74px;
-  object-fit: contain;
-  transform: rotate(8deg);
-  filter: drop-shadow(0 3px 2px #5638102e);
-}
-
-body.fairbooru .mf-folders {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
-  gap: var(--mf-gap);
-  list-style: none;
-  margin: 0;
+.fairbooru .mf-frame {
+  background: var(--mf-thumb);
   padding: 0;
 }
 
-body.fairbooru .mf-folders a {
-  display: grid;
-  gap: 5px;
-  position: relative;
-  padding: 1rem;
-  margin-top: 12px;
-  border-radius: 0 7px 7px;
-  color: var(--mf-ink);
-  overflow-wrap: anywhere;
+.fairbooru .mf-frame .image-container {
+  height: clamp(260px, 63vh, 980px);
 }
 
-body.fairbooru .mf-folders a:before {
-  content: "";
-  position: absolute;
-  bottom: 100%;
-  background: var(--mf-tab);
-  border-radius: 7px 10px 0 0;
-  width: 36%;
-  height: 12px;
-}
-
-body.fairbooru .mf-folders span {
-  font-size: 13px;
-  color: var(--mf-muted);
-}
-
-body.fairbooru .mf-folders a:hover strong {
-  text-decoration: underline;
-}
-
-body.fairbooru .mf-scrapbook .mf-grid {
-  row-gap: calc(var(--mf-gap) + 12px);
-}
-
-body.fairbooru .mf-scrapbook .mf-print,
-body.fairbooru .mf-folders a {
-  background: var(--mf-tile);
-  box-shadow: 0 3px 7px #68461928;
-}
-
-body.fairbooru .mf-scrapbook .mf-print {
-  padding: 7px 7px 0;
-  border-radius: 2px;
-}
-
-body.fairbooru .mf-scrapbook .mf-frame {
-  border-radius: 0;
-}
-
-body.fairbooru .mf-scrapbook .mf-caption {
-  padding-inline: 0;
-}
-
-body.fairbooru .mf-scrapbook .mf-print:nth-child(odd):before {
-  content: "";
-  width: 52px;
-  height: 15px;
-  position: absolute;
-  z-index: 1;
-  left: calc(50% - 26px);
-  top: -6px;
-  transform: rotate(-5deg);
-  background: var(--mf-tab);
-  opacity: 0.9;
-  pointer-events: none;
-}
-
-body.fairbooru .mf-scrapbook .mf-print:nth-child(4n + 3),
-body.fairbooru .mf-folders li:nth-child(3n + 2) {
-  --mf-tab: #9accc1;
-}
-
-body.fairbooru .mf-scrapbook .mf-print:nth-child(6n + 5),
-body.fairbooru .mf-folders li:nth-child(3n) {
-  --mf-tab: #f4d68d;
-}
-
-@container (max-width: 202px) {
-  body.fairbooru .mf-caption {
-    grid-template-areas: "credit credit" "meta visibility";
-    padding: 5px 8px 8px;
-    gap: 1px 4px;
-    grid-template-rows: 23px 23px;
-  }
-
-  body.fairbooru .mf-subjects {
-    display: none;
-  }
-}
-
-@media (max-width: 600px) {
-  body.fairbooru .mf-grid {
-    display: grid;
+@media (max-width: 480px) {
+  .mf-listing .media-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  body.fairbooru .mf-frame {
-    height: 40vw;
-  }
-
-  body.fairbooru .mf-sticker {
-    width: 44px;
-    height: 52px;
-  }
-
-  body.fairbooru .mf-results .mf-heading {
-    gap: 2px 9px;
-  }
-
-  body.fairbooru .mf-count {
+  .mf-downloads {
     flex-basis: 100%;
-    font-size: 12px;
-  }
-
-  body.fairbooru .mf-detail .mf-frame {
-    height: min(85vw, 55vh);
+    order: 1;
+    background: var(--mf-shade);
   }
 }

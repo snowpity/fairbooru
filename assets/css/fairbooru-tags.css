@@ -1,43 +1,46 @@
-/* Compact archive panels keep the artwork and its metadata in reading order. */
+/* Description, tag editor and tag index follow Philomena's block spacing. */
 .fairbooru .mf-panel {
-  position: relative;
   background: var(--mf-tile);
   border: 1px solid var(--mf-line);
-  border-radius: 8px;
-  margin-top: var(--mf-gap);
+  margin-block: var(--block-spacing);
 }
 
-.fairbooru .mf-panel h2 {
+.fairbooru .mf-panel h2,
+.fairbooru .mf-tag-editor summary {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  min-height: 42px;
+  gap: 6px;
+  padding: 0 8px;
+  min-height: var(--block-header-height);
   margin: 0;
   color: var(--mf-ink);
-  background: var(--mf-shade);
-  border-radius: 7px 7px 0 0;
-  font: 800 16px/1.4 var(--font-family-base);
+  background: var(--mf-band);
+  font-size: 14px;
+  line-height: 1.3;
 }
 
 .fairbooru .mf-description {
-  padding: 12px 14px;
+  padding: 7px 8px;
   margin: 0;
-  line-height: 1.55;
+  line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Let the heading size the space beside Edit. The open form spans the panel. */
+.fairbooru .mf-panel h2:has(+ .mf-tag-editor) {
+  float: inline-start;
 }
 
 .fairbooru .mf-tag-editor summary {
-  position: absolute;
-  top: 0;
-  left: 96px;
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 42px;
   color: var(--mf-accent);
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: bold;
   cursor: pointer;
+}
+
+.fairbooru .mf-tag-editor summary::-webkit-details-marker {
+  display: none;
 }
 
 .fairbooru .mf-tag-editor summary:hover,
@@ -46,55 +49,59 @@
 }
 
 .fairbooru .mf-tag-editor form {
-  padding: 14px;
+  clear: both;
+  padding: 8px;
   border-bottom: 1px solid var(--mf-line);
+}
+
+.fairbooru .mf-tag-editor textarea {
+  display: block;
+  height: auto;
+  margin-block: 4px;
+  line-height: 1.4;
+}
+
+.fairbooru .mf-tag-editor small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--mf-muted);
 }
 
 .fairbooru .mf-tag-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px;
+  gap: 5px 6px;
+  padding: 7px 8px;
 }
 
 /* Names follow the booru palette. Counts use the same hue with a stronger tint. */
 .fairbooru .mf-tag {
-  --tag-light: #16623a;
-  --tag-dark: #87df9c;
-  --tag-color: var(--tag-light);
-  --tag-tint: 8%;
-  --tag-count-tint: 16%;
+  --tag-color: #7ee293;
   display: inline-flex;
+  min-width: 0;
   max-width: 100%;
   color: var(--tag-color);
-  background: color-mix(in srgb, var(--tag-color) var(--tag-tint), var(--mf-tile));
-  border: 1px solid color-mix(in srgb, var(--tag-color) 32%, var(--mf-tile));
-  border-radius: 4px;
-  font-size: 14px;
-  font-weight: 800;
+  background: color-mix(in srgb, var(--tag-color) 8%, var(--mf-tile));
+  border: 1px solid color-mix(in srgb, var(--tag-color) 38%, var(--mf-tile));
+  font-weight: bold;
   line-height: 1.4;
   text-decoration: none;
 }
 
-.fairbooru[data-archive-theme="soiree"] .mf-tag {
-  --tag-color: var(--tag-dark);
-  --tag-tint: 7%;
-  --tag-count-tint: 19%;
-}
-
 .fairbooru .mf-tag span {
   min-width: 0;
-  padding: 4px 7px;
+  padding: 2px 5px;
+  overflow-wrap: anywhere;
 }
 
 .fairbooru .mf-tag .mf-tag-count {
   display: flex;
   align-items: center;
   flex: none;
-  background: color-mix(in srgb, var(--tag-color) var(--tag-count-tint), var(--mf-tile));
+  background: color-mix(in srgb, var(--tag-color) 20%, var(--mf-tile));
   color: var(--mf-ink);
   font-variant-numeric: tabular-nums;
-  font-weight: bold;
+  font-weight: normal;
 }
 
 .fairbooru .mf-tag:hover,
@@ -108,41 +115,53 @@
 }
 
 .fairbooru .mf-tag[data-tag-category="public"] {
-  --tag-light: #574960;
-  --tag-dark: #ddd1e7;
+  --tag-color: var(--mf-muted);
 }
 
 .fairbooru .mf-tag[data-tag-category="private"],
 .fairbooru .mf-tag[data-tag-category="error"] {
-  --tag-light: #982344;
-  --tag-dark: #ffa0b9;
+  --tag-color: var(--mf-lock);
 }
 
 .fairbooru .mf-tag[data-tag-category="rating"] {
-  --tag-light: #125699;
-  --tag-dark: #83c6ff;
+  --tag-color: #7ec4ff;
 }
 
 .fairbooru .mf-tag[data-tag-category="origin"] {
-  --tag-light: #5535ac;
-  --tag-dark: #b7abff;
+  --tag-color: #bbaaff;
 }
 
 .fairbooru .mf-tag[data-tag-category="character"],
 .fairbooru .mf-tag[data-tag-category="oc"] {
-  --tag-light: #026370;
-  --tag-dark: #65d9e5;
+  --tag-color: #62d5ea;
 }
 
 .fairbooru .mf-tag[data-tag-category="species"],
 .fairbooru .mf-tag[data-tag-category="body-type"] {
-  --tag-light: #943c15;
-  --tag-dark: #ff9e76;
+  --tag-color: #ff985d;
 }
 
 .fairbooru .mf-tag[data-tag-category="content-official"],
 .fairbooru .mf-tag[data-tag-category="content-fanmade"],
 .fairbooru .mf-tag[data-tag-category="spoiler"] {
-  --tag-light: #71530a;
-  --tag-dark: #f8d36f;
+  --tag-color: #f8d36f;
+}
+
+@media (max-width: 510px) {
+  .fairbooru .mf-tag {
+    font-size: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .fairbooru .mf-tag span {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+  }
+
+  .fairbooru .mf-panel h2:has(+ .mf-tag-editor),
+  .fairbooru .mf-tag-editor summary {
+    min-height: 44px;
+  }
 }

@@ -22,11 +22,11 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     body = html_response(response, 200)
     assert get_resp_header(response, "content-type") == ["text/html; charset=utf-8"]
     assert body =~ ~s(id="container")
-    assert body =~ ~s(class="mf-header")
-    assert body =~ ~s(class="mf-nav")
-    assert body =~ ~s(data-archive-theme="fair-flyer")
-    assert body =~ ~s(aria-label="Soirée dark mode")
-    assert body =~ ~s(aria-pressed="false")
+    assert body =~ ~s(class="header mf-header")
+    assert body =~ ~s(class="header header--secondary mf-nav")
+    assert body =~ ~s(name="color-scheme")
+    refute body =~ "mf-theme"
+    refute body =~ "data-archive-theme"
     assert body =~ ~s(id="content")
     assert body =~ ~s(id="footer")
     assert body =~ ~s(/css/application.css)
@@ -54,17 +54,19 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     end
   end
 
-  test "only the exact Soirée preference changes the archive theme", %{conn: conn} do
-    for {value, theme} <- [{"soiree", "soiree"}, {"other", "fair-flyer"}] do
+  test "Evening Plum ignores old appearance cookies", %{conn: conn} do
+    for value <- ["dark", "soiree", "fair-flyer", "light", "other"] do
       body =
         conn
         |> put_req_cookie("fairbooru_theme", value)
         |> get("/galleries")
         |> html_response(200)
 
-      assert body =~ ~s(data-archive-theme="#{theme}")
-      assert body =~ ~s(aria-pressed="#{theme == "soiree"}")
-      assert body =~ "mf-scrapbook"
+      assert body =~ ~s(content="dark")
+      refute body =~ "mf-theme"
+      refute body =~ "data-archive-theme"
+      assert body =~ ~s(class="block mf-albums")
+      refute body =~ "mf-scrapbook"
       refute body =~ "Include private"
       refute body =~ "Submit art"
     end
@@ -83,7 +85,12 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     grid = get(conn, "/images", %{"q" => "stars"}) |> html_response(200)
     assert grid =~ ~s(class="mf-credit")
     assert grid =~ ~s(>blue_pencil</span>)
-    assert grid =~ ~s(>sky dancer</span>)
+    assert grid =~ ~s(class="media-list")
+
+    assert grid =~
+             ~r/media-box__header.*?blue_pencil.*?data-visibility="public".*?media-box__content/s
+
+    assert grid =~ "oc:sky dancer"
     assert grid =~ ~s(data-visibility="public")
     refute grid =~ "Include private"
 
@@ -106,13 +113,17 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     refute index =~ "poster"
   end
 
-  test "a caption without character tags does not repeat the artist in its subjects", %{
+  test "compact captions prefer the artist, then characters, then a subject", %{
     conn: conn
   } do
     image_fixture(visibility: "public", tags: "safe, artist:blue_pencil, panorama")
+    image_fixture(visibility: "public", tags: "safe, oc:sky dancer, panorama")
+    image_fixture(visibility: "public", tags: "safe, oc, panorama")
     grid = get(conn, "/images", %{"q" => "panorama"}) |> html_response(200)
     assert grid =~ ~s(>blue_pencil</span>)
-    assert grid =~ ~s(class="mf-subjects">panorama</span>)
+    assert grid =~ ~s(class="mf-credit">sky dancer</span>)
+    assert grid =~ ~s(class="mf-credit">panorama</span>)
+    refute grid =~ "mf-subjects"
   end
 
   test "archive listings render empty states", %{

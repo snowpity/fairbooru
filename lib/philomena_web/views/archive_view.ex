@@ -31,14 +31,11 @@ defmodule PhilomenaWeb.ArchiveView do
     artists = for "artist:" <> artist <- labels, artist != "", do: artist
     characters = for "oc:" <> character <- labels, character != "", do: character
 
-    subjects =
-      if characters == [] do
-        Enum.reject(labels, &(&1 in ["safe", "oc"] or String.starts_with?(&1, "artist:")))
-      else
-        characters
-      end
-
-    {Enum.join(Enum.sort(artists), ", "), Enum.join(Enum.sort(subjects), " · ")}
+    cond do
+      artists != [] -> Enum.join(Enum.sort(artists), ", ")
+      characters != [] -> Enum.join(Enum.sort(characters), " · ")
+      true -> Enum.find(labels, "Image", &(&1 not in ["safe", "oc"]))
+    end
   end
 
   # New archive tags may not yet have a catalog category. Use the same

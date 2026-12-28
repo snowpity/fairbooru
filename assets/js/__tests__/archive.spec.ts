@@ -119,41 +119,15 @@ describe('Fairbooru volunteer links', () => {
   });
 });
 
-describe('Mare Fair appearance', () => {
+describe('Archive account menu', () => {
   beforeEach(() => {
     vi.resetModules();
-    history.replaceState(null, '', '/fairbooru/images');
-    document.body.dataset.basePath = '/fairbooru';
-    document.body.dataset.archiveTheme = 'fair-flyer';
     document.body.innerHTML = `
-      <button class="mf-theme" aria-pressed="false" hidden></button>
       <details class="mf-account"><summary>Account</summary><button>Sign out</button></details>`;
   });
 
   afterEach(() => {
-    document.cookie = 'fairbooru_theme=; Path=/fairbooru; Max-Age=0';
-    history.replaceState(null, '', '/');
-    delete document.body.dataset.basePath;
-    delete document.body.dataset.archiveTheme;
     document.body.innerHTML = '';
-  });
-
-  it('switches in place and remembers Soirée only within the archive mount', async () => {
-    await vi.importActual('../archive');
-    const button = document.querySelector<HTMLButtonElement>('.mf-theme')!;
-    expect(button.hidden).toBe(false);
-    button.click();
-    expect(document.body.dataset.archiveTheme).toBe('soiree');
-    expect(button.getAttribute('aria-pressed')).toBe('true');
-    expect(button.title).toBe('Switch to Fair Flyer');
-    expect(document.cookie).toContain('fairbooru_theme=soiree');
-    history.replaceState(null, '', '/');
-    expect(document.cookie).not.toContain('fairbooru_theme');
-    history.replaceState(null, '', '/fairbooru/images');
-    button.click();
-    expect(document.cookie).not.toContain('fairbooru_theme');
-    expect(document.body.dataset.archiveTheme).toBe('fair-flyer');
-    expect(button.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('closes the account menu on Escape and outside clicks', async () => {

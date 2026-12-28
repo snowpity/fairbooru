@@ -11,12 +11,6 @@ defmodule PhilomenaWeb.LayoutView do
 
   @themes Settings.themes()
 
-  def archive_theme(conn) do
-    if Conn.fetch_cookies(conn).cookies["fairbooru_theme"] == "soiree",
-      do: "soiree",
-      else: "fair-flyer"
-  end
-
   def archive_asset(conn, name) do
     PhilomenaWeb.ArchivePaths.path(conn, static_path(conn, "/css/fairbooru/" <> name))
   end
