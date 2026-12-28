@@ -1,15 +1,17 @@
 defmodule Philomena.ThumbnailWorker do
+  alias Philomena.Archive
   alias Philomena.Events
   alias Philomena.Images.Thumbnailer
   alias Philomena.Images
 
   def perform(image_id) do
     Thumbnailer.generate_thumbnails(image_id)
+    image = Images.load_image_for_reindex!(image_id)
 
-    Events.broadcast(%Events.ImageProcess{image_id: image_id})
+    if Archive.publicly_visible?(image) do
+      Events.broadcast(%Events.ImageProcess{image_id: image_id})
+    end
 
-    image_id
-    |> Images.load_image_for_reindex!()
-    |> Images.reindex_image()
+    Images.reindex_image(image)
   end
 end

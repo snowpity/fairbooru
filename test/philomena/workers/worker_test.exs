@@ -73,19 +73,47 @@ defmodule Philomena.WorkerTest do
     end)
   end
 
-  test "the thumbnail worker generates media, broadcasts completion, and reindexes" do
-    image = %Image{id: 321}
+  test "the thumbnail worker broadcasts completion for a public, eligible image" do
+    :ok = Events.subscribe_events()
+    image = image_fixture(visibility: "public")
+    assert_thumbnail_job(image)
+    assert_receive %Events.ImageProcess{image_id: id} when id == image.id
+  end
+
+  test "the thumbnail worker reindexes without announcing ineligible or private images" do
+    :ok = Events.subscribe_events()
+    unpublished = image_fixture(visibility: "public")
+    Repo.update!(change(unpublished, visibility: "private"))
+    filtered = image_fixture(visibility: "public", tags: "filtered")
+
+    Philomena.Filters.default_filter()
+    |> change(hidden_tag_ids: [hd(filtered.tags).id])
+    |> Repo.update!()
+
+    for image <- [
+          unpublished,
+          filtered,
+          image_fixture(visibility: "private", approved: true),
+          image_fixture(visibility: "public", approved: false),
+          image_fixture(visibility: "public", hidden_from_users: true),
+          image_fixture(visibility: "public", archive_deleted_at: ~U[2026-01-01 00:00:00Z])
+        ] do
+      assert_thumbnail_job(image)
+    end
+
+    refute_receive %Events.ImageProcess{}
+  end
+
+  defp assert_thumbnail_job(image) do
     patch(Thumbnailer, :generate_thumbnails, :ok)
     patch(Images, :load_image_for_reindex!, image)
     patch(Images, :reindex_image, image)
-    :ok = Events.subscribe_events()
 
-    image = ThumbnailWorker.perform(image.id)
+    assert ^image = ThumbnailWorker.perform(image.id)
 
     assert_exact_call(Thumbnailer, :generate_thumbnails, [image.id])
     assert_exact_call(Images, :load_image_for_reindex!, [image.id])
     assert_exact_call(Images, :reindex_image, [image])
-    assert_receive %Events.ImageProcess{image_id: 321}
   end
 
   test "the purge worker passes the complete file list to the purge operation" do
