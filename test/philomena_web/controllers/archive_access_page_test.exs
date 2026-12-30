@@ -35,7 +35,7 @@ defmodule PhilomenaWeb.ArchiveAccessPageTest do
   test "programmatic requests keep their status and plain response", %{conn: conn} do
     for accept <- ["*/*", "application/json", "application/json, text/html;q=0.0"] do
       client = put_req_header(conn, "accept", accept)
-      assert response(get(client, "/account/developer"), 403) == "Developer access required."
+      assert text_response(get(client, "/account/developer"), 403) == "Developer access required."
       assert response(get(client, "/account/binding"), 401) == ""
     end
   end

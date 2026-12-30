@@ -40,7 +40,7 @@ defmodule PhilomenaWeb.ArchiveAccessPage do
         layout: {LayoutView, "archive.html"}
       )
     else
-      send_resp(conn, status, fallback)
+      conn |> put_status(status) |> text(fallback)
     end
   end
 
