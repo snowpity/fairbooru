@@ -96,6 +96,8 @@ defmodule PhilomenaWeb.ArchiveRouter do
 
   scope "/", PhilomenaWeb do
     pipe_through [:browser, :member_state, :attributed, :viewer]
+    get "/account", ArchiveController, :account
+    get "/profile", ArchiveController, :account
     get "/account/binding", WorkspaceController, :reference
     get "/account/developer", DeveloperKeyController, :show
     post "/account/developer", DeveloperKeyController, :create

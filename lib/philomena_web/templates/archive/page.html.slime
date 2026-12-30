@@ -1,6 +1,9 @@
 = case @section do
+  - :account ->
+    = render "_account.html", conn: @conn
+
   - :login ->
-    = if Philomena.Archive.Janny.enabled?() do
+    = if Philomena.Archive.Janny.enabled?() and @conn.params["next"] != "developer" do
       = render "_volunteer.html", assigns
     - else
       = render "_workspace.html", assigns

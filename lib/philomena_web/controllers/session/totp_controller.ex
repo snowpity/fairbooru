@@ -35,7 +35,7 @@ defmodule PhilomenaWeb.Session.TotpController do
   defp require_pending_workspace_factor(%{private: %{workspace_auth: true}} = conn, _opts) do
     case conn.assigns do
       %{current_user: %{otp_required_for_login: true}, totp_valid?: false} -> conn
-      _ -> conn |> send_resp(403, "") |> halt()
+      _ -> conn |> PhilomenaWeb.ArchiveAccessPage.respond(403, "") |> halt()
     end
   end
 

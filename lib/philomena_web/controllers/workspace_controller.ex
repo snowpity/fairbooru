@@ -3,19 +3,25 @@ defmodule PhilomenaWeb.WorkspaceController do
 
   alias Philomena.{Users, Workspace}
   alias Philomena.Archive.Janny
-  alias PhilomenaWeb.UserAuth
+  alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths, UserAuth}
 
   plug :private_response
 
   def request(%{method: "POST"} = conn, _params) do
     conn = UserAuth.clear_login(conn)
+    next = ArchivePaths.valid_next(Map.get(conn.body_params, "next"))
 
     case Workspace.authorize() do
       {:ok, url, flow} ->
-        conn |> put_session(:workspace_flow, flow) |> redirect(external: url)
+        conn
+        |> put_session(:workspace_flow, flow)
+        |> put_session(:archive_next, next)
+        |> redirect(external: url)
 
       {:error, :unavailable} ->
-        send_resp(conn, 503, "Workspace sign-in is unavailable.")
+        conn
+        |> assign(:archive_next, next)
+        |> ArchiveAccessPage.respond(503, "Workspace sign-in is unavailable.", :offline)
     end
   end
 
@@ -24,7 +30,12 @@ defmodule PhilomenaWeb.WorkspaceController do
 
   def callback(conn, params) do
     flow = get_session(conn, :workspace_flow)
-    conn = delete_session(conn, :workspace_flow)
+
+    conn =
+      conn
+      |> assign(:archive_next, get_session(conn, :archive_next))
+      |> delete_session(:archive_next)
+      |> delete_session(:workspace_flow)
 
     with {:ok, identity} <- Workspace.authenticate(flow, params),
          {:ok, kind, version} <- workspace_access(identity.subject),
@@ -33,7 +44,7 @@ defmodule PhilomenaWeb.WorkspaceController do
     else
       {:error, :unauthorized} ->
         Workspace.discard_flow(flow)
-        send_resp(conn, 403, "Workspace sign-in was not accepted.")
+        ArchiveAccessPage.respond(conn, 403, "Workspace sign-in was not accepted.", :workspace)
     end
   end
 
@@ -56,11 +67,21 @@ defmodule PhilomenaWeb.WorkspaceController do
     end
   end
 
-  def reference(%{assigns: %{workspace_authenticated?: true, current_user: user}} = conn, _) do
-    json(conn, %{issuer: Workspace.issuer(), subject: user.google_subject})
-  end
+  def reference(conn, _) do
+    cond do
+      ArchiveAccessPage.html?(conn) ->
+        redirect(conn, to: ArchivePaths.path(conn, "/account"))
 
-  def reference(conn, _params), do: send_resp(conn, 401, "")
+      conn.assigns[:workspace_authenticated?] ->
+        json(conn, %{
+          issuer: Workspace.issuer(),
+          subject: conn.assigns.current_user.google_subject
+        })
+
+      true ->
+        send_resp(conn, 401, "")
+    end
+  end
 
   defp private_response(conn, _opts) do
     conn

@@ -7,7 +7,7 @@ Send the page that fits the task. Each PDF prints on one sheet of US Letter pape
 | New artists          | [Sign in, upload a file or import art from Derpibooru](../../output/pdf/fairbooru-artists.pdf)   |
 | Archive users        | [Find, tag and change the visibility of artwork](../../output/pdf/fairbooru-artwork.pdf)         |
 | Art leads and admins | [Invite artists and manage team access in Janny Tools](../../output/pdf/fairbooru-access.pdf)    |
-| Website developers   | [Use the API and display credits on imported artwork](../../output/pdf/fairbooru-developers.pdf) |
+| Website developers   | [Sign in, get an API key and display artwork credits](../../output/pdf/fairbooru-developers.pdf) |
 
 ## Keeping the guides current
 

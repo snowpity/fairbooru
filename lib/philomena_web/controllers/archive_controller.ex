@@ -1,7 +1,7 @@
 defmodule PhilomenaWeb.ArchiveController do
   use PhilomenaWeb, :controller
   alias Philomena.{Archive, Images}
-  alias PhilomenaWeb.{ArchivePaths, ArchiveView}
+  alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths, ArchiveView}
 
   plug :developer_scope when action in [:index, :gallery, :galleries, :tags, :random, :featured]
 
@@ -11,6 +11,14 @@ defmodule PhilomenaWeb.ArchiveController do
   defp developer_scope(conn, _opts), do: conn
 
   def login(conn, _params), do: page(conn, :login)
+
+  def account(%{assigns: %{archive_authenticated?: true}} = conn, _params) do
+    conn
+    |> assign(:page_title, "My account")
+    |> page(:account)
+  end
+
+  def account(conn, _params), do: ArchiveAccessPage.respond(conn, 401, "")
 
   def index(conn, params), do: listing(conn, params, :images)
   def gallery(conn, %{"id" => id} = params), do: listing(conn, params, {:gallery, id})
@@ -239,27 +247,50 @@ defmodule PhilomenaWeb.ArchiveController do
   defp receipt(conn, error, _message), do: failure(conn, error)
 
   defp failure(conn, {:error, reason}) when reason in [:unauthorized, :ban, :forced_filter],
-    do: send_resp(conn, 403, "Not permitted.")
+    do: ArchiveAccessPage.respond(conn, 403, "Not permitted.")
 
-  defp failure(conn, {:error, :not_found}), do: send_resp(conn, 404, "Not found.")
-  defp failure(conn, {:error, :rate_limited}), do: send_resp(conn, 429, "Please try again later.")
+  defp failure(conn, {:error, :not_found}),
+    do: ArchiveAccessPage.respond(conn, 404, "Not found.", :missing)
+
+  defp failure(conn, {:error, :rate_limited}),
+    do: ArchiveAccessPage.respond(conn, 429, "Please try again later.", :limited)
 
   defp failure(conn, {:error, :confirmation_required}),
     do:
-      send_resp(
+      ArchiveAccessPage.respond(
         conn,
         422,
-        "Please go back and confirm that anyone may view and download this artwork."
+        "Please go back and confirm that anyone may view and download this artwork.",
+        :invalid
       )
 
   defp failure(conn, {:error, :invalid_visibility}),
-    do: send_resp(conn, 422, "Choose Private or Public.")
+    do: ArchiveAccessPage.respond(conn, 422, "Choose Private or Public.", :invalid)
 
   defp failure(conn, {:error, reason})
-       when reason in [:invalid_search, :invalid_pagination, :invalid],
-       do: send_resp(conn, 400, "Invalid request or unsupported search.")
+       when reason in [:invalid_search, :invalid_pagination],
+       do: ArchiveAccessPage.respond(conn, 400, "Invalid request or unsupported search.", :search)
 
-  def unavailable(conn, _params),
+  defp failure(conn, {:error, :invalid}),
+    do: ArchiveAccessPage.respond(conn, 400, "Invalid request or unsupported search.", :invalid)
+
+  # Unknown API, media and write routes must never fall through to a login page.
+  def unavailable(%{method: "GET", path_info: [first | _]} = conn, _params)
+      when first not in ["api", "img", "themes"] do
+    if ArchiveAccessPage.html?(conn) do
+      conn
+      |> fetch_session()
+      |> fetch_flash()
+      |> put_secure_browser_headers()
+      |> ArchiveAccessPage.respond(404, "", :missing)
+    else
+      empty_not_found(conn)
+    end
+  end
+
+  def unavailable(conn, _params), do: empty_not_found(conn)
+
+  defp empty_not_found(conn),
     do: conn |> put_resp_header("cache-control", "no-store") |> send_resp(404, "")
 
   defp page(conn, section, data \\ %{}) do

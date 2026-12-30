@@ -2,7 +2,7 @@ defmodule PhilomenaWeb.DeveloperKeyController do
   use PhilomenaWeb, :controller
 
   alias Philomena.Archive.DeveloperKeys
-  alias PhilomenaWeb.ArchivePaths
+  alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths}
 
   plug :require_workspace
 
@@ -35,7 +35,7 @@ defmodule PhilomenaWeb.DeveloperKeyController do
   defp require_workspace(%{assigns: %{workspace_authenticated?: true}} = conn, _opts), do: conn
   defp require_workspace(conn, _opts), do: conn |> denied() |> halt()
 
-  defp denied(conn), do: send_resp(conn, 403, "Developer access required.")
+  defp denied(conn), do: ArchiveAccessPage.respond(conn, 403, "Developer access required.")
 
   defp page(conn, issued_at, token) do
     render(conn, "show.html",

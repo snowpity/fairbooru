@@ -3,13 +3,15 @@ defmodule PhilomenaWeb.VolunteerController do
 
   alias Philomena.Archive.Janny
   alias Philomena.Volunteers
-  alias PhilomenaWeb.{ArchivePaths, UserAuth}
+  alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths, UserAuth}
 
   plug :enabled
   plug :throttle
 
   defp enabled(conn, _opts) do
-    if Janny.enabled?(), do: conn, else: conn |> send_resp(404, "") |> halt()
+    if Janny.enabled?(),
+      do: conn,
+      else: conn |> ArchiveAccessPage.respond(404, "", :missing) |> halt()
   end
 
   def invitation(conn, _params), do: page(conn, :invitation)
@@ -21,7 +23,10 @@ defmodule PhilomenaWeb.VolunteerController do
 
     case Volunteers.authenticate(attrs["email"], attrs["password"]) do
       {:ok, user, subject, version} ->
-        conn |> UserAuth.clear_login() |> UserAuth.log_in_volunteer(user, subject, version)
+        conn
+        |> UserAuth.clear_login()
+        |> assign(:archive_next, ArchivePaths.valid_next(Map.get(conn.body_params, "next")))
+        |> UserAuth.log_in_volunteer(user, subject, version)
 
       :error ->
         conn
@@ -129,7 +134,7 @@ defmodule PhilomenaWeb.VolunteerController do
          email_allowed?(action, email) do
       conn
     else
-      conn |> send_resp(429, "Please try again later.") |> halt()
+      conn |> ArchiveAccessPage.respond(429, "Please try again later.", :limited) |> halt()
     end
   end
 

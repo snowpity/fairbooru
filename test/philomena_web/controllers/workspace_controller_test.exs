@@ -305,6 +305,70 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     assert response(get(signed_in, "/account/binding"), 401) == ""
   end
 
+  test "Google sign-in returns only to the screen selected before the redirect", ctx do
+    stub_provider(ctx.key, nil, nil)
+    browser = put_req_header(ctx.conn, "accept", "text/html")
+    page = html_response(get(browser, "/sessions/new?next=developer"), 200)
+    assert page =~ "Developer sign-in"
+    assert page =~ ~s(name="next")
+    assert page =~ ~s(value="developer")
+    refute page =~ "/auth/volunteer"
+
+    started = post(browser, "/auth/google", %{"next" => "developer"})
+    session = get_session(started)
+    assert session["archive_next"] == "developer"
+    stub_callback(ctx.key, session, %{})
+
+    signed =
+      get(started, "/auth/google/callback", %{
+        "state" => session["workspace_flow"].state,
+        "code" => "synthetic-code",
+        "next" => "https://outside.example.test"
+      })
+
+    assert redirected_to(signed) == "/account/developer"
+    refute get_session(signed, :archive_next)
+  end
+
+  test "an unavailable Google sign-in keeps a safe return link without starting a session", ctx do
+    settings = Application.fetch_env!(:philomena, Workspace)
+    on_exit(fn -> Application.put_env(:philomena, Workspace, settings) end)
+    Application.put_env(:philomena, Workspace, [])
+
+    retry =
+      ctx.conn
+      |> put_req_header("accept", "text/html")
+      |> post("/auth/google", %{"next" => "developer"})
+
+    assert html_response(retry, 503) =~ ~s(href="/sessions/new?next=developer")
+    refute get_session(retry, :workspace_flow)
+    refute get_session(retry, :archive_next)
+  end
+
+  test "browser sign-in failure offers a clean retry without reflecting callback credentials",
+       ctx do
+    stub_provider(ctx.key, nil, nil)
+    started = post(ctx.conn, "/auth/google", %{"next" => "developer"})
+
+    denied =
+      started
+      |> recycle()
+      |> put_req_header("accept", "text/html")
+      |> get("/auth/google/callback", %{
+        "error" => "access_denied",
+        "code" => "synthetic-code",
+        "state" => "wrong-state"
+      })
+
+    page = html_response(denied, 403)
+    assert page =~ "Try signing in again"
+    assert page =~ "/sessions/new?next=developer"
+    refute page =~ "synthetic-code"
+    refute page =~ "wrong-state"
+    refute get_session(denied, :archive_next)
+    refute get_session(denied, :workspace_flow)
+  end
+
   test "post-sign-in redirect remains under the configured prefix" do
     user =
       confirmed_user_fixture()
@@ -324,6 +388,23 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
       |> UserAuth.log_in_workspace_user(user, identity)
 
     assert redirected_to(conn) == "/fairbooru/"
+
+    for {key, target} <- [
+          {"image-42", "/images/42"},
+          {"import", "/images/new?from=booru"},
+          {"https://outside.example.test", "/"},
+          {"//outside.example.test", "/"},
+          {"image-42?key=secret", "/"},
+          {%{"developer" => "true"}, "/"}
+        ] do
+      result =
+        plain_browser(:get, %{})
+        |> Map.replace!(:script_name, ["fairbooru"])
+        |> assign(:archive_next, key)
+        |> UserAuth.log_in_workspace_user(user, identity)
+
+      assert redirected_to(result) == "/fairbooru" <> target
+    end
   end
 
   test "an unrostered member gets the same local ID and only their own binding reference", ctx do
@@ -505,7 +586,7 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     pending = get_session(conn)
 
     conn =
-      plain_browser(:post, pending)
+      plain_browser(:post, Map.put(pending, "archive_next", "account"))
       |> put_req_cookie("user_totp_auth", old.resp_cookies["user_totp_auth"].value)
       |> UserAuth.fetch_current_user(:workspace)
 
@@ -527,6 +608,8 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
       |> PhilomenaWeb.Session.TotpController.call(:create)
 
     refute done.resp_cookies["user_totp_auth"]
+    assert redirected_to(done) == "/account"
+    refute get_session(done, :archive_next)
     assert browser(:get, get_session(done)).assigns.workspace_authenticated?
     reference = action(:reference, :get, %{}, get_session(done))
     assert json_response(reference, 200)["subject"] == @subject

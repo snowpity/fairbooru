@@ -1,0 +1,20 @@
+.archive-sign-in
+  section.block.mf-access
+    header.block__header
+      h1.block__header__title My account
+    .block__content
+      p
+        ' Signed in as
+        strong = @conn.assigns.current_user.email
+      = if @conn.assigns[:workspace_authenticated?] do
+        p You signed in with Google Workspace. Ask a Janny Tools administrator if you need Art or developer access.
+      - else
+        p You signed in with your volunteer invitation. Ask your Art lead if you need different permissions.
+      .flex.flex--centered.flex--gap-normal.flex--wrap
+        = if match?(%{kind: :developer}, @conn.assigns[:archive_access]) do
+          = link "Manage API key", to: PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer"), class: "button button--state-primary"
+        = if permitted?(@conn, :create_asset) do
+          = link "Submit art", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/new"), class: "button button--state-primary"
+        = link "Browse images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: "button"
+        = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/sessions"), [method: :delete, as: :account_logout], fn _ ->
+          = submit "Sign out", class: "button"

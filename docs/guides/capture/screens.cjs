@@ -133,6 +133,7 @@ async function capture() {
     });
     const shots = {
       'sign-in': 'main section:first-child',
+      'developer-sign-in': 'main section.mf-access',
       accept: 'main section',
       upload: '.mf-upload',
       import: '.mf-import-review',
@@ -180,7 +181,24 @@ async function capture() {
       await shot(selector, name);
       if (name === 'upload' || name === 'import') await checkSubmission(page, name);
       if (name === 'sign-in') await shot('main section:nth-child(2)', 'google');
-      if (name === 'developer-key') await shot('.mf-nav', 'developer-nav');
+      if (name === 'developer-sign-in') {
+        const panel = page.locator(selector);
+        if (!(await panel.getByRole('heading', { name: 'Sign in to manage your API key' }).isVisible())) {
+          throw Error('Expected the signed-out developer instructions');
+        }
+        const login = panel.getByRole('link', { name: 'Sign in', exact: true });
+        if ((await login.getAttribute('href')) !== '/sessions/new?next=developer') {
+          throw Error('Sign-in link must return to the developer page');
+        }
+        await checkWidths(page, selector);
+      }
+      if (name === 'developer-key') {
+        await shot('.mf-nav', 'developer-nav');
+        await page.locator('.mf-account summary').click();
+        const account = page.locator('.mf-account a[href="/account"]');
+        if (!(await account.isVisible())) throw Error('Expected the Account menu to open a browser page');
+        await checkWidths(page, '.mf-account .mf-menu');
+      }
       if (name === 'download') {
         const header = await page.locator(selector).innerText();
         if (!header.includes('Private') || !header.includes('Make public')) {

@@ -7,6 +7,20 @@
   padding: 1rem;
 }
 
+.mf-access {
+  overflow-wrap: anywhere;
+}
+
+.mf-access .block__header__title {
+  padding-block: 0.6rem;
+  line-height: 1.4;
+}
+
+.mf-access p {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
 .archive-sign-in [role="alert"] {
   margin: 0 0 1rem;
   padding: 0.75rem;

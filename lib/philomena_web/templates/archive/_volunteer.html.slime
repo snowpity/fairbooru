@@ -9,6 +9,8 @@
         p Enter the email address you use to sign in to Fairbooru. The reset link expires in 30 minutes.
       - path = %{login: "/auth/volunteer", invitation: "/invitations/accept", forgot: "/password/forgot", password: "/password/reset"}[@section]
       = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, path), [method: :post, as: :volunteer], fn f ->
+        = if next = @section == :login && PhilomenaWeb.ArchivePaths.valid_next(@conn.params["next"]) do
+          input type="hidden" name="next" value=next
         = if @section in [:login, :forgot] do
           .field
             = label f, :email, "Email address"
@@ -47,5 +49,7 @@
       .block__content
         p Use the snowpity.org or marefair.org Google account with Art or developer access in Janny Tools.
         = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
+          = if next = PhilomenaWeb.ArchivePaths.valid_next(@conn.params["next"]) do
+            input type="hidden" name="next" value=next
           = submit "Sign in with Google Workspace", class: "button"
     = link "Browse published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images")

@@ -9,6 +9,7 @@ defmodule PhilomenaWeb.UserAuth do
   alias Philomena.UserIps
   alias Philomena.Workspace
   alias Philomena.Workspace.Identity
+  alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths}
 
   use PhilomenaWeb, :verified_routes
 
@@ -74,7 +75,7 @@ defmodule PhilomenaWeb.UserAuth do
   def log_in_volunteer(conn, user, subject, version) do
     case Users.generate_volunteer_session_token(user) do
       nil ->
-        send_resp(conn, 401, "Please sign in again.")
+        ArchiveAccessPage.respond(conn, 401, "Please sign in again.")
 
       token ->
         session = %{
@@ -89,16 +90,16 @@ defmodule PhilomenaWeb.UserAuth do
   end
 
   defp start_archive_session(conn, user, key, session) do
-    conn
-    |> renew_session()
-    |> put_session(key, session)
-    |> redirect(
-      to:
-        PhilomenaWeb.ArchivePaths.path(
-          conn,
-          if(user.otp_required_for_login, do: "/sessions/totp/new", else: "/")
-        )
-    )
+    conn = conn |> renew_session() |> put_session(key, session)
+    next = ArchivePaths.valid_next(conn.assigns[:archive_next])
+
+    if user.otp_required_for_login do
+      conn
+      |> put_session(:archive_next, next)
+      |> redirect(to: ArchivePaths.path(conn, "/sessions/totp/new"))
+    else
+      redirect(conn, to: ArchivePaths.path(conn, ArchivePaths.destination(next) || "/"))
+    end
   end
 
   defp maybe_write_remember_me_cookie(conn, token, %{"remember_me" => "true"}) do
@@ -117,9 +118,12 @@ defmodule PhilomenaWeb.UserAuth do
   def totp_auth_user(conn, user, params \\ %{})
 
   def totp_auth_user(%{private: %{workspace_auth: true}} = conn, user, _params) do
+    path = ArchivePaths.destination(get_session(conn, :archive_next)) || "/"
+
     conn
+    |> delete_session(:archive_next)
     |> put_session(:totp_token, Users.generate_user_totp_token(user))
-    |> redirect(to: PhilomenaWeb.ArchivePaths.path(conn, "/"))
+    |> redirect(to: ArchivePaths.path(conn, path))
   end
 
   def totp_auth_user(conn, user, params) do
@@ -411,7 +415,7 @@ defmodule PhilomenaWeb.UserAuth do
         conn
 
       conn.private[:workspace_auth] ->
-        conn |> send_resp(401, "") |> halt()
+        conn |> ArchiveAccessPage.respond(401, "") |> halt()
 
       true ->
         conn
