@@ -170,7 +170,7 @@ if __name__ == '__main__':
     pdfmetrics.registerFontFamily('Body',normal='Body',bold='BodyBold')
 
     make('artists','Artists','Your first upload','Start with a file or a public Derpibooru post.','ff','#A52359','#FDE8F0',[
-        ('Join and sign in', 'Open your invite within <b>72 hours</b>. Pick a display name. Enter a unique password (12+ characters) in both boxes. Choose <b>Accept invitation</b>. Under <b>Volunteer sign-in</b>, use the same email address and your new password.', 'accept'),
+        ('Join and sign in', '<b>Art staff</b> · Sign in to Janny Tools, then Fairbooru with the same Google account. <b>Volunteers</b> · Open your invite within 72 hours. Set a name and unique password (12+ characters). Choose <b>Accept invitation</b>, then <b>Volunteer sign-in</b>.', 'accept'),
         ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> or <b>Import from Booru</b>. For an import, paste the Derpibooru post URL into <b>Image link</b> and choose <b>Fetch artwork</b>. No Derpibooru key is needed.', 'upload'),
         ('Review and submit', 'Use at least three tags, including a rating. Try <b>safe, moon, poster</b>. Check the description. For imports, review the artist and sources and confirm you have permission to reuse the art. Choose <b>Submit privately</b>.', 'import')],
         '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
@@ -185,7 +185,7 @@ if __name__ == '__main__':
         ('Invite an artist','Choose <b>Invite volunteer</b>. Enter their email and select only the permissions they need. <b>Upload assets</b> lets them submit. <b>View private assets</b> reveals the whole private archive. Choose <b>Send invitation</b>.','janny-invite'),
         ('Update a volunteer','Open their row under <b>Volunteers</b>. Select a permission to add or remove it. Only admins can grant publishing or deletion. Use <b>Disable volunteer</b> when they leave, then confirm.','janny-volunteer'),
         ('Add a developer','As a verified admin, open <b>Manage developers</b>. Search by name or email. Select <b>Grant access</b> and confirm. They can view private art and create an API key. Use <b>Revoke access</b> to end both.', 'janny-developers')],
-        '<b>Missing from the list?</b> In <b>Admin Tools</b>, check the <b>Staff roster</b> for their primary snowpity.org or marefair.org Google address. Ask them to sign in to Janny Tools again, then reopen <b>Manage developers</b>.', JANNY,'Open Art in Janny Tools')
+        '<b>With team access enabled</b>, Art staff can view private work, upload and tag. Leads also need the Leaders group. In <b>Admin Tools</b>, open <b>Roles</b> and confirm multi-team leads under <b>Team access</b>.', JANNY,'Open Art in Janny Tools')
 
     make('developers','Website developers','Get your API key','Read approved artwork, including new unpublished uploads.','mm','#8F4224','#FFF0D8',[
         ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Search for <b>[private]</b> to browse unpublished artwork.', 'google'),

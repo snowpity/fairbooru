@@ -43,7 +43,7 @@
   = if @section == :login do
     section.block
       header.block__header
-        h2.block__header__title Art leads and developers
+        h2.block__header__title Art staff and developers
       .block__content
         p Use the snowpity.org or marefair.org Google account with Art or developer access in Janny Tools.
         = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
