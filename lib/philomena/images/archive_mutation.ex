@@ -17,6 +17,32 @@ defmodule Philomena.Images.ArchiveMutation do
     end
   end
 
+  # Decide both permissions together, before downloading an import or writing a file.
+  def authorize_submission(actor, params) do
+    with {:ok, grants} <- authorize(actor, :create_asset) do
+      submission_visibility(params, grants)
+    end
+  end
+
+  defp submission_visibility(params, grants) when is_map(params) do
+    case Map.get(params, "submission_visibility", "private") do
+      "private" ->
+        {:ok, "private"}
+
+      "public" ->
+        cond do
+          :publish_asset not in grants -> {:error, :unauthorized}
+          params["confirm_public"] != "true" -> {:error, :confirmation_required}
+          true -> {:ok, "public"}
+        end
+
+      _ ->
+        {:error, :invalid_visibility}
+    end
+  end
+
+  defp submission_visibility(_, _), do: {:error, :invalid}
+
   # Scope the pre-mutation row in the locking query. A public row may become
   # private in this operation; the receipt must not read it back for the actor.
   def put_target(multi, actor, id, action, grants) do
@@ -80,15 +106,7 @@ defmodule Philomena.Images.ArchiveMutation do
          {:ok, id} <- Loader.parse_id(locator) do
       Multi.new()
       |> put_target(actor, id, action, grants)
-      |> Multi.update(:image, fn %{locked_image: image} ->
-        Image.archive_changeset(image, action, actor)
-      end)
-      |> put_filter_check(actor, :image)
-      |> put_tag_count_delta(action)
-      |> ModerationLogs.put_log(:log, actor, fn %{image: image} ->
-        {"Archive.Image:#{action}", Paths.image_path(image), "#{action} image #{image.id}"}
-      end)
-      |> Images.put_reindex_image(:image)
+      |> Multi.merge(fn %{locked_image: image} -> transition_steps(image, action, actor) end)
       |> Multi.transact()
       |> case do
         {:ok, %{image: image}} -> {:ok, image.id}
@@ -97,6 +115,31 @@ defmodule Philomena.Images.ArchiveMutation do
         {:error, _step, _reason, _changes} -> {:error, :invalid}
       end
     end
+  end
+
+  defp transition_steps(image, action, actor) do
+    changeset = Image.archive_changeset(image, action, actor)
+
+    # Repeating a request after another publisher made the same change is a no-op.
+    if action in [:publish, :unpublish] and not Ecto.Changeset.changed?(changeset, :visibility) do
+      Multi.put(Multi.new(), :image, image)
+    else
+      Multi.new()
+      |> Multi.update(:image, changeset)
+      |> put_filter_check(actor, :image)
+      |> put_tag_count_delta(action)
+      |> put_transition_log(actor, action)
+      |> Images.put_reindex_image(:image)
+    end
+  end
+
+  def put_submission_log(multi, _actor, "private"), do: multi
+  def put_submission_log(multi, actor, "public"), do: put_transition_log(multi, actor, :publish)
+
+  defp put_transition_log(multi, actor, action) do
+    ModerationLogs.put_log(multi, :log, actor, fn %{image: image} ->
+      {"Archive.Image:#{action}", Paths.image_path(image), "#{action} image #{image.id}"}
+    end)
   end
 
   defp put_tag_count_delta(multi, action) when action in [:delete, :restore] do

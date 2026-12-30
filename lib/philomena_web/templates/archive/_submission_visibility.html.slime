@@ -1,0 +1,29 @@
+= if permitted?(@conn, :publish_asset) do
+  fieldset.mf-choices
+    legend Visibility
+    label.mf-option
+      = radio_button @form, :submission_visibility, "private", checked: true, autocomplete: "off"
+      span
+        i.fas.fa-lock aria-hidden="true"
+        strong Private
+        small Only people with private access can see this artwork.
+    label.mf-option
+      = radio_button @form, :submission_visibility, "public", checked: false, autocomplete: "off"
+      span
+        i.fas.fa-globe aria-hidden="true"
+        strong Public
+        small Anyone can view and download this artwork.
+    label.mf-permission.mf-consent
+      = checkbox @form, :confirm_public, checked: false, autocomplete: "off"
+      span I confirm this artwork, its description, tags and credits can be shared publicly.
+- else
+  p.mf-private-note
+    i.fas.fa-lock aria-hidden="true"
+    span Private · Only people with private access can see this artwork.
+.mf-import-buttons
+  button.button.button--state-primary type="submit" disabled=@disabled
+    span.mf-submit-private Submit privately
+    = if permitted?(@conn, :publish_asset) do
+      span.mf-submit-public Publish artwork
+  = if back = assigns[:back] do
+    a href=back Cancel

@@ -5,15 +5,15 @@
 ## Read artwork for website builds
 
 1. Have an administrator check that your primary Google address (`snowpity.org` or `marefair.org`) is in **Admin Tools → Staff roster**. Sign in to Janny Tools with that account. A verified administrator can then reopen **Art → Manage developers**, search for you and select **Grant access** for the displayed site. Search covers verified roster entries only. An alias cannot bind a different roster entry.
-2. Sign in to Fairbooru with the same Google account. Developers can browse all eligible artwork, including new private uploads as they become available. Search for `[private]` to see unpublished work or `[public]` to see only published work.
+2. Sign in to Fairbooru with the same Google account. Developers can browse all eligible artwork, including new private uploads as they become available. Search for `private` to see unpublished work or `public` to see only published work.
 3. Open **API key** at `/account/developer`. Generate a key and save it immediately in a secret available only to the build. Fairbooru shows it once. Replacing it disables the old key. An Art lead who also has developer access can open that address directly.
 4. Send one `Authorization: Bearer <key>` header over HTTPS on each [developer API](../openapi.yaml) request. Never put the key in URLs, client scripts, logs or published files. Protect the preview too. A public build can expose artwork even while the original stays private.
 
-| Request                                   | Result                                                                                                                                          |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/developer/images`               | Images and total count, newest ID first. Optional `q`, `page` and `per_page` (1–100, default 25). For unpublished works use `?q=%5Bprivate%5D`. |
-| `GET /api/developer/images/{id}`          | One image with tags, dimensions, visibility, MIME type and a relative download path.                                                            |
-| `GET /api/developer/images/{id}/download` | The current full file. Use the same bearer header, including for range and HEAD requests.                                                       |
+| Request                                   | Result                                                                                                                                    |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/developer/images`               | Images and total count, newest ID first. Optional `q`, `page` and `per_page` (1–100, default 25). For unpublished works use `?q=private`. |
+| `GET /api/developer/images/{id}`          | One image with tags, dimensions, visibility, MIME type and a relative download path.                                                      |
+| `GET /api/developer/images/{id}/download` | The current full file. Use the same bearer header, including for range and HEAD requests.                                                 |
 
 **Revoke access** in Janny Tools removes the developer's browsing and key access at the next request. **Revoke key** in Fairbooru disables just that key. Independent Art permissions stay in effect. Regranting developer access never restores an old key. Files already downloaded cannot be recalled.
 
@@ -27,17 +27,25 @@ Volunteer endpoints return 404 while mail is off. Follow the [production rollout
 4. The volunteer opens the invitation within 72 hours, chooses a display name and password and signs in directly with Fairbooru. Recovery links expire after 30 minutes. Each link works once. If a link is incomplete, reopen the original email with JavaScript enabled. For a failed or expired invitation, confirm the address, correct delivery problems and select **Resend**.
 5. For seasonal offboarding, select the volunteers and confirm deactivation. An administrator handles accounts with elevated grants. Pending links and existing sessions lose access at the next check. Reinstatement requires a new invitation and a new selection of grants. Removing a lead's Art role ends lead access. Both actions preserve artwork attribution.
 
-Anyone can browse eligible published assets. With private viewing permission, search for `[private]` alone or combine it with ordinary tags, such as `[private], moon, poster`. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
+## Find and share artwork
+
+Anyone can browse eligible published assets. With private viewing permission, search for `private` alone or combine it with ordinary tags, such as `private, moon, poster`. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
 
 An image’s **Tags** panel links each tag to a matching search. Numbers reflect the images visible in that search. On public artwork, counts include only published work. On private artwork, ordinary tags count published and permitted private work together. The visibility chip counts only images with that visibility.
 
-People with tag editing access can select **Edit** next to **Tags**, revise the comma-separated list and select **Save tags**. Keep the rating and at least three tags. The `[private]` and `[public]` labels come from the image’s visibility and cannot be added or removed in the editor. Publishing and unpublishing remain separate actions.
+People with tag editing access can select **Edit** next to **Tags**, revise the comma-separated list and select **Save tags**. Keep the rating and at least three tags. The `private` and `public` labels reflect the image's visibility. Editing tags cannot change who sees the image. Old links using `[private]` and `[public]` still work. JSON image responses retain bracketed labels in `tags` and plain values in `visibility`.
+
+### Change who can see an image
+
+- **Publish an existing image.** Open the image and choose **Make public** beside **Private**. Review what will be shared, then choose **Confirm publication**. Opening the prompt alone leaves the image private.
+- **Take an image off public pages.** Choose **Make private** beside **Public**. The change takes effect immediately. If you cannot view private artwork, you get a receipt instead of the image.
+- **Submit a new image.** File uploads and reviewed imports start on **Private**. Choose **Submit privately** for team review. If you have publishing permission, you can instead choose **Public**, check the publication confirmation and select **Publish artwork**. Wait until Fairbooru accepts the submission. You can then close the tab while it finishes processing the file and thumbnails.
 
 Publishing makes the artwork, description, tags and reviewed import credit public. Review these and any embedded file metadata first. Public JSON omits staff accounts, private source history, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
 
 ### Import from Booru
 
-Anyone with `create_asset` can open **Upload → Import from Booru**. Paste a public Derpibooru image page, then choose **Fetch artwork**. Check the thumbnail, artist names and source links. Edit tags and description as needed. Keep the source artist tags and any original `edit` tag so the archive can enforce artist restrictions. Confirm you have permission to reuse the work and choose **Submit privately**. A public post alone does not grant permission.
+Anyone with `create_asset` can open **Upload → Import from Booru**. Paste a public Derpibooru image page, then choose **Fetch artwork**. Check the thumbnail, artist names and source links. Edit tags and description as needed. Keep the source artist tags and any original `edit` tag so the archive can enforce artist restrictions. Confirm you have permission to reuse the work for either visibility choice. A public post alone does not grant permission.
 
 The preview expires after 15 minutes. If the original changes, fetch it again to review the new version. A successful submission stores a separate copy and follows the usual visibility and publication rules. There is no later synchronization with the source.
 
@@ -55,18 +63,20 @@ See the [v2 service contract](../specs/003-invited-artists/contracts/janny.md), 
 | Website capability | Effect; no other capability is implied                                                              |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
 | `view_private`     | View private eligible metadata and media. Does not override hides, bans or filters.                 |
-| `create_asset`     | Submit a private asset and receive a neutral receipt, not a preview.                                |
+| `create_asset`     | Submit artwork privately. Public submission also requires `publish_asset` and confirmation.         |
 | `edit_tags`        | Change ordinary tags on an eligible asset. Cannot assign visibility labels, publish or unlock tags. |
 | `publish_asset`    | Publish or unpublish. Does not restore hidden/deleted assets.                                       |
 | `delete_asset`     | Reversibly delete or restore an archive deletion. No hard purge or implicit grant to download.      |
 
-**An action grant is necessary, not sufficient, for an existing private asset.** The website resolves one fresh set of grants for the protected request. It checks the action and scopes the locked target to its current SQL visibility before changing anything. A public target requires the action grant; a private target also requires `view_private`, including when restoring an archive deletion. Search, personal hides, filters and moderation cannot be bypassed by submitting an ID. The write returns a neutral receipt, never private content.
+**An existing private asset requires both the action grant and `view_private`.** The website resolves one fresh set of grants for the protected request. It checks the action and scopes the locked target to its current SQL visibility before changing anything. This also applies when restoring an archive deletion. Search, personal hides, filters and moderation cannot be bypassed by submitting an ID.
 
-Creation is the exception because there is no existing target. `create_asset` alone can submit privately; being the uploader does not give access to a later tag edit, publish, delete or restore. A publisher without `view_private` may **unpublish** an eligible public row. That succeeds without disclosing the new private row and does not let the publisher read or modify it on the next request. The [public API](../openapi.yaml) cannot perform any of these actions, even with a legacy administrator key or logged-in browser cookie.
+Creation has no existing target. A publisher with `create_asset` can submit publicly without `view_private`. A publisher without `view_private` may also make an eligible public image private. Private submissions and visibility changes return a neutral receipt when the new private image is out of reach. Uploading grants no access to later edits, publication, deletion or restoration. The [public API](../openapi.yaml) cannot perform any of these actions, even with a legacy administrator key or logged-in browser cookie.
 
 ## Cutover and rollback
 
-Keep all public ingress closed during cutover. Back up metadata and privately held objects. Apply both migrations in order; old asset rows start private even if legacy tags suggest otherwise. The migration quarantines conflicting ordinary tag names without treating them as proof of publication. A curator must explicitly publish reviewed assets. Disable access to old app replicas, old session flows, caches and origins **before** reopening the new app. Complete the [media cutover](archive-media-delivery.md), including synthetic external checks against old full/download/thumbnail URLs, the primary bucket and every replica.
+For the initial archive cutover, keep all public ingress closed. Back up metadata and privately held objects. Apply migrations in order. Pre-archive assets start private even if legacy tags suggest otherwise. A curator must explicitly publish reviewed assets. Disable access to old app replicas, old session flows, caches and origins **before** reopening the new app. Complete the [media cutover](archive-media-delivery.md), including synthetic external checks against old full/download/thumbnail URLs, the primary bucket and every replica.
+
+On an existing archive, the [plain label migration](../specs/009-artwork-visibility/plan.md) leaves all image visibility unchanged. Conflicting ordinary tags receive unique legacy names while retaining their IDs and relationships. Rolling back the constraint leaves those names in place.
 
 The [archive router](../lib/philomena_web/archive_router.ex) explicitly admits individual routes. The existing public site rules and theme catalog are available without Janny. The [compatibility inventory](archive-compatibility.md) separates unavailable features needing scoped adapters from capabilities the approved model explicitly forbids; unavailable is **not** a decision to retire a feature. The read-only asset catalog computes scoped counts in SQL; unsupported search expressions return an error, and unsupported stored hiding filters fail closed.
 

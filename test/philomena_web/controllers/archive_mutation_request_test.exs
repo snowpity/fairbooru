@@ -67,10 +67,14 @@ defmodule PhilomenaWeb.ArchiveMutationRequestTest do
       Req.Test.verify!(Grants)
     end
 
+    assert post(conn, "/archive/actions", %{
+             "change" => %{"id" => image.id, "action" => "publish"}
+           }).status == 422
+
     decide(["view_private", "publish_asset"])
 
     assert post(conn, "/archive/actions", %{
-             "change" => %{"id" => image.id, "action" => "publish"}
+             "change" => %{"id" => image.id, "action" => "publish", "confirm_public" => "true"}
            }).status == 200
 
     Req.Test.verify!(Grants)

@@ -75,6 +75,93 @@ defmodule Philomena.Images.ArchiveMutationTest do
              end)
 
     assert Repo.aggregate(Image, :count) == 1
+    refute Repo.exists?(ModerationLog)
+  end
+
+  test "a confirmed public upload uses one grant decision and records publication at creation",
+       %{actor: actor} do
+    allow_async_uploads()
+    track_rate_limit(actor, :image_create)
+
+    attrs = %{
+      "tag_input" => "safe, synthetic, stage",
+      "submission_visibility" => "public",
+      "confirm_public" => "true"
+    }
+
+    assert {:ok, id} =
+             with_one_decision(["create_asset", "publish_asset"], fn ->
+               Images.create_image(actor, attrs, media_png_upload())
+             end)
+
+    assert %Image{approved: true, visibility: "public"} = Repo.get!(Image, id)
+    log = Repo.one!(ModerationLog)
+    assert log.type == "Archive.Image:publish"
+    assert log.user_id == actor.user.id
+    assert log.body == "publish image #{id}"
+    await_async_upload()
+    assert Repo.get!(Image, id).visibility == "public"
+  end
+
+  test "a filtered public submission rolls back both the image and publication", %{actor: actor} do
+    track_rate_limit(actor, :image_create)
+    hidden = Philomena.TagsFixtures.tag_fixture()
+    filter = system_filter_fixture(hidden_tag_ids: [hidden.id])
+    user = actor.user |> change(forced_filter_id: filter.id) |> Repo.update!()
+    grants(["create_asset", "publish_asset"])
+
+    attrs = %{
+      "tag_input" => "safe, synthetic, #{hidden.name}",
+      "submission_visibility" => "public",
+      "confirm_public" => "true"
+    }
+
+    assert {:error, :invalid} =
+             Images.create_image(%{actor | user: user}, attrs, media_png_upload())
+
+    refute Repo.exists?(Image)
+    refute Repo.exists?(ModerationLog)
+  end
+
+  test "uploads and imports reject invalid selections before processing any media", %{
+    actor: actor
+  } do
+    grants = ["create_asset", "publish_asset"]
+    public = %{"submission_visibility" => "public"}
+    confirmed = Map.put(public, "confirm_public", "true")
+
+    for {permissions, params, reason} <- [
+          {["create_asset"], confirmed, :unauthorized},
+          {["publish_asset"], confirmed, :unauthorized},
+          {grants, public, :confirmation_required},
+          {grants, %{confirmed | "confirm_public" => "false"}, :confirmation_required},
+          {grants, %{confirmed | "submission_visibility" => "other"}, :invalid_visibility}
+        ] do
+      assert {:error, ^reason} =
+               with_one_decision(permissions, fn -> Images.create_image(actor, params, nil) end)
+
+      assert {:error, ^reason} =
+               with_one_decision(permissions, fn -> Images.import_image(actor, params) end)
+    end
+
+    refute Repo.exists?(Image)
+    refute Repo.exists?(ModerationLog)
+  end
+
+  test "repeating a visibility action does not toggle it or duplicate its log", %{actor: actor} do
+    image = image_fixture()
+    id = image.id
+    grants(["publish_asset", "view_private"])
+
+    assert {:ok, ^id} = Images.publish_image(actor, id)
+    assert {:ok, ^id} = Images.publish_image(actor, id)
+    assert Repo.reload!(image).visibility == "public"
+    assert Repo.one!(ModerationLog).type == "Archive.Image:publish"
+
+    assert {:ok, ^id} = Images.unpublish_image(actor, id)
+    assert {:ok, ^id} = Images.unpublish_image(actor, id)
+    assert Repo.reload!(image).visibility == "private"
+    assert Repo.aggregate(ModerationLog, :count) == 2
   end
 
   test "ordinary editing is independent of publication and respects locks and filters",

@@ -8,6 +8,63 @@ const assets = process.env.GUIDE_ASSETS || '_build/guide-static';
 const output = 'docs/guides/screens';
 const origin = 'https://guide.invalid';
 
+async function checkWidths(page, selector) {
+  const viewport = page.viewportSize();
+  for (const width of [320, 390, 768, 1836]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fits = await page.locator(selector).evaluateAll(items =>
+      items.every(item => {
+        const bounds = item.getBoundingClientRect();
+        return (
+          bounds.width > 0 && bounds.left >= 0 && bounds.right <= innerWidth && item.scrollWidth <= item.clientWidth + 1
+        );
+      }),
+    );
+    if (!fits) throw Error(`${selector} does not fit at ${width}px`);
+  }
+  await page.setViewportSize(viewport);
+}
+
+async function checkSubmission(page, name) {
+  const choices = page.locator('.mf-choices');
+  const team = choices.locator('input[value="private"]');
+  const publish = choices.locator('input[value="public"]');
+  const consent = choices.getByRole('checkbox', { includeHidden: true });
+  const button = page.locator('.mf-import-buttons button');
+  if (!(await team.isChecked()) || (await consent.isChecked()) || (await button.innerText()) !== 'Submit privately') {
+    throw Error(name + ' must default to a private submission');
+  }
+  await publish.check();
+  if (!(await consent.isVisible()) || !(await consent.evaluate(input => input.required))) {
+    throw Error(name + ' needs an explicit confirmation to publish');
+  }
+  await consent.check();
+  await consent.blur();
+  await page.mouse.move(0, 0);
+  if ((await button.innerText()) !== 'Publish artwork') throw Error('Missing public submit label');
+  if (name === 'upload') {
+    const form = await page.locator('.mf-upload').boundingBox();
+    const top = (await choices.boundingBox()).y - 4;
+    await page.screenshot({
+      path: output + '/publish.png',
+      clip: { x: form.x, y: top, width: form.width, height: form.y + form.height - top },
+      animations: 'disabled',
+    });
+    // Print the source tabs and file fields at reading size. Web Help also offers the full form.
+    const tags = await page.locator('#image_tag_input').boundingBox();
+    await page.screenshot({
+      path: output + '/upload-choice.png',
+      clip: { x: form.x, y: form.y, width: form.width, height: tags.y + tags.height + 6 - form.y },
+      animations: 'disabled',
+    });
+  }
+  await checkWidths(page, '.mf-choices, .mf-consent, .mf-import-buttons');
+  await team.check();
+  if ((await consent.isChecked()) || (await button.innerText()) !== 'Submit privately') {
+    throw Error(name + ' retained public confirmation after switching back to private');
+  }
+}
+
 async function checkCaptions(page) {
   await page.goto(origin + '/captions.html');
   await page.evaluate(() => document.fonts.ready);
@@ -121,16 +178,28 @@ async function capture() {
         console.log(label, width, height);
       };
       await shot(selector, name);
+      if (name === 'upload' || name === 'import') await checkSubmission(page, name);
       if (name === 'sign-in') await shot('main section:nth-child(2)', 'google');
       if (name === 'developer-key') await shot('.mf-nav', 'developer-nav');
       if (name === 'download') {
+        const header = await page.locator(selector).innerText();
+        if (!header.includes('Private') || !header.includes('Make public')) {
+          throw Error('Expected a private image with a publishing action');
+        }
+        const toggle = page.locator('.mf-publish summary');
+        await toggle.click();
+        await page.mouse.move(0, 0);
+        await page.getByRole('button', { name: 'Confirm publication' }).waitFor();
+        await shot('.mf-publish form', 'confirm');
+        await checkWidths(page, '.mf-info, .mf-publish form');
+        await toggle.click();
         await shot('.mf-import-credit', 'credit');
         const counts = await page
           .locator('.mf-tag')
           .evaluateAll(tags =>
             Object.fromEntries(tags.map(tag => [tag.firstElementChild.textContent, tag.lastElementChild.textContent])),
           );
-        if (counts['artist:sample'] !== '2' || counts['oc:moonbeam'] !== '1' || counts['[private]'] !== '1') {
+        if (counts['artist:sample'] !== '2' || counts['oc:moonbeam'] !== '1' || counts.private !== '1') {
           throw Error('Unexpected sample tag counts');
         }
         await shot('.mf-tag-panel', 'tags');

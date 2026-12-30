@@ -1,5 +1,6 @@
 """Build one printable, clickable US Letter PDF per Fairbooru task."""
 import os
+import sys
 from io import BytesIO
 from pathlib import Path
 
@@ -90,6 +91,8 @@ def screen(c, name, x, y, width, height):
     c.drawImage(str(f), left, bottom, a, b)
 
 def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link='fairbooru.org'):
+    if len(sys.argv) > 1 and slug not in sys.argv[1:]:
+        return
     f = OUT / ('fairbooru-' + slug + '.pdf')
     c = Canvas(str(f), pagesize=(W, H), pageCompression=1, invariant=1)
     c.setTitle('Mare Fair | Fairbooru | ' + title)
@@ -149,6 +152,10 @@ def image_tags(c,y,accent,pale):
     screen(c, 'credit', 307, y-43, 266, 65)
     screen(c, 'tags', 307, y+39, 266, 72)
 
+def image_actions(c,y,accent,pale):
+    screen(c, 'download', 307, y-52, 266, 46)
+    screen(c, 'confirm', 307, y+30, 266, 90)
+
 def developer(c,y,accent,pale):
     screen(c,'developer-nav',307,y-54,266,37)
     screen(c,'developer-key',307,y+27,266,86)
@@ -171,15 +178,15 @@ if __name__ == '__main__':
 
     make('artists','Artists','Your first upload','Start with a file or a public Derpibooru post.','ff','#A52359','#FDE8F0',[
         ('Join and sign in', '<b>Art staff</b> · Sign in to Janny Tools, then Fairbooru with the same Google account. <b>Volunteers</b> · Open your invite within 72 hours. Set a name and unique password (12+ characters). Choose <b>Accept invitation</b>, then <b>Volunteer sign-in</b>.', 'accept'),
-        ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> or <b>Import from Booru</b>. For an import, paste the Derpibooru post URL into <b>Image link</b> and choose <b>Fetch artwork</b>. No Derpibooru key is needed.', 'upload'),
-        ('Review and submit', 'Use at least three tags, including a rating. Try <b>safe, moon, poster</b>. Check the description. For imports, review the artist and sources and confirm you have permission to reuse the art. Choose <b>Submit privately</b>.', 'import')],
-        '<b>Look for “Submission received.”</b> Your art starts private. If you can upload but cannot see it afterward, ask your Art lead about viewing access before uploading again.', SITE+'/sessions/new','fairbooru.org/sessions/new')
+        ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> or <b>Import from Booru</b>. For imports, paste the post URL into <b>Image link</b> and click <b>Fetch artwork</b>. Check the artist and sources and confirm permission to reuse the art.', 'upload-choice'),
+        ('Review and submit', 'Check the description. Add at least three tags, including a rating. Try <b>safe, moon, poster</b>. Click <b>Submit privately</b> for team review. To share with anyone, publishers can select <b>Public</b>, tick the confirmation and click <b>Publish artwork</b>.', 'publish')],
+        '<b>Private is the default</b> for files and imports. With upload-only access, look for <b>Submission received</b>. Fairbooru saves visibility immediately when it accepts your art. You can close the tab even if the preview takes a moment.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
-        ('Find a picture','Search for <b>moon</b> or try <b>moon, poster</b> to match both tags. Add <b>[public]</b> for published art. With private viewing access, try <b>[private], moon, poster</b> to find unpublished moon posters.',navigation),
+        ('Find a picture','Search for <b>moon</b> or try <b>moon, poster</b> to match both tags. Add <b>public</b> for published art. With private viewing access, try <b>private, moon, poster</b> to find unpublished moon posters.',navigation),
         ('Check credits and tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. For imports, find the artist and original links under <b>Credit and sources</b>. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character.',image_tags),
-        ('Correct a tag','With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the other tags, including the <b>safe</b> rating, and separate them with commas. Choose <b>Save tags</b>.','actions')],
-        '<b>Keep private art off public pages.</b> Use <b>[private]</b> and <b>[public]</b> in searches only. Editing tags leaves visibility unchanged. If you need editing access, ask your Art lead.', SITE+'/images','fairbooru.org/images')
+        ('Set visibility','Publishers can choose <b>Make public</b> beside <b>Private</b> above the picture. Then select <b>Confirm publication</b> to let anyone view and download it. <b>Make private</b> takes it off public pages. People can still keep copies they saved.',image_actions)],
+        '<b>Fix a tag?</b> With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the rating and other tags, separated by commas. Click <b>Save tags</b>. Editing tags leaves visibility unchanged.', SITE+'/images','fairbooru.org/images')
 
     make('access','Art leads + admins','Manage team access','Open Art in Janny Tools. Check the site name before you start.','m','#086B73','#DEF6F4',[
         ('Invite an artist','Choose <b>Invite volunteer</b>. Enter their email and select only the permissions they need. <b>Upload assets</b> lets them submit. <b>View private assets</b> reveals the whole private archive. Choose <b>Send invitation</b>.','janny-invite'),
@@ -188,7 +195,7 @@ if __name__ == '__main__':
         '<b>With team access enabled</b>, Art staff can view private work, upload and tag. Leads also need the Leaders group. In <b>Admin Tools</b>, open <b>Roles</b> and confirm multi-team leads under <b>Team access</b>.', JANNY,'Open Art in Janny Tools')
 
     make('developers','Website developers','Get your API key','Read approved artwork, including new unpublished uploads.','mm','#8F4224','#FFF0D8',[
-        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Search for <b>[private]</b> to browse unpublished artwork.', 'google'),
+        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> Google account. Once an admin grants access, use the same account in Fairbooru. Search for <b>private</b> to browse unpublished artwork.', 'google'),
         ('Generate your key','Open <b>API key</b> and select <b>Generate API key</b>. Copy it now. You will only see it once. Store it as a secret on the build server. Keep it out of URLs, logs, commits and browser code.',developer),
         ('Fetch and credit art','Use <b>https://fairbooru.org</b> and send your bearer key for the list and each <b>download</b> path. When an image includes <b>credit</b>, display its <b>artists</b> and link its <b>sources</b> and <b>post_url</b> alongside the art.',api)],
         '<b>Protect your preview.</b> Your build can expose private files even if the key stays secret. If a key leaks, open <b>API key</b>, choose <b>Replace or revoke your key</b> and update the build.',SITE+'/account/developer','fairbooru.org/account/developer')

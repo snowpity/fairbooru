@@ -4,6 +4,8 @@ These crops use the current archive templates, scripts and Evening Plum styling 
 
 The import preview uses the real form with simulated Derpibooru metadata and a local PNG of the moon poster. The fixture never fetches a real post or sends a submission. The matching credit panel uses a fictional artist and an example source link.
 
+The example publisher can view private art, upload, edit tags and publish. The browser checks that files and imports start private, then previews the public confirmation without submitting. The image header shows where to change visibility after upload.
+
 Run from the Fairbooru root with the normal [Compose test setup](../../../AGENTS.md), a prepared local test database, and the frontend dependencies installed. The first step can reuse an existing Playwright installation if Node can resolve it. Set `GUIDE_CHROMIUM` only to select an existing compatible Chromium executable.
 
 1. Install Playwright for this capture if needed. This example keeps dependencies under the ignored build directory.

@@ -1,0 +1,19 @@
+.mf-publication
+  = render "_visibility.html", image: @image
+  = if permitted?(@conn, :publish_asset) do
+    - path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{@image.id}/visibility")
+    = if @image.visibility == "public" do
+      = form_for @conn, path, [as: :visibility_action, method: :patch], fn _ ->
+        input type="hidden" name="visibility" value="private"
+        = submit "Make private", class: "button"
+    - else
+      = if permitted?(@conn, :view_private) do
+        details.mf-publish
+          summary.button.button--state-primary
+            span Make public
+            span Cancel
+          = form_for @conn, path, [as: :visibility_action, method: :patch], fn _ ->
+            input type="hidden" name="visibility" value="public"
+            input type="hidden" name="confirm_public" value="true"
+            p Anyone will be able to view and download this artwork and see its description, tags and credits. Making it private again won’t recall downloaded copies.
+            = submit "Confirm publication", class: "button button--state-primary"

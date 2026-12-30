@@ -66,12 +66,13 @@ defmodule Philomena.Archive do
     with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),
          {:ok, page, size} <- pagination(params) do
       ids = select(images, [asset: i], i.id)
+      reserved_names = Tag.reserved_names()
 
       query =
         from t in Tag,
           join: m in Tagging,
           on: m.tag_id == t.id,
-          where: m.image_id in subquery(ids) and t.name not in ["[private]", "[public]"],
+          where: m.image_id in subquery(ids) and t.name not in ^reserved_names,
           group_by: [t.id, t.name, t.slug],
           order_by: t.name,
           select: %{id: t.id, name: t.name, slug: t.slug, images: count(m.image_id)}
@@ -158,9 +159,15 @@ defmodule Philomena.Archive do
   end
 
   @doc "Builds displayed labels with one SQL-backed visibility label and no reserved-tag duplicates."
-  def labels(%Image{} = image) do
+  def display_labels(%Image{} = image) do
     names = for tag <- image.tags, not Tag.reserved_name?(tag.name), do: tag.name
-    [if(image.visibility == "public", do: "[public]", else: "[private]") | names]
+    [if(image.visibility == "public", do: "public", else: "private") | names]
+  end
+
+  @doc "Preserves the bracketed visibility label in existing API responses."
+  def labels(%Image{} = image) do
+    [visibility | names] = display_labels(image)
+    ["[#{visibility}]" | names]
   end
 
   @doc "Scoped compatibility adapter for existing context callers; never use search-index counts."
@@ -242,13 +249,16 @@ defmodule Philomena.Archive do
     with true <-
            params["scope"] in [nil, "public", "all"] and is_binary(text) and
              byte_size(text) <= 4096,
-         {:ok, compiled} <-
-           Query.compile(if(text == "", do: "*", else: text), user: search_user(actor.user)),
+         {:ok, %{query: compiled, tag_names: tag_names}} <-
+           Query.compile_with_tag_names(if(text == "", do: "*", else: text),
+             user: search_user(actor.user),
+             archive: true
+           ),
          true <-
            not Predicate.internal_metadata?(compiled) or Grants.internal_search?(actor),
          {:ok, condition} <- Predicate.compile(compiled) do
       wants_private =
-        params["scope"] == "all" or String.contains?(String.downcase(text), "[private]")
+        params["scope"] == "all" or Enum.any?(tag_names, &(&1 in ["private", "[private]"]))
 
       include_private = wants_private and Grants.allowed?(actor, :view_private)
       q = actor |> eligible() |> where(^condition)

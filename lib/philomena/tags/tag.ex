@@ -227,9 +227,15 @@ defmodule Philomena.Tags.Tag do
     |> Enum.uniq()
   end
 
+  @reserved_names ["public", "private", "[public]", "[private]"]
+
+  @doc "Plain and legacy spellings reserved for the image's visibility."
+  @spec reserved_names() :: [String.t()]
+  def reserved_names, do: @reserved_names
+
   @doc "Visibility labels are projections of the image row, never ordinary tags."
   @spec reserved_name?(String.t()) :: boolean()
-  def reserved_name?(name), do: clean_tag_name(name) in ["[public]", "[private]"]
+  def reserved_name?(name), do: clean_tag_name(name) in @reserved_names
 
   def validate_visibility_labels(changeset, field) do
     validate_change(changeset, field, fn field, list ->

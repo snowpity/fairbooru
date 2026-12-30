@@ -92,7 +92,7 @@ defmodule PhilomenaWeb.BooruImportControllerTest do
     end)
   end
 
-  defp preview(conn) do
+  defp preview(conn, publisher? \\ false) do
     source()
     result = post(conn, @preview, %{"import" => %{"url" => @url <> "?q=unrelated"}})
     html = html_response(result, 200)
@@ -103,6 +103,18 @@ defmodule PhilomenaWeb.BooruImportControllerTest do
     assert html =~ "https://derpibooru.org/images/42"
     assert html =~ "&lt;em&gt;Moon&lt;/em&gt;"
     assert html =~ "I have permission"
+    assert html =~ "Submit privately"
+
+    if publisher? do
+      assert html =~ ~s(name="import[submission_visibility]")
+      assert html =~ ~s(name="import[confirm_public]")
+      assert html =~ ~r/<input(?=[^>]*value="private")[^>]*\bchecked\b/
+      refute html =~ ~r/<input(?=[^>]*value="public")[^>]*\bchecked\b/
+    else
+      refute html =~ ~s(name="import[confirm_public]")
+      refute html =~ ~s(name="import[submission_visibility]")
+    end
+
     refute html =~ "[public]"
     refute html =~ "unrelated"
     assert_received {:source, "/api/v1/json/images/42"}
@@ -162,6 +174,44 @@ defmodule PhilomenaWeb.BooruImportControllerTest do
     response = html_response(submit(conn, token), 422)
     refute response =~ "/images/#{image.id}\""
     assert Repo.aggregate(Image, :count) == 1
+  end
+
+  test "a publisher can confirm a reviewed import and open the public image immediately", %{
+    signed: conn,
+    conn: guest
+  } do
+    allow_async_uploads()
+    allow(["create_asset", "publish_asset"])
+    token = preview(conn, true)
+    attrs = %{"submission_visibility" => "public", "confirm_public" => "true"}
+
+    response = submit(conn, token, attrs)
+    await_async_upload()
+    image = Repo.one!(Image)
+    assert redirected_to(response, 303) == "/images/#{image.id}"
+    assert image.visibility == "public"
+    assert image.import_credit.post_url == @url
+    assert image.import_credit.artists == ["sample"]
+    assert_received {:source, "/api/v1/json/images/42"}
+    assert_received {:source, "/img/view/2026/1/1/42.png"}
+    refute_received {:source, _}
+    assert html_response(get(guest, "/images/#{image.id}"), 200) =~ "Revised caption"
+  end
+
+  test "publishing a reviewed import requires current permission and both confirmations", %{
+    signed: conn
+  } do
+    allow(["create_asset", "publish_asset"])
+    token = preview(conn, true)
+    public = %{"submission_visibility" => "public"}
+    confirmed = Map.put(public, "confirm_public", "true")
+
+    assert submit(conn, token, public).status == 422
+    assert submit(conn, token, Map.put(confirmed, "permission", "false")).status == 422
+    allow(["create_asset"])
+    assert submit(conn, token, confirmed).status == 403
+    refute_received {:source, _}
+    refute Repo.exists?(Image)
   end
 
   test "no outbound calls without the grant, including when revoked after review", %{

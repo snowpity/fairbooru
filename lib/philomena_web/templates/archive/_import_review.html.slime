@@ -34,7 +34,4 @@ section.block.mf-import-review
         label.mf-permission
           = checkbox form, :permission, required: true
           span I have permission to reuse this artwork.
-        p This submission stays private until someone with publishing access releases it.
-        .mf-import-buttons
-          = submit "Submit privately", class: "button button--state-primary", disabled: @data[:error] == :changed
-          a href=back Cancel
+        = render "_submission_visibility.html", conn: @conn, form: form, disabled: @data[:error] == :changed, back: back
