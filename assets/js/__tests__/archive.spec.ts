@@ -181,6 +181,11 @@ describe('Artwork publication', () => {
     expect(form.checkValidity()).toBe(false);
     fireEvent.click(confirm);
     expect(form.checkValidity()).toBe(true);
+    if (source === 'image') fireEvent.change(form.querySelector('input[type="file"]')!);
+    else fireEvent.input(form.querySelector('textarea')!);
+    expect(confirm.checked).toBe(false);
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(confirm);
     fireEvent.click(privateOption);
     expect(confirm.checked).toBe(false);
     fireEvent.click(publicOption);
@@ -198,11 +203,15 @@ describe('Artwork publication', () => {
   it('asks for consent on Publish in Actions and clears it on a change', async () => {
     document.body.innerHTML = `<form>
       <select id="change_action"><option value="publish">Publish</option><option value="unpublish">Unpublish</option></select>
+      <input type="number" id="change_id">
       <label class="mf-confirm-action"><input type="checkbox"></label>
     </form>`;
     await vi.importActual('../archive');
-    const confirm = document.querySelector('input')!;
+    const confirm = document.querySelector<HTMLInputElement>('.mf-confirm-action input')!;
     expect(confirm.required).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.input(document.querySelector('#change_id')!);
+    expect(confirm.checked).toBe(false);
     fireEvent.click(confirm);
     fireEvent.change(document.querySelector('select')!, { target: { value: 'unpublish' } });
     expect(confirm.checked).toBe(false);

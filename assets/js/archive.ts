@@ -110,6 +110,17 @@ if (confirmation) {
     if (event.target === privateOption || event.target === publicOption) update();
   });
   action?.addEventListener('change', update);
+  // A replacement file, a different image ID or revised public details need fresh consent.
+  file?.addEventListener('change', update);
+  confirmation.form?.addEventListener('input', event => {
+    const target = event.target;
+    if (
+      target instanceof HTMLTextAreaElement ||
+      (target instanceof HTMLInputElement && ['text', 'number'].includes(target.type))
+    ) {
+      update();
+    }
+  });
   window.addEventListener('pageshow', event => {
     if (event.persisted) reset();
   });
