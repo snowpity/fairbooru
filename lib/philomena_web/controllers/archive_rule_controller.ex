@@ -28,7 +28,7 @@ defmodule PhilomenaWeb.ArchiveRuleController do
         )
 
       {:error, :not_found} ->
-        send_resp(conn, 404, "")
+        PhilomenaWeb.ArchiveAccessPage.respond(conn, 404, "", :missing)
     end
   end
 end

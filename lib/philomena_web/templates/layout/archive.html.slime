@@ -4,7 +4,7 @@ html lang="en"
     meta charset="utf-8"
     meta name="color-scheme" content="dark"
     meta name="viewport" content="width=device-width, initial-scale=1"
-    title Fairbooru | Mare Fair art archive
+    title = if assigns[:page_title], do: "#{@page_title} | Fairbooru", else: "Fairbooru | Mare Fair art archive"
     link rel="stylesheet" href=PhilomenaWeb.ArchivePaths.path(@conn, static_path(@conn, "/css/application.css"))
     link rel="icon" href=archive_asset(@conn, "favicon.svg") type="image/svg+xml" sizes="any"
     = csrf_meta_tag()
@@ -26,8 +26,8 @@ html lang="en"
             img src=archive_asset(@conn, "balloon.webp") alt=""
             strong Fairbooru
           = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/search"), [method: :get, class: "header__search mf-find flex flex--no-wrap flex--centered", role: "search", as: :search, enforce_utf8: false], fn _ ->
-            input#archive-query.input.header__input.header__input--search type="search" name="q" value=@conn.params["q"] placeholder=if(can_view_private, do: "Tags or private", else: "Search art and tags") aria-label="Search art and tags" autocomplete="off"
-            = if @conn.params["scope"] do
+            input#archive-query.input.header__input.header__input--search type="search" name="q" value=if(is_binary(@conn.params["q"]), do: @conn.params["q"]) placeholder=if(can_view_private, do: "Tags or private", else: "Search art and tags") aria-label="Search art and tags" autocomplete="off"
+            = if is_binary(@conn.params["scope"]) do
               input type="hidden" name="scope" value=@conn.params["scope"]
             button.header__search__button type="submit" aria-label="Search"
               i.fas.fa-search aria-hidden="true"
@@ -39,7 +39,7 @@ html lang="en"
                 i.fas.fa-upload aria-hidden="true"
                 span Submit
           - else
-            a.header__link.mf-submit href=PhilomenaWeb.ArchivePaths.path(@conn, "/sessions/new") aria-label="Sign in"
+            a.header__link.mf-submit href=PhilomenaWeb.ArchivePaths.sign_in(@conn, assigns[:next]) aria-label="Sign in"
               i.fas.fa-sign-in-alt aria-hidden="true"
               span Sign in
           = if @conn.assigns[:archive_authenticated?] do
@@ -48,8 +48,7 @@ html lang="en"
                 i.fas.fa-user aria-hidden="true"
                 span Account
               .mf-menu
-                = if @conn.assigns[:workspace_authenticated?] do
-                  a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/binding") Account
+                a href=PhilomenaWeb.ArchivePaths.path(@conn, "/account") My account
                 = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/sessions"), [method: :delete, as: :logout], fn _ ->
                   = submit "Sign out"
 

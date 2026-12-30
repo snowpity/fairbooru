@@ -118,6 +118,33 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
     assert Repo.exists?(Account.resettable(digest))
   end
 
+  test "volunteer sign-in returns to the requested upload form without resubmitting it", %{
+    conn: conn
+  } do
+    user = confirmed_user_fixture(email: Ecto.UUID.generate() <> "@example.test")
+    account = account(user)
+    page = html_response(get(conn, "/sessions/new?next=import"), 200)
+    assert page =~ ~s(name="next")
+    assert page =~ ~s(value="import")
+
+    decide(account, ["create_asset"])
+
+    signed =
+      post(conn, "/auth/volunteer", %{
+        "next" => "import",
+        "volunteer" => %{"email" => user.email, "password" => valid_user_password()}
+      })
+
+    assert redirected_to(signed) == "/images/new?from=booru"
+    refute get_session(signed, :archive_next)
+    decide(account, ["create_asset"])
+    profile = html_response(get(signed, "/account"), 200)
+    assert profile =~ "My account"
+    assert profile =~ user.email
+    refute profile =~ account.subject
+    refute profile =~ "Manage API key"
+  end
+
   test "only invited accounts can authenticate and a submission grant gives no private read", %{
     conn: conn
   } do

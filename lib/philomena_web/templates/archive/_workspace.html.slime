@@ -1,9 +1,14 @@
 section.block
   header.block__header
-    h1.block__header__title Browse the Mare Fair archive
+    h1.block__header__title = if @conn.params["next"] == "developer", do: "Developer sign-in", else: "Browse the Mare Fair archive"
   .block__content
-    p Browse published artwork and tags collected for Mare Fair.
-    p Use your managed Google Workspace account to sign in. Staff permissions are assigned separately.
+    = if @conn.params["next"] == "developer" do
+      p Use the Snowpity or Mare Fair Google account with developer access in Janny Tools.
+    - else
+      p Browse published artwork and tags collected for Mare Fair.
+      p Use your managed Google Workspace account to sign in. Staff permissions are assigned separately.
     = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
+      = if next = PhilomenaWeb.ArchivePaths.valid_next(@conn.params["next"]) do
+        input type="hidden" name="next" value=next
       = submit "Sign in with Google Workspace", class: "button button--state-primary"
     = link "View published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: "button button--state-primary"

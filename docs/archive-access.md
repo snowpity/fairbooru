@@ -2,6 +2,14 @@
 
 **Google sign-in requires a current Art appointment or an explicit developer grant.** The latter is available when the site's Art roster is enabled. Removing an assignment ends sessions based on that assignment on the next request. Reappointment requires signing in again. During an outage the archive still serves public content. A Workspace account or Google department alone cannot establish a Fairbooru session.
 
+## Opening a shared link
+
+If a link asks you to sign in, use the account that was granted access. Fairbooru can return you to the image, submission form, Actions, account or API key page after sign-in. If a form timed out, review and submit it again. Signing in never repeats the previous action.
+
+Open **Account → My account** to check your sign-in address. The links `/account` and `/profile` always show the current visitor’s own account. For developer access, use your approved Google Workspace account and ask a Janny Tools administrator if you need a grant. For artwork permissions, ask your Art lead.
+
+Private, hidden and missing images share the same **Page unavailable** response for visitors who cannot view them. Browser visits to `/account/binding` go to **My account**. Clients requesting JSON still receive the existing Workspace binding response. API, feed and media requests keep their existing formats.
+
 ## Read artwork for website builds
 
 1. Have an administrator check that your primary Google address (`snowpity.org` or `marefair.org`) is in **Admin Tools → Staff roster**. Sign in to Janny Tools with that account. A verified administrator can then reopen **Art → Manage developers**, search for you and select **Grant access** for the displayed site. Search covers verified roster entries only. An alias cannot bind a different roster entry.
@@ -57,7 +65,7 @@ See the [v2 service contract](../specs/003-invited-artists/contracts/janny.md), 
 
 1. Use the internal Workspace OAuth client and the exact HTTPS callback for each site. Set `APP_ORIGIN` to `https://dev.fairbooru.org` or `https://fairbooru.org`, leave `FAIRBOORU_BASE_PATH` empty and set `GOOGLE_WORKSPACE_REDIRECT_URI` to that origin plus `/auth/google/callback`. Configure `GOOGLE_WORKSPACE_CLIENT_ID` and keep the Azure host's primary domain set to `GOOGLE_WORKSPACE_HOSTED_DOMAINS=snowpity.org`. Both Azure releases accept exactly `snowpity.org` and `marefair.org` as Google hosted domains. Non-Azure deployments use their configured list. Each deployment reads the shared Google client secret from its own Fairbooru vault. Keep the secret out of Git and host environment files.
 2. The browser starts a CSRF-protected `POST /auth/google`. A verified Google subject binds to a stable local user ID, not an email address. Legacy sessions, seed passwords and API keys cannot authenticate a website member. Local account state and required TOTP still apply. The session expires no later than one hour or the verified ID token expiry, whichever is earlier. Workspace suspension can take effect at the next reauthentication; this is not instantaneous Google-side revocation.
-3. For an existing local account, an operator independently verifies **both** the intended local ID and the Google issuer/subject, then uses `Philomena.Users.bind_workspace_subject(local_id, subject)` from trusted administrative maintenance. Do not select or link privileged users by email. Conflicting unbound legacy emails may need this explicit step. A member can retrieve only their own issuer/subject at `GET /account/binding` after full sign-in; share it with authorized operators, not in tickets or logs. The Art role requires verification in Janny itself.
+3. For an existing local account, an operator independently verifies **both** the intended local ID and the Google issuer/subject, then uses `Philomena.Users.bind_workspace_subject(local_id, subject)` from trusted administrative maintenance. Do not select or link privileged users by email. Conflicting unbound legacy emails may need this explicit step. After full Workspace sign-in, a client can request the current member’s own issuer and subject with `GET /account/binding` and `Accept: application/json`. Share this reference only with authorized operators. Keep it out of tickets and logs. The Art role requires verification in Janny itself.
 4. Set `FAIRBOORU_JANNY_ORIGIN` to the approved Janny HTTPS origin. Read each site's distinct `FAIRBOORU_JANNY_TOKEN` from its own dedicated vault. Keep the corresponding server-side references on Janny Tools. Coordinate rotation with both services and keep bodies, keys, private URLs and OAuth codes out of logs.
 
 | Website capability | Effect; no other capability is implied                                                              |

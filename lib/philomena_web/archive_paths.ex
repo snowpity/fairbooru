@@ -7,6 +7,29 @@ defmodule PhilomenaWeb.ArchivePaths do
   def prefix(%Plug.Conn{}), do: base_path()
   def prefix(_conn), do: base_path()
 
+  # Only return to known, read-only archive screens. Never store or replay a
+  # submitted URL, query string, OAuth callback, token or mutation.
+  @destinations %{
+    "account" => "/account",
+    "developer" => "/account/developer",
+    "upload" => "/images/new",
+    "import" => "/images/new?from=booru",
+    "actions" => "/archive/actions"
+  }
+
+  def destination("image-" <> id) do
+    if Regex.match?(~r/\A[1-9][0-9]{0,9}\z/, id), do: "/images/" <> id
+  end
+
+  def destination(key), do: Map.get(@destinations, key)
+
+  def valid_next(key), do: if(destination(key), do: key)
+
+  def sign_in(conn, key) do
+    suffix = if valid_next(key), do: "?next=" <> key, else: ""
+    path(conn, "/sessions/new" <> suffix)
+  end
+
   def path(conn, "/" <> _ = path) do
     prefix = prefix(conn)
 

@@ -53,6 +53,14 @@ defmodule Fairbooru.GuideScreens do
     )
 
     save(conn, "/sessions/new", "sign-in")
+
+    save(
+      put_req_header(conn, "accept", "text/html"),
+      "/account/developer",
+      "developer-sign-in",
+      403
+    )
+
     save(conn, "/invitations/accept", "accept")
     save(lead, "/images/new", "upload")
     save(developer, "/account/developer", "developer-key")
@@ -117,8 +125,8 @@ defmodule Fairbooru.GuideScreens do
     })
   end
 
-  defp save(conn, path, name) do
-    html = conn |> get(path) |> html_response(200)
+  defp save(conn, path, name, status \\ 200) do
+    html = conn |> get(path) |> html_response(status)
     refute html =~ "fbdev_"
     File.write!("_build/guide-pages/#{name}.html", html)
   end

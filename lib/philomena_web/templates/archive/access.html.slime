@@ -1,0 +1,13 @@
+.archive-sign-in
+  section.block.mf-access
+    header.block__header
+      h1.block__header__title = @page_title
+    .block__content
+      p = @message
+      .flex.flex--centered.flex--gap-normal.flex--wrap
+        = if @action in [:login, :retry, :switch] do
+          - label = %{login: "Sign in", retry: "Try signing in again", switch: "Use another account"}[@action]
+          = link label, to: PhilomenaWeb.ArchivePaths.sign_in(@conn, @next), class: "button button--state-primary"
+        = if @action == :account do
+          = link "My account", to: PhilomenaWeb.ArchivePaths.path(@conn, "/account"), class: "button button--state-primary"
+        = link "Browse published images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: if(@action == :browse, do: "button button--state-primary", else: "button")
