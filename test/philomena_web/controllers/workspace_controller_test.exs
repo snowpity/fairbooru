@@ -138,6 +138,38 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
+  test "Art staff can upload and tag but cannot publish or delete", ctx do
+    old = Application.get_env(:philomena, :art_access, false)
+    Application.put_env(:philomena, :art_access, true)
+    on_exit(fn -> Application.put_env(:philomena, :art_access, old) end)
+
+    grants = ~w(view_private create_asset edit_tags)
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(true, grants, 42)
+    signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(signed) == "/"
+    expect_lead(true, grants, 42)
+    assert get(signed, "/images/new").status == 200
+    expect_lead(true, grants, 42)
+    form = html_response(get(signed, "/archive/actions"), 200)
+    assert form =~ "Edit ordinary tags"
+    refute form =~ ~s(<option value="publish")
+    refute form =~ ~s(<option value="delete")
+
+    for action <- ~w(publish unpublish delete restore) do
+      expect_lead(true, grants, 42)
+      denied = post(signed, "/archive/actions", %{"id" => "1", "action" => action})
+      assert denied.status in [403, 404]
+    end
+
+    expect_lead(true, grants ++ ["publish_asset"], 42)
+    assert get(signed, "/account/binding").status == 401
+    expect_lead(true, grants, 43)
+    assert get(signed, "/account/binding").status == 401
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "both Azure sites require active leads while volunteer sign-in remains closed", ctx do
     for {key, value} <- [art_access: false, art_leads: true] do
       old = Application.fetch_env(:philomena, key)

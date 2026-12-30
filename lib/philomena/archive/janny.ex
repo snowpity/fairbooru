@@ -9,6 +9,7 @@ defmodule Philomena.Archive.Janny do
 
   @base "/internal/fairbooru/v2/"
   @actions ~w(view_private create_asset edit_tags publish_asset delete_asset)
+  @artist ~w(view_private create_asset edit_tags)
 
   def enabled?, do: Application.get_env(:philomena, :art_access, false)
 
@@ -57,8 +58,11 @@ defmodule Philomena.Archive.Janny do
 
   defp valid_decision?(false, _, [], _), do: true
 
-  defp valid_decision?(true, version, grants, :workspace),
-    do: version > 0 and length(grants) == length(@actions)
+  defp valid_decision?(true, version, grants, :workspace) do
+    version > 0 and
+      (length(grants) == length(@actions) or
+         (enabled?() and Enum.sort(grants) == Enum.sort(@artist)))
+  end
 
   defp valid_decision?(true, version, ["view_private"], :developer), do: version > 0
 
