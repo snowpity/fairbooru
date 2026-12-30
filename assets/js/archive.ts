@@ -2,7 +2,7 @@ import { setSesCookie } from './fp';
 import { oncePersistedPageShown } from './utils/events';
 
 function watchForm(form: HTMLFormElement, button: HTMLButtonElement, pending: string) {
-  const label = button.textContent;
+  const label = Array.from(button.childNodes);
   button.setAttribute('aria-live', 'polite');
   let submitting = false;
 
@@ -50,7 +50,7 @@ function watchForm(form: HTMLFormElement, button: HTMLButtonElement, pending: st
       cancelAnimationFrame(frame);
       submitting = false;
       button.disabled = false;
-      button.textContent = label;
+      button.replaceChildren(...label);
     });
   });
 }
@@ -78,11 +78,41 @@ setSesCookie(document.body.dataset.basePath || '/');
 const postLink = document.querySelector<HTMLInputElement>('.mf-upload input[type="url"]');
 const tagInput = document.querySelector<HTMLTextAreaElement>('.mf-import-review textarea[name="import[tag_input]"]');
 const chips = document.querySelector<HTMLElement>('.mf-import-tags');
-for (const field of [postLink, tagInput]) {
+const file = document.querySelector<HTMLInputElement>('.mf-upload input[type="file"]');
+for (const field of [postLink, tagInput, file]) {
   const button = field?.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
   if (field?.form && button && !button.disabled) {
     watchForm(field.form, button, field === postLink ? 'Fetching artwork…' : 'Submitting…');
   }
+}
+
+// A previous selection or a restored page must never carry consent forward.
+const choices = document.querySelector('.mf-choices');
+const privateOption = choices?.querySelector<HTMLInputElement>('input[value="private"]');
+const publicOption = choices?.querySelector<HTMLInputElement>('input[value="public"]');
+const action = document.querySelector<HTMLSelectElement>('#change_action');
+const confirmation = document.querySelector<HTMLInputElement>(
+  '.mf-consent input[type="checkbox"], .mf-confirm-action input[type="checkbox"]',
+);
+if (confirmation) {
+  const update = () => {
+    const publishing = publicOption?.checked || action?.value === 'publish';
+    confirmation.checked = false;
+    confirmation.required = publishing;
+    if (action && confirmation.parentElement) confirmation.parentElement.hidden = !publishing;
+  };
+  const reset = () => {
+    if (privateOption) privateOption.checked = true;
+    update();
+  };
+  reset();
+  choices?.addEventListener('change', event => {
+    if (event.target === privateOption || event.target === publicOption) update();
+  });
+  action?.addEventListener('change', update);
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) reset();
+  });
 }
 
 // Preserve the server's tag colors while the reviewed list is edited.

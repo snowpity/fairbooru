@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FBl6egqV1pTkJq5VAgNqFRrVPVKgCBiZsZ2OqB4po127QkAaY0I7M8AsO6775GG
+\restrict FcVoPxrpA4FUbeRLJy9fhFpAZyCnNVcrtmGhZsVLwev5iGTti8rEVl3sdU2GMbB
 
 -- Dumped from database version 18.7
 -- Dumped by pg_dump version 18.7
@@ -1866,7 +1866,7 @@ CREATE TABLE public.tags (
     mod_notes character varying,
     description character varying DEFAULT ''::character varying NOT NULL,
     CONSTRAINT tags_name_length_check CHECK ((octet_length((name)::text) <= 255)),
-    CONSTRAINT tags_reserved_visibility_check CHECK (((name)::text !~* '^[[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*\[(public|private)\][[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*$'::text))
+    CONSTRAINT tags_reserved_visibility_check CHECK (((name)::text !~* '^[[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*(public|private|\[(public|private)\])[[:space:]_\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]*$'::text))
 );
 
 
@@ -6124,7 +6124,7 @@ ALTER TABLE ONLY public.volunteer_accounts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FBl6egqV1pTkJq5VAgNqFRrVPVKgCBiZsZ2OqB4po127QkAaY0I7M8AsO6775GG
+\unrestrict FcVoPxrpA4FUbeRLJy9fhFpAZyCnNVcrtmGhZsVLwev5iGTti8rEVl3sdU2GMbB
 
 INSERT INTO public."schema_migrations" (version) VALUES (20200503002523);
 INSERT INTO public."schema_migrations" (version) VALUES (20200607000511);
@@ -6177,3 +6177,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20261209000002);
 INSERT INTO public."schema_migrations" (version) VALUES (20261214000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261226000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261228000001);
+INSERT INTO public."schema_migrations" (version) VALUES (20261230000001);

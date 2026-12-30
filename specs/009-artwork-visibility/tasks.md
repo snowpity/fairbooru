@@ -1,0 +1,8 @@
+# Implementation and checks
+
+- [x] **P1 — Image page.** Wire the header and visibility route in [the archive templates](../../lib/philomena_web/templates/archive), [router](../../lib/philomena_web/archive_router.ex) and [controller](../../lib/philomena_web/controllers/archive_controller.ex). Check confirmation, denied writes, stale requests and loss of private access in [archive controller tests](../../test/philomena_web/controllers/artwork_visibility_controller_test.exs).
+- [x] **P1 — Upload and import.** Share one grant and confirmation check in [ArchiveMutation](../../lib/philomena/images/archive_mutation.ex). Cover private defaults, public submission, rejection and logging in [mutation tests](../../test/philomena/images/archive_mutation_test.exs) and [import tests](../../test/philomena_web/controllers/booru_import_controller_test.exs).
+- [x] **P2 — Labels and search.** Update [Archive](../../lib/philomena/archive.ex), [Tag](../../lib/philomena/tags/tag.ex), the migration, schema and [OpenAPI](../../openapi.yaml). Exercise exact terms, old links, JSON compatibility, filters, grants and reserved names in [visibility tests](../../test/philomena/archive_visibility_test.exs).
+- [x] **P2 — Handoff.** Refresh [access instructions](../../docs/archive-access.md) and [one-page guides](../../docs/guides/README.md). Check the image header and both forms at phone and desktop widths using synthetic fixtures.
+
+For release verification in development, submit authorized synthetic artwork publicly and close the tab after acceptance. Check the image and thumbnail independently once processing finishes. Make it private, then repeat public search, API and direct media requests to confirm access has ended. Keep synthetic uploads out of production.

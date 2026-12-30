@@ -11,6 +11,7 @@ info:
     Request URLs can appear in logs and history. Omit credentials entirely for anonymous public reads.
     Responses must not be stored for reuse. Uploads and curation are website actions only.
     Images omit original filenames, hashes, uploader accounts and private source fields.
+    Image tags retain the legacy [public] or [private] label. The visibility field uses plain public or private.
     Imported images include a reviewed credit. Display the artist names and original
     source links alongside the artwork. The origin post is available as a separate link.
     Public search excludes matching on filenames and hashes. Embeds omit the source URL.
@@ -30,7 +31,7 @@ paths:
         - {
             name: q,
             in: query,
-            description: 'Use [private] for unpublished images.',
+            description: 'Use private for unpublished images. The legacy [private] search also works.',
             schema: { type: string, maxLength: 4096 },
           }
         - { $ref: '#/components/parameters/Page' }
@@ -117,7 +118,7 @@ paths:
             name: q,
             in: query,
             schema: { type: string },
-            description: 'Supports exact tags and aliases, boolean combinations, tag wildcards, selected image fields, and the [public] / [private] labels. Unsupported expressions return 400.',
+            description: 'Supports exact tags and aliases, boolean combinations, tag wildcards, selected image fields, and the public / private labels. Legacy [public] and [private] searches still work. Public API searches never return private images. Unsupported expressions return 400.',
           }
         - { $ref: '#/components/parameters/Page' }
         - { $ref: '#/components/parameters/PerPage' }

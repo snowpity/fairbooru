@@ -112,6 +112,7 @@ defmodule PhilomenaWeb.ArchiveRouter do
     get "/images/:id", ArchiveController, :show
     put "/images/:id/tags", ArchiveController, :edit_tags
     patch "/images/:id/tags", ArchiveController, :edit_tags
+    patch "/images/:id/visibility", ArchiveController, :visibility
     get "/archive/actions", ArchiveController, :tools
     post "/archive/actions", ArchiveController, :transition
     get "/galleries", ArchiveController, :galleries

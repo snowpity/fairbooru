@@ -154,6 +154,62 @@ describe('Booru import review', () => {
   });
 });
 
+describe('Artwork publication', () => {
+  beforeEach(() => {
+    vi.resetModules();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each(['image', 'import'])('requires fresh confirmation each time on the %s form', async source => {
+    document.body.innerHTML = `<section class="mf-upload mf-import-review"><form>
+      ${source === 'image' ? '<input type="file">' : '<textarea name="import[tag_input]"></textarea>'}
+      <fieldset class="mf-choices">
+        <input type="radio" name="visibility" value="private" checked>
+        <input type="radio" name="visibility" value="public">
+        <label class="mf-consent"><input type="checkbox"></label>
+      </fieldset>
+      <button type="submit"><span>Submit privately</span><span>Publish artwork</span></button>
+    </form></section>`;
+    await vi.importActual('../archive');
+    const form = document.forms[0];
+    const [privateOption, publicOption, confirm] = form.querySelectorAll<HTMLInputElement>('fieldset input');
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.click(publicOption);
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(confirm);
+    expect(form.checkValidity()).toBe(true);
+    fireEvent.click(privateOption);
+    expect(confirm.checked).toBe(false);
+    fireEvent.click(publicOption);
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(confirm);
+    expect(fireEvent.submit(form)).toBe(true);
+    expect(fireEvent.submit(form)).toBe(false);
+    fireEvent(window, new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(privateOption.checked).toBe(true);
+    expect(confirm.checked).toBe(false);
+    expect(confirm.required).toBe(false);
+    expect(form.querySelectorAll('button span')).toHaveLength(2);
+  });
+
+  it('asks for consent on Publish in Actions and clears it on a change', async () => {
+    document.body.innerHTML = `<form>
+      <select id="change_action"><option value="publish">Publish</option><option value="unpublish">Unpublish</option></select>
+      <label class="mf-confirm-action"><input type="checkbox"></label>
+    </form>`;
+    await vi.importActual('../archive');
+    const confirm = document.querySelector('input')!;
+    expect(confirm.required).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.change(document.querySelector('select')!, { target: { value: 'unpublish' } });
+    expect(confirm.checked).toBe(false);
+    expect(confirm.required).toBe(false);
+  });
+});
+
 describe('Archive account menu', () => {
   beforeEach(() => {
     vi.resetModules();

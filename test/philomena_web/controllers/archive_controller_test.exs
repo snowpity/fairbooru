@@ -102,7 +102,9 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     end
 
     assert body =~ ~s(href="/search?q=oc%3Asky+dancer&amp;scope=public")
-    assert body =~ ~s(href="/search?q=%5Bpublic%5D&amp;scope=public")
+    assert body =~ ~s(href="/search?q=public&amp;scope=public")
+    refute body =~ "[public]"
+    refute body =~ "Make private"
     assert body =~ ~r/>stars<\/span>\s*<span class="mf-tag-count">1<\/span>/
     refute body =~ "mf-tag-editor"
     refute body =~ "poster"

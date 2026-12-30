@@ -24,7 +24,7 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     developer_access(91)
     body = session(conn, actor, :developer) |> get("/images") |> html_response(200)
     refute body =~ "Unpublished"
-    assert body =~ "Tags or [private]"
+    assert body =~ "Tags or private"
     assert body =~ ~s(href="/account/developer")
     refute body =~ "Include private"
     refute body =~ ~s(href="/images/new")
@@ -51,7 +51,8 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     refute body =~ "mf-scope"
 
     detail = get(lead, "/images/#{image.id}") |> html_response(200)
-    assert detail =~ ~s(href="/search?q=%5Bprivate%5D&amp;scope=all")
+    assert detail =~ ~s(href="/search?q=private&amp;scope=all")
+    refute detail =~ "[private]"
     assert detail =~ ~s(href="/search?q=poster&amp;scope=all")
     assert detail =~ ~s(action="/images/#{image.id}/tags")
     assert detail =~ ~s(name="image[old_tag_input]")

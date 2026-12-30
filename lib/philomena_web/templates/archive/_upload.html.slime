@@ -2,7 +2,7 @@
 - new_path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/new")
 section.block.mf-upload
   header.block__header
-    h1.block__header__title Submit a private asset
+    h1.block__header__title Submit artwork
   nav.mf-upload-choice aria-label="Artwork source"
     a href=new_path aria-current=if(!booru, do: "page")
       i.fas.fa-upload aria-hidden="true"
@@ -11,7 +11,6 @@ section.block.mf-upload
       i.fas.fa-link aria-hidden="true"
       | Import from Booru
   .block__content
-    p A successful submission is private by default. You will not receive access to it unless you are also granted private viewing.
     = if booru do
       = if @data[:error] do
         .flash.flash--warning role="alert" = import_message(@data.error)
@@ -38,4 +37,4 @@ section.block.mf-upload
         .field
           = label form, :description, "Description"
           = textarea form, :description, class: "input input--wide"
-        = submit "Submit privately", class: "button button--state-primary"
+        = render "_submission_visibility.html", conn: @conn, form: form, disabled: false

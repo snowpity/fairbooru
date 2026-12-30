@@ -136,7 +136,9 @@ defmodule PhilomenaWeb.VolunteerControllerTest do
 
     decide(account, ["create_asset"])
     upload = get(signed, "/images/new")
-    assert html_response(upload, 200) =~ "Submit a private asset"
+    assert html_response(upload, 200) =~ "Submit privately"
+    refute upload.resp_body =~ "Publish artwork"
+    refute upload.resp_body =~ "image[submission_visibility]"
     refute upload.resp_body =~ "/archive/actions"
     refute upload.resp_body =~ "/account/binding"
     assert upload.assigns.archive_authenticated?

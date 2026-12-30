@@ -240,7 +240,23 @@ defmodule Philomena.Images.Query do
     watch = Keyword.get(opts, :watch, false)
     filter = Keyword.get(opts, :filter, false)
 
-    parse(fields_for(user), %{user: user, watch: watch, filter: filter}, query_string)
+    fields = fields_for(user)
+
+    # Only explicitly typed archive terms get the visibility shorthand. Filters
+    # and watchlists (even nested expansions) keep their normal tag semantics.
+    fields =
+      if Keyword.get(opts, :archive, false),
+        do: put_in(fields, [:normalizations, "tags"], &archive_tag/1),
+        else: fields
+
+    parse(fields, %{user: user, watch: watch, filter: filter}, query_string)
+  end
+
+  defp archive_tag(value) do
+    case Tag.clean_tag_name(value) do
+      name when name in ["public", "private"] -> "[#{name}]"
+      name -> name
+    end
   end
 
   @doc """

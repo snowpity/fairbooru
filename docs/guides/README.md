@@ -5,7 +5,7 @@ Send the page that fits the task. Each PDF prints on one sheet of US Letter pape
 | For                  | One-page guide                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------ |
 | New artists          | [Sign in, upload a file or import art from Derpibooru](../../output/pdf/fairbooru-artists.pdf)   |
-| Archive users        | [Find, credit, download and tag artwork](../../output/pdf/fairbooru-artwork.pdf)                 |
+| Archive users        | [Find, tag and change the visibility of artwork](../../output/pdf/fairbooru-artwork.pdf)         |
 | Art leads and admins | [Invite artists and manage team access in Janny Tools](../../output/pdf/fairbooru-access.pdf)    |
 | Website developers   | [Use the API and display credits on imported artwork](../../output/pdf/fairbooru-developers.pdf) |
 
@@ -21,6 +21,8 @@ When labels, permissions, steps or styling change in Fairbooru or Janny Tools, u
    python -m pip install reportlab pillow fonttools brotli
    python docs/guides/build.py
    ```
+
+   To rebuild just the archive sheets, use `python docs/guides/build.py artists artwork developers`. The access guide uses separate Janny Tools examples.
 
 4. Check the affected PDFs at reading size. Verify the steps, example data, footer links and one-page layout. Commit the sources, screenshots and regenerated PDFs together.
 

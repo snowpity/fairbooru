@@ -25,7 +25,7 @@
           .media-list
             = for image <- @data.images do
               - path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}")
-              - labels = Philomena.Archive.labels(image)
+              - labels = Philomena.Archive.display_labels(image)
               article.media-box.mf-print data-image-id=image.id
                 .mf-caption-row
                   a.media-box__header.media-box__header--link.mf-caption href=path title=Enum.join(labels, ", ")
@@ -48,14 +48,19 @@
     section.block.mf-detail
       header.block__header.flex.flex--centered.flex--spaced-out.mf-info
         h1.block__header__title = "Image ##{@data.image.id}"
-        .mf-downloads
-          = link "View full size", to: display_url(@conn, @data.image)
-          = link "Download", to: download_url(@conn, @data.image)
-        .block__header__item
-          = render "_visibility.html", image: @data.image
-      = if preview?(@conn, @data.image) do
-        .block__content.mf-frame
-          = render PhilomenaWeb.ImageView, "_image_container.html", link: display_url(@conn, @data.image), image: @data.image, size: :large, conn: @conn
+        = if @data.image.thumbnails_generated do
+          .mf-downloads
+            = link "View full size", to: display_url(@conn, @data.image)
+            = link "Download", to: download_url(@conn, @data.image)
+        = render "_publication.html", conn: @conn, image: @data.image
+      = if @data.image.thumbnails_generated do
+        = if preview?(@conn, @data.image) do
+          .block__content.mf-frame
+            = render PhilomenaWeb.ImageView, "_image_container.html", link: display_url(@conn, @data.image), image: @data.image, size: :large, conn: @conn
+      - else
+        .block__content role="status"
+          | Preparing the image preview. You can close this tab.
+          =< link "Check again", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{@data.image.id}")
 
     = if @data.image.description && @data.image.description != "" do
       section.mf-panel
@@ -122,6 +127,10 @@
           .field
             = label form, :action, "Action"
             = select form, :action, actions(@conn), class: "input"
+          = if permitted?(@conn, :publish_asset) do
+            label.mf-permission.mf-confirm-action
+              = checkbox form, :confirm_public, checked: false, autocomplete: "off"
+              span For Publish, I confirm anyone may view and download this artwork.
           = if permitted?(@conn, :edit_tags) do
             .field
               = label form, :old_tag_input, "Existing tags to change"

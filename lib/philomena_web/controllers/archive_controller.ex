@@ -1,6 +1,7 @@
 defmodule PhilomenaWeb.ArchiveController do
   use PhilomenaWeb, :controller
   alias Philomena.{Archive, Images}
+  alias PhilomenaWeb.{ArchivePaths, ArchiveView}
 
   plug :developer_scope when action in [:index, :gallery, :galleries, :tags, :random, :featured]
 
@@ -81,8 +82,8 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def import_image(conn, %{"import" => attrs}) when is_map(attrs) do
     case Images.import_image(conn.assigns.actor, attrs) do
-      {:ok, _id} = result ->
-        receipt(conn, result, "Submission received.")
+      {:ok, id} ->
+        submitted(conn, id, attrs)
 
       {:error, :expired, draft} ->
         import_error(conn, :expired, :upload, %{booru: true, draft: draft})
@@ -115,11 +116,66 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def create(conn, %{"image" => attrs}) when is_map(attrs) do
     upload = PhilomenaMedia.Upload.cast(attrs, "image")
-    result = Images.create_image(conn.assigns.actor, attrs, upload)
-    receipt(conn, result, "Submission received.")
+
+    case Images.create_image(conn.assigns.actor, attrs, upload) do
+      {:ok, id} -> submitted(conn, id, attrs)
+      error -> failure(conn, error)
+    end
   end
 
   def create(conn, _), do: failure(conn, {:error, :invalid})
+
+  defp submitted(conn, id, %{"submission_visibility" => "public"}),
+    do: image_redirect(conn, id, "Artwork submitted publicly.")
+
+  defp submitted(conn, id, _attrs) do
+    if private_viewer?(conn) do
+      image_redirect(conn, id, "Artwork submitted privately.")
+    else
+      page(conn, :receipt, %{
+        message: "Submission received. Your artwork was submitted privately."
+      })
+    end
+  end
+
+  # Never toggle based on a stale page. The requested state is explicit and
+  # the domain rechecks permissions against the current locked image.
+  def visibility(conn, %{"id" => id, "visibility" => "public", "confirm_public" => "true"}) do
+    case Images.publish_image(conn.assigns.actor, id) do
+      {:ok, image_id} -> image_redirect(conn, image_id, "This image is now public.")
+      error -> failure(conn, error)
+    end
+  end
+
+  def visibility(conn, %{"visibility" => "public"}),
+    do: failure(conn, {:error, :confirmation_required})
+
+  def visibility(conn, %{"id" => id, "visibility" => "private"}) do
+    case Images.unpublish_image(conn.assigns.actor, id) do
+      {:ok, image_id} ->
+        if private_viewer?(conn) do
+          image_redirect(conn, image_id, "This image is now private.")
+        else
+          page(conn, :receipt, %{message: "The image is now private."})
+        end
+
+      error ->
+        failure(conn, error)
+    end
+  end
+
+  def visibility(conn, _params), do: failure(conn, {:error, :invalid_visibility})
+
+  defp private_viewer?(conn) do
+    conn.assigns[:archive_access] && ArchiveView.permitted?(conn, :view_private)
+  end
+
+  defp image_redirect(conn, id, message) do
+    conn
+    |> put_flash(:info, message)
+    |> put_status(:see_other)
+    |> redirect(to: ArchivePaths.path(conn, "/images/#{id}"))
+  end
 
   def tools(conn, _params) do
     if PhilomenaWeb.ArchiveView.actions(conn) == [],
@@ -136,11 +192,15 @@ defmodule PhilomenaWeb.ArchiveController do
   # The browser form nests every field under "change". Keep the flat POST
   # contract for existing callers and pass only editable tag fields onward.
   def transition(conn, %{"change" => %{"id" => id, "action" => action} = change}) do
-    transition(conn, %{
-      "id" => id,
-      "action" => action,
-      "image" => Map.take(change, ["old_tag_input", "tag_input"])
-    })
+    if action == "publish" and change["confirm_public"] != "true" do
+      failure(conn, {:error, :confirmation_required})
+    else
+      transition(conn, %{
+        "id" => id,
+        "action" => action,
+        "image" => Map.take(change, ["old_tag_input", "tag_input"])
+      })
+    end
   end
 
   def transition(conn, %{"id" => id, "action" => action} = params) do
@@ -183,6 +243,17 @@ defmodule PhilomenaWeb.ArchiveController do
 
   defp failure(conn, {:error, :not_found}), do: send_resp(conn, 404, "Not found.")
   defp failure(conn, {:error, :rate_limited}), do: send_resp(conn, 429, "Please try again later.")
+
+  defp failure(conn, {:error, :confirmation_required}),
+    do:
+      send_resp(
+        conn,
+        422,
+        "Please go back and confirm that anyone may view and download this artwork."
+      )
+
+  defp failure(conn, {:error, :invalid_visibility}),
+    do: send_resp(conn, 422, "Choose Private or Public.")
 
   defp failure(conn, {:error, reason})
        when reason in [:invalid_search, :invalid_pagination, :invalid],

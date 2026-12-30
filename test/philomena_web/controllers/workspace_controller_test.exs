@@ -150,7 +150,22 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
     assert redirected_to(signed) == "/"
     expect_lead(true, grants, 42)
-    assert get(signed, "/images/new").status == 200
+    upload = html_response(get(signed, "/images/new"), 200)
+    assert upload =~ "Submit privately"
+    refute upload =~ "image[submission_visibility]"
+    refute upload =~ "Publish artwork"
+
+    image = Philomena.ImagesFixtures.image_fixture(visibility: "private")
+    path = "/images/#{image.id}"
+    expect_lead(true, grants, 42)
+    detail = html_response(get(signed, path), 200)
+    assert detail =~ "Edit tags"
+    refute detail =~ "Make public"
+    expect_lead(true, grants, 42)
+    public = %{"visibility" => "public", "confirm_public" => "true"}
+    assert patch(signed, path <> "/visibility", public).status == 403
+    assert Repo.reload!(image).visibility == "private"
+
     expect_lead(true, grants, 42)
     form = html_response(get(signed, "/archive/actions"), 200)
     assert form =~ "Edit ordinary tags"

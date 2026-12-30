@@ -1,5 +1,4 @@
 - tags = archive_tags(@image)
-- visibility = "[#{@image.visibility}]"
 - scope = if @image.visibility == "private", do: "all", else: "public"
 section.mf-panel.mf-tag-panel
   h2
@@ -16,10 +15,10 @@ section.mf-panel.mf-tag-panel
         .field
           = label form, :tag_input, "Edit tags"
           = textarea form, :tag_input, value: names, rows: 4, required: true, aria: [describedby: "tag-input-help"], class: "input input--wide input--resize-vertical"
-          small#tag-input-help Separate tags with commas. Keep a rating and at least three tags. Change visibility in Actions.
+          small#tag-input-help Separate tags with commas. Keep a rating and at least three tags. Editing tags doesn't change visibility.
         = submit "Save tags", class: "button button--state-primary"
 
   .mf-tag-list
-    = render "_tag.html", conn: @conn, name: visibility, category: @image.visibility, scope: scope, count: Map.get(@counts, :visibility, 0)
+    = render "_tag.html", conn: @conn, name: @image.visibility, category: @image.visibility, scope: scope, count: Map.get(@counts, :visibility, 0)
     = for tag <- tags do
       = render "_tag.html", conn: @conn, name: tag.name, category: tag.category, scope: scope, count: Map.get(@counts, tag.id, 0)

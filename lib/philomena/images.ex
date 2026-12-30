@@ -1339,15 +1339,15 @@ defmodule Philomena.Images do
     end
   end
 
-  @doc "Confirm a reviewed post and submit through the same private pipeline as a local file."
+  @doc "Confirm a reviewed post and submit with the same visibility rules as a local file."
   @spec import_image(Actor.t(), map()) ::
           {:ok, integer()} | {:error, atom()} | {:error, atom(), map()}
   def import_image(%Actor{} = actor, params) do
-    with {:ok, _} <- ArchiveMutation.authorize(actor, :create_asset),
+    with {:ok, visibility} <- ArchiveMutation.authorize_submission(actor, params),
          {:ok, review} <- BooruImport.review(actor, params) do
       with {:ok, upload} <- BooruImport.download(actor, review, params),
            fields = Map.take(params, ["tag_input", "description"]),
-           {:ok, id} <- insert_image(actor, fields, upload, review.credit) do
+           {:ok, id} <- insert_image(actor, fields, upload, review.credit, visibility) do
         {:ok, id}
       else
         {:error, reason} -> {:error, reason, review}
@@ -1359,10 +1359,14 @@ defmodule Philomena.Images do
 
   @doc group: "Forms and uploads"
   @doc """
-  Uploads a new private image on behalf of `actor`, who must have the website
+  Uploads a new image on behalf of `actor`, who must have the website
   create grant and pass the write-access check. Banned actors get `{:error, :ban}`
   and actors without a fingerprint `{:error, :unauthorized}`. The upload window
   applies regardless of local role.
+
+  Submissions default to private. A public submission requires the separate
+  publication grant, an explicit public selection and confirmation on the form.
+  The visibility and publication log are committed with the image.
 
   Upon success, the image row has been created and processing continues in the
   background. The receipt contains only the ID. A grant to submit is not a grant
@@ -1378,14 +1382,21 @@ defmodule Philomena.Images do
 
   """
   @spec create_image(Actor.t(), map() | nil, PhilomenaMedia.Upload.t() | nil) ::
-          {:ok, integer()} | {:error, :ban | :unauthorized | :rate_limited | :invalid}
+          {:ok, integer()}
+          | {:error,
+             :ban
+             | :unauthorized
+             | :rate_limited
+             | :invalid
+             | :confirmation_required
+             | :invalid_visibility}
   def create_image(%Actor{} = actor, params, upload) do
-    with {:ok, _grants} <- ArchiveMutation.authorize(actor, :create_asset) do
-      insert_image(actor, params, upload, nil)
+    with {:ok, visibility} <- ArchiveMutation.authorize_submission(actor, params) do
+      insert_image(actor, params, upload, nil, visibility)
     end
   end
 
-  defp insert_image(%Actor{user: user} = actor, params, upload, credit) do
+  defp insert_image(%Actor{user: user} = actor, params, upload, credit, visibility) do
     with true <- is_map(params),
          {:ok, tag_input_form} <-
            %TagInputForm{}
@@ -1403,7 +1414,7 @@ defmodule Philomena.Images do
            |> TagValidator.validate_added_tag_names(added_tag_names)
            |> Ecto.Changeset.apply_action(:insert) do
       image_changeset =
-        %Image{}
+        %Image{visibility: visibility}
         |> Image.creation_changeset(params, actor)
         |> Image.import_credit_changeset(credit)
         |> Uploader.analyze_upload(upload)
@@ -1433,6 +1444,7 @@ defmodule Philomena.Images do
       end)
       |> apply_taggings(:image)
       |> ArchiveMutation.put_filter_check(actor, :image)
+      |> ArchiveMutation.put_submission_log(actor, visibility)
       |> Tags.put_image_count_delta(
         :added_tag_count,
         fn %{image: image} -> Enum.map(image.added_tags, & &1.id) end,
