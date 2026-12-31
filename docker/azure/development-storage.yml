@@ -25,5 +25,8 @@ x-storage: &storage
         create_host_path: false
 
 services:
+  # Leave room for the production decoder on the shared 8 GiB host.
+  mediaproc:
+    mem_limit: 640m
   app: *storage
   worker: *storage

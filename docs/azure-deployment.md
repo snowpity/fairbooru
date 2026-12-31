@@ -5,6 +5,25 @@ data, secrets and release approvals. Development reads media from Crucible.
 Production uses its own private Cloudflare R2 bucket. Check the host's active
 releases and approval files before changing an existing installation.
 
+## Processing large artwork
+
+The production media processor can use 1152 MiB of RAM. Development keeps
+640 MiB. Together the two stacks have 7 GiB in long-running service limits
+on the 8 GiB host. These limits govern processing a file. They do not set a
+quota for artwork stored in R2.
+
+Both processors limit ImageMagick's memory and mapped pixel caches to 128 MiB
+each. Larger images can use temporary disk space on the Docker data disk.
+Before a large import, check free space on `/srv/fairbooru` and available host
+memory. A 136-megapixel RGBA test used about 3.5 GiB of scratch space.
+Allow at least 4 GiB per active large image in addition to release headroom.
+Submit the largest files one at a time and check that each preview finishes.
+
+Apply both Compose files together using the host update procedure below.
+Wait for media work to finish before recreating a processor. For each target,
+check the running container's memory limit and `magick -list resource` after
+recreation. A normal application release alone does not install host files.
+
 ## Provision once
 
 1. Confirm sponsorship funding, budget coverage and access with Snowpity.

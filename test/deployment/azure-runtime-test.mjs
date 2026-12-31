@@ -101,18 +101,25 @@ function verify(target, port, subnet) {
         assert.ok(!service.volumes[0].bind?.create_host_path);
       } else assert.equal(service.volumes, undefined);
     }
-    assert.ok(memory <= 3.25 * 1024 ** 3);
+    const media = services.mediaproc;
+    assert.equal(Number(media.mem_limit), (dev ? 640 : 1152) * 1024 ** 2);
+    assert.equal(media.environment.MAGICK_THREAD_LIMIT, '1');
+    assert.equal(media.environment.MAGICK_MEMORY_LIMIT, '128MiB');
+    assert.equal(media.environment.MAGICK_MAP_LIMIT, '128MiB');
+    assert.ok(memory <= (dev ? 3.25 : 3.75) * 1024 ** 3);
     assert.equal(services.web.ports.length, 1);
     assert.equal(services.web.ports[0].host_ip, '127.0.0.1');
     assert.equal(services.web.ports[0].published, String(port));
     assert.equal(services.web.environment.FAIRBOORU_CADDY_TRUSTED_IP, subnet + '.1/32');
+    return memory;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-verify('dev', 8091, '172.29.81');
-verify('prod', 8092, '172.29.82');
+const devMemory = verify('dev', 8091, '172.29.81');
+const prodMemory = verify('prod', 8092, '172.29.82');
+assert.ok(devMemory + prodMemory <= 7 * 1024 ** 3, 'Reserve at least 1 GiB for the host');
 
 // The inner proxy gets no storage keys or plugin. Put synthetic static files
 // under the protected paths to catch both accidental file serving and fallthrough.
