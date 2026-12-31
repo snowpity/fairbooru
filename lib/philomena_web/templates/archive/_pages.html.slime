@@ -1,0 +1,38 @@
+nav.mf-pages aria-label=@label
+  .mf-page-summary
+    = if @pages.last > 7 do
+      form.mf-jump action=@pages.path method="get"
+        = for {name, value} <- @pages.params do
+          input type="hidden" name=name value=value
+        input type="hidden" name="per_page" value=@pages.size
+        label for="archive-page" Page
+        input#archive-page.input type="number" name="page" value=@pages.current min="1" max=@pages.last required=true
+        span = "of #{@pages.last}"
+        button.button type="submit" Go
+    - else
+      = "Page #{@pages.current} of #{@pages.last}"
+
+  = if @pages.last > 1 do
+    .mf-page-numbers
+      = if @pages.current > 1 do
+        a href=page_link(@pages, @pages.current - 1) rel="prev" aria-label="Previous page"
+          i.fas.fa-chevron-left aria-hidden="true"
+      = for number <- page_numbers(@pages) do
+        = cond do
+          - number == :gap ->
+            span.mf-page-gap aria-hidden="true" …
+          - number == @pages.current ->
+            span aria-current="page" = number
+          - true ->
+            a href=page_link(@pages, number) aria-label="Page #{number}" = number
+      = if @pages.current < @pages.last do
+        a href=page_link(@pages, @pages.current + 1) rel="next" aria-label="Next page"
+          i.fas.fa-chevron-right aria-hidden="true"
+
+  .mf-page-sizes role="group" aria-label="Items per page"
+    span Per page
+    = for size <- Enum.sort(Enum.uniq([25, 50, 75, 100, @pages.size])) do
+      = if size == @pages.size do
+        span aria-current="true" = size
+      - else
+        a href=page_link(@pages, 1, size) aria-label="#{size} per page" = size

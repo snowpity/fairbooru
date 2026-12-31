@@ -113,6 +113,41 @@ async function checkCaptions(page) {
   await unlink(pages + '/captions.html');
 }
 
+async function checkBrowsing(page) {
+  await page.setViewportSize({ width: 432, height: 800 });
+  await page.goto(origin + '/directory.html');
+  await page.evaluate(() => document.fonts.ready);
+  const groups = await page.locator('.mf-tag-group h3').allTextContents();
+  if (!groups[0]?.startsWith('Original characters') || !groups[1]?.startsWith('Artists')) {
+    throw Error('The tag directory must start with OCs and artists');
+  }
+  await checkWidths(page, '.mf-tag-list, .mf-tag');
+  await page.locator('.mf-directory').screenshot({ path: output + '/tag-directory.png' });
+
+  await page.goto(origin + '/browse.html');
+  await page.evaluate(() => document.fonts.ready);
+  const pager = page.locator('.mf-pages');
+  if ((await page.locator('article.mf-print').count()) !== 100 || !(await pager.innerText()).includes('Page 1 of 2')) {
+    throw Error('Expected the first 100 of 102 matching pictures');
+  }
+  await checkWidths(page, '.mf-pages, .mf-page-numbers, .mf-page-sizes');
+  await pager.screenshot({ path: output + '/artwork-pages.png' });
+
+  await page.goto(origin + '/jump.html');
+  await page.evaluate(() => document.fonts.ready);
+  await checkWidths(page, '.mf-pages, .mf-page-numbers, .mf-page-sizes, .mf-jump');
+  const jump = pager.getByRole('spinbutton', { name: 'Page' });
+  const field = await jump.boundingBox();
+  const go = await pager.getByRole('button', { name: 'Go' }).boundingBox();
+  if (Math.abs(field.y - go.y) > 1) throw Error('The page input and Go button must stay on one line');
+  await jump.fill('9');
+  const params = await pager.locator('form').evaluate(form => Object.fromEntries(new FormData(form)));
+  if (params.page !== '9' || params.per_page !== '10' || params.q !== 'moon' || params.scope !== 'all') {
+    throw Error('Jumping to a page must preserve the search, visibility and page size');
+  }
+  for (const name of ['browse', 'jump', 'directory']) await unlink(pages + '/' + name + '.html');
+}
+
 async function capture() {
   await mkdir(output, { recursive: true });
   await stat(assets + '/css/application.css');
@@ -233,6 +268,7 @@ async function capture() {
       await unlink(pages + '/' + name + '.html');
     }
     await checkCaptions(page);
+    await checkBrowsing(page);
   } finally {
     await browser.close();
   }

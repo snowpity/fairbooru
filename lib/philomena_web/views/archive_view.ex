@@ -61,6 +61,36 @@ defmodule PhilomenaWeb.ArchiveView do
 
   def tag_category(_), do: "general"
 
+  # Keep the directory separate from the rating-first order on individual images.
+  @directory_groups [
+    "Original characters",
+    "Artists",
+    "Characters",
+    "Ratings",
+    "Species",
+    "Other categories",
+    "General"
+  ]
+
+  def tag_groups(tags) do
+    groups = Enum.group_by(tags, &directory_group/1)
+    for title <- @directory_groups, entries = groups[title], do: {title, entries}
+  end
+
+  defp directory_group(%{name: "oc:" <> _}), do: "Original characters"
+  defp directory_group(%{name: "artist:" <> _}), do: "Artists"
+
+  defp directory_group(tag) do
+    case tag_category(tag) do
+      "oc" -> "Original characters"
+      "character" -> "Characters"
+      "rating" -> "Ratings"
+      "species" -> "Species"
+      "general" -> "General"
+      _ -> "Other categories"
+    end
+  end
+
   def import_message(:invalid_url),
     do: "Paste a Derpibooru image page link, such as https://derpibooru.org/images/12345."
 
@@ -143,15 +173,35 @@ defmodule PhilomenaWeb.ArchiveView do
       image.thumbnails_generated and
         not Philomena.Images.filter_or_spoiler_hits?(image, conn.assigns.image_filter)
 
-  def page_link(conn, step, total) do
-    with {:ok, page} <- Philomena.IntegerId.parse(conn.params["page"] || 1),
-         {:ok, size} <- Philomena.IntegerId.parse(conn.params["per_page"] || 25),
-         next = page + step,
-         true <- next > 0 and (next - 1) * size < total do
-      params = conn.params |> Map.take(~w(q scope per_page)) |> Map.put("page", next)
-      PhilomenaWeb.ArchivePaths.path(conn, conn.request_path) <> "?" <> URI.encode_query(params)
-    else
-      _ -> nil
+  # The archive has already validated both numbers and counted visible rows.
+  def pagination(conn, total) do
+    {:ok, current} = Philomena.IntegerId.parse(conn.params["page"] || 1)
+    {:ok, size} = Philomena.IntegerId.parse(conn.params["per_page"])
+
+    params =
+      conn.params |> Map.take(~w(q scope sf sd)) |> Map.filter(fn {_, v} -> is_binary(v) end)
+
+    %{
+      path: PhilomenaWeb.ArchivePaths.path(conn, "/" <> Enum.join(conn.path_info, "/")),
+      params: params,
+      current: current,
+      size: size,
+      last: max(1, div(total + size - 1, size))
+    }
+  end
+
+  def page_link(pages, number, size \\ nil) do
+    query = Map.merge(pages.params, %{"page" => number, "per_page" => size || pages.size})
+    pages.path <> "?" <> URI.encode_query(query)
+  end
+
+  def page_numbers(%{last: last}) when last <= 7, do: 1..last
+
+  def page_numbers(%{current: current, last: last}) do
+    cond do
+      current <= 4 -> [1, 2, 3, 4, 5, :gap, last]
+      current >= last - 3 -> [1, :gap, last - 4, last - 3, last - 2, last - 1, last]
+      true -> [1, :gap, current - 1, current, current + 1, :gap, last]
     end
   end
 end

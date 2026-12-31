@@ -74,6 +74,23 @@
   padding: 7px 8px;
 }
 
+.mf-directory .mf-count {
+  color: var(--mf-muted);
+  font-weight: normal;
+}
+
+.mf-tag-group + .mf-tag-group {
+  border-top: 1px solid var(--mf-line);
+}
+
+.mf-tag-group h3 {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 8px 0;
+  font-size: 14px;
+}
+
 /* Names follow the booru palette. Counts use the same hue with a stronger tint. */
 .fairbooru .mf-tag {
   --tag-color: #7ee293;

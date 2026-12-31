@@ -145,8 +145,8 @@ def make(slug, role, title, lead, pony, accent, pale, steps, tip, url=SITE, link
     print(f.name, f.stat().st_size//1024, 'KiB')
 
 def navigation(c,y,accent,pale):
-    screen(c, 'artist-nav', 307, y-28, 266, 94)
-    note(c, 307, y+33, 266, 'The <b>globe</b> marks #43 as public. The <b>lock</b> marks #42 as private. The <b>link</b> beside it opens the original source.', 46, size=11.5)
+    screen(c, 'artist-nav', 307, y-36, 250, 83)
+    screen(c, 'artwork-pages', 307, y+49, 250, 54)
 
 def image_tags(c,y,accent,pale):
     screen(c, 'credit', 307, y-43, 266, 65)
@@ -183,7 +183,7 @@ if __name__ == '__main__':
         '<b>Private is the default</b> for files and imports. With upload-only access, look for <b>Submission received</b>. Fairbooru saves visibility immediately when it accepts your art. You can close the tab even if the preview takes a moment.', SITE+'/sessions/new','fairbooru.org/sessions/new')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
-        ('Find a picture','Search for <b>moon</b> or try <b>moon, poster</b> to match both tags. Add <b>public</b> for published art. With private viewing access, try <b>private, moon, poster</b> to find unpublished moon posters.',navigation),
+        ('Find a picture','Open <b>Tags</b> to browse OCs and artists first. Search <b>moon, poster</b> to match both tags. With access, try <b>private, moon</b>. A lock marks private art and a globe marks public art. For longer lists, pick a page or change <b>Per page</b> below the grid.',navigation),
         ('Check credits and tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. For imports, find the artist and original links under <b>Credit and sources</b>. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character.',image_tags),
         ('Set visibility','Publishers can choose <b>Make public</b> beside <b>Private</b> above the picture. Then select <b>Confirm publication</b> to let anyone view and download it. <b>Make private</b> takes it off public pages. People can still keep copies they saved.',image_actions)],
         '<b>Fix a tag?</b> With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the rating and other tags, separated by commas. Click <b>Save tags</b>. Editing tags leaves visibility unchanged.', SITE+'/images','fairbooru.org/images')
