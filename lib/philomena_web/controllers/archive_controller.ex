@@ -4,11 +4,14 @@ defmodule PhilomenaWeb.ArchiveController do
   alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths, ArchiveView}
 
   plug :developer_scope when action in [:index, :gallery, :galleries, :tags, :random, :featured]
+  plug :browse_size when action in [:index, :gallery, :galleries]
 
   defp developer_scope(%{assigns: %{archive_access: %{kind: :developer}}} = conn, _opts),
     do: %{conn | params: Map.put_new(conn.params, "scope", "all")}
 
   defp developer_scope(conn, _opts), do: conn
+
+  defp browse_size(conn, _opts), do: %{conn | params: Map.put_new(conn.params, "per_page", 100)}
 
   def login(conn, _params), do: page(conn, :login)
 
@@ -25,7 +28,7 @@ defmodule PhilomenaWeb.ArchiveController do
 
   defp listing(conn, params, collection) do
     with {:ok, result} <- Archive.list(conn.assigns.actor, params, collection) do
-      page(conn, :listing, result)
+      listing_page(conn, :listing, result)
     else
       error -> failure(conn, error)
     end
@@ -59,15 +62,25 @@ defmodule PhilomenaWeb.ArchiveController do
 
   def galleries(conn, params) do
     case Archive.galleries(conn.assigns.actor, params) do
-      {:ok, result} -> page(conn, :galleries, result)
+      {:ok, result} -> listing_page(conn, :galleries, result)
       error -> failure(conn, error)
     end
   end
 
+  defp listing_page(conn, section, result) do
+    pages = ArchiveView.pagination(conn, result.total)
+
+    if pages.current > pages.last do
+      redirect(conn, to: ArchiveView.page_link(pages, pages.last))
+    else
+      page(conn, section, Map.put(result, :pages, pages))
+    end
+  end
+
   def tags(conn, params) do
-    case Archive.tags(conn.assigns.actor, params) do
-      {:ok, %{tags: []}} when is_map_key(params, "slug") -> failure(conn, {:error, :not_found})
-      {:ok, result} -> page(conn, :tags, result)
+    case Archive.tag_directory(conn.assigns.actor, params) do
+      {:ok, []} when is_map_key(params, "slug") -> failure(conn, {:error, :not_found})
+      {:ok, tags} -> page(conn, :tags, %{tags: tags})
       error -> failure(conn, error)
     end
   end

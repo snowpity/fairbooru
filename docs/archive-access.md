@@ -41,6 +41,8 @@ Volunteer endpoints return 404 while mail is off. Follow the [production rollout
 
 Anyone can browse eligible published assets. With private viewing permission, search for `private` alone or combine it with ordinary tags, such as `private, moon, poster`. The website rechecks the current assignment on each signed-in request. During a Janny outage it serves public results without granting access to private assets or changes. The public API at `/api/v1` remains public-only.
 
+The **Tags** directory lists all tags in the current view on one page, starting with original characters and artists. Select a tag to see its pictures. The website shows up to 100 pictures per page by default. Below the grid, choose **25**, **50**, **75** or **100** per page. Selecting a size returns to page one. For more than seven pages, enter a page number and select **Go**.
+
 An image’s **Tags** panel links each tag to a matching search. Numbers reflect the images visible in that search. On public artwork, counts include only published work. On private artwork, ordinary tags count published and permitted private work together. The visibility chip counts only images with that visibility.
 
 People with tag editing access can select **Edit** next to **Tags**, revise the comma-separated list and select **Save tags**. Keep the rating and at least three tags. The `private` and `public` labels reflect the image's visibility. Editing tags cannot change who sees the image. Old links using `[private]` and `[public]` still work. JSON image responses retain bracketed labels in `tags` and plain values in `visibility`.

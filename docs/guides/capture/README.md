@@ -2,6 +2,8 @@
 
 These crops use the current archive templates, scripts and Evening Plum styling with a synthetic staff account and the sample moon poster. Two fixtures show the globe and lock above the thumbnails and give their shared tags a count of two. The capture checks both icons at four viewport widths. The tag editor changes only the example text in the browser and never submits the form. There are no real inboxes, uploads or API keys. The browser only loads local fixture pages and assets.
 
+The [tag directory](../screens/tag-directory.png) shows OCs and artists first. After capturing it, the fixture adds 100 sample images to check the [page controls](../screens/artwork-pages.png) and the jump form at phone and desktop widths.
+
 The import preview uses the real form with simulated Derpibooru metadata and a local PNG of the moon poster. The fixture never fetches a real post or sends a submission. The matching credit panel uses a fictional artist and an example source link.
 
 The example publisher can view private art, upload, edit tags and publish. The browser checks that files and imports start private, then previews the public confirmation without submitting. The image header shows where to change visibility after upload.

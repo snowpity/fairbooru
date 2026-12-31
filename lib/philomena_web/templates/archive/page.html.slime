@@ -39,13 +39,9 @@
                     a.mf-original href=List.first(credit.sources, credit.post_url) aria-label="Original source" title="Original source" rel="noopener noreferrer nofollow"
                       i.fas.fa-link aria-hidden="true"
                 .media-box__content
-                  = render PhilomenaWeb.ImageView, "_image_container.html", link: path, image: image, size: :thumb, conn: @conn
+                  = render PhilomenaWeb.ImageView, "_image_container.html", link: path, image: image, size: :thumb, conn: @conn, loading: "lazy"
 
-    nav.block__header.block__header--light.flex.flex--spaced-out.mf-pages aria-label="Image pages"
-      = if previous = page_link(@conn, -1, @data.total) do
-        => link "Previous page", to: previous
-      = if following = page_link(@conn, 1, @data.total) do
-        = link "Next page", to: following
+    = render "_pages.html", pages: @data.pages, label: "Image pages"
 
   - :image ->
     section.block.mf-detail
@@ -88,28 +84,24 @@
               li
                 - query = URI.encode_query(%{"scope" => @conn.params["scope"] || "public"})
                 a.block__list__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/galleries/#{gallery.id}?#{query}") = "#{gallery.title} · #{gallery.image_count} visible images"
-    nav.block__header.block__header--light.flex.flex--spaced-out.mf-pages aria-label="Gallery pages"
-      = if previous = page_link(@conn, -1, @data.total) do
-        => link "Previous page", to: previous
-      = if following = page_link(@conn, 1, @data.total) do
-        = link "Next page", to: following
+    = render "_pages.html", pages: @data.pages, label: "Gallery pages"
 
   - :tags ->
-    section.mf-panel
+    section.mf-panel.mf-directory
       h2
         i.fas.fa-tags aria-hidden="true"
         | Tags
-      .mf-tag-list
-        = if @data.tags == [] do
-          p No tags occur on matching images.
-        - else
-          = for tag <- @data.tags do
-            = render "_tag.html", conn: @conn, name: tag.name, category: tag_category(tag), scope: @conn.params["scope"] || "public", count: tag.images
-    nav.block__header.block__header--light.flex.flex--spaced-out aria-label="Tag pages"
-      = if previous = page_link(@conn, -1, @data.total) do
-        => link "Previous page", to: previous
-      = if following = page_link(@conn, 1, @data.total) do
-        = link "Next page", to: following
+        span.mf-count = length(@data.tags)
+      = if @data.tags == [] do
+        p.mf-empty No tags occur on matching images.
+      = for {title, tags} <- tag_groups(@data.tags) do
+        section.mf-tag-group
+          h3
+            = title
+            span.mf-count = length(tags)
+          .mf-tag-list
+            = for tag <- tags do
+              = render "_tag.html", conn: @conn, name: tag.name, category: tag_category(tag), scope: @conn.params["scope"] || "public", count: tag.images
 
   - :upload ->
     = render "_upload.html", assigns

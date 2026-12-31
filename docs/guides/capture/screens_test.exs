@@ -66,6 +66,14 @@ defmodule Fairbooru.GuideScreens do
     save(developer, "/account/developer", "developer-key")
     save(lead, "/images/#{image.id}", "download")
     save(lead, "/images?q=moon&scope=all", "captions")
+    save(lead, "/tags?scope=all", "directory")
+
+    for id <- 100..199 do
+      image_fixture(id: id, visibility: "public", tags: "safe, moon, poster")
+    end
+
+    save(lead, "/images?q=moon&scope=all", "browse")
+    save(lead, "/images?q=moon&scope=all&per_page=10&page=6", "jump")
   end
 
   defp preview_import(conn) do

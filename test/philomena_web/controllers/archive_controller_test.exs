@@ -115,6 +115,65 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     refute index =~ "poster"
   end
 
+  test "the tag directory lists every visible tag with OCs and artists first", %{conn: conn} do
+    labels = Enum.map(1..110, &"label #{&1}")
+    tags = ["safe", "oc:soiree", "oc:fair flyer", "artist:sample", "pony" | labels]
+    image_fixture(visibility: "public", tags: Enum.join(tags, ", "))
+    image_fixture(tags: "safe, oc:secret, artist:unpublished")
+
+    directory = get(conn, "/tags?page=3&per_page=2") |> html_response(200)
+    assert directory =~ ~r/oc:fair flyer.*oc:soiree.*artist:sample.*safe.*pony.*label 1</s
+    for label <- labels, do: assert(directory =~ ">#{label}</span>")
+    refute directory =~ "oc:secret"
+    refute directory =~ "artist:unpublished"
+    refute directory =~ "mf-pages"
+    refute get(conn, "/tags?scope=all") |> html_response(200) =~ "oc:secret"
+    assert response(get(conn, "/tags/missing"), 404) == "Not found."
+
+    api = get(conn, "/api/v1/json/search/tags") |> json_response(200)
+    assert api["total"] == length(tags)
+    assert length(api["tags"]) == 25
+    refute Map.has_key?(hd(api["tags"]), "category")
+  end
+
+  test "the grid defaults to 100 images and paging preserves the search and sort", %{conn: conn} do
+    created = DateTime.add(DateTime.utc_now(:second), -300)
+
+    for _ <- 1..101 do
+      image_fixture(visibility: "public", tags: "safe, shared", created_at: created)
+    end
+
+    first = get(conn, "/") |> html_response(200)
+    assert first =~ "Page 1 of 2"
+    assert first =~ ~s(href="/?page=2&amp;per_page=100")
+    assert length(Regex.scan(~r/<article [^>]*data-image-id="/, first)) == 100
+    assert first =~ ~s(loading="lazy")
+    refute first =~ ~s(rel="prev")
+
+    last = get(conn, "/?page=2") |> html_response(200)
+    assert last =~ "Page 2 of 2"
+    assert length(Regex.scan(~r/<article [^>]*data-image-id="/, last)) == 1
+    refute last =~ ~s(rel="next")
+
+    query = "q=shared&scope=public&sd=asc&sf=id"
+    search = get(conn, "/search?page=6&per_page=10&#{query}") |> html_response(200)
+    assert search =~ ~s(aria-current="page">6</span>)
+    assert search =~ ~s(max="11")
+    assert search =~ ~s(name="sf" type="hidden" value="id")
+    assert search =~ ~s(aria-label="Page 11")
+    assert length(Regex.scan(~r/class="mf-page-gap"/, search)) == 2
+
+    for params <- ["page=5&per_page=10", "page=7&per_page=10", "page=1&per_page=50"] do
+      assert search =~ String.replace("/search?#{params}&#{query}", "&", "&amp;")
+    end
+
+    assert redirected_to(get(conn, "/images?page=9&q=shared")) ==
+             "/images?page=2&per_page=100&q=shared"
+
+    assert get(conn, "/images?per_page=101").status == 400
+    assert length(json_response(get(conn, "/api/v1/json/search/images"), 200)["images"]) == 25
+  end
+
   test "compact captions prefer the artist, then characters, then a subject", %{
     conn: conn
   } do
@@ -191,7 +250,13 @@ defmodule PhilomenaWeb.ArchiveControllerTest do
     assert %{"galleries" => [%{"image_count" => 1}]} =
              json_response(get(conn, "/api/v1/json/search/galleries"), 200)
 
-    assert html_response(get(conn, "/galleries/#{gallery.id}"), 200) =~ "1 matching images"
+    album = html_response(get(conn, "/galleries/#{gallery.id}"), 200)
+    assert album =~ "1 matching images"
+    assert album =~ ~s(href="/galleries/#{gallery.id}?page=1&amp;per_page=50")
+
+    galleries = html_response(get(conn, "/galleries"), 200)
+    assert galleries =~ ~s(aria-label="Gallery pages")
+    assert galleries =~ ~s(href="/galleries?page=1&amp;per_page=75")
     assert redirected_to(get(conn, "/images/random")) == "/images/#{pub.id}"
 
     assert %{"image" => %{"id" => featured_id}} =

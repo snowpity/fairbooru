@@ -63,8 +63,26 @@ defmodule Philomena.Archive do
 
   @doc "Aggregates tags from the same access-filtered image selection used by archive search."
   def tags(%Actor{} = actor, params) do
-    with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),
+    with {:ok, query} <- visible_tags(actor, params),
          {:ok, page, size} <- pagination(params) do
+      {:ok,
+       %{
+         tags: Repo.all(query |> limit(^size) |> offset(^((page - 1) * size))),
+         total: Repo.one(from t in subquery(exclude(query, :order_by)), select: count(t.id))
+       }}
+    end
+  end
+
+  @doc "Returns the complete visible tag directory for the website, including display categories."
+  @spec tag_directory(Actor.t(), map()) :: {:ok, [map()]} | {:error, :invalid_search}
+  def tag_directory(%Actor{} = actor, params) do
+    with {:ok, query} <- visible_tags(actor, params) do
+      {:ok, Repo.all(select_merge(query, [t], %{category: t.category}))}
+    end
+  end
+
+  defp visible_tags(actor, params) do
+    with {:ok, images} <- selected(actor, Map.take(params, ["scope"])) do
       ids = select(images, [asset: i], i.id)
       reserved_names = Tag.reserved_names()
 
@@ -73,7 +91,7 @@ defmodule Philomena.Archive do
           join: m in Tagging,
           on: m.tag_id == t.id,
           where: m.image_id in subquery(ids) and t.name not in ^reserved_names,
-          group_by: [t.id, t.name, t.slug],
+          group_by: [t.id, t.name, t.slug, t.category],
           order_by: t.name,
           select: %{id: t.id, name: t.name, slug: t.slug, images: count(m.image_id)}
 
@@ -89,11 +107,7 @@ defmodule Philomena.Archive do
             query
         end
 
-      {:ok,
-       %{
-         tags: Repo.all(query |> limit(^size) |> offset(^((page - 1) * size))),
-         total: Repo.one(from t in subquery(exclude(query, :order_by)), select: count(t.id))
-       }}
+      {:ok, query}
     end
   end
 
