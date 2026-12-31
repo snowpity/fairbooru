@@ -800,6 +800,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "tarpc",
+ "tempfile",
  "tokio",
 ]
 
@@ -811,6 +812,7 @@ dependencies = [
  "env_logger",
  "futures",
  "mediaproc",
+ "ring",
  "tarpc",
  "tempfile",
  "tokio",

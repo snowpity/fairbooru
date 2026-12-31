@@ -17,4 +17,14 @@ The [Unraid deployment runbook](unraid-deployment.md) describes the requested
 hostnames and the separate approval required for live ingress/DNS changes. It
 does not configure a live route or perform the origin/cache cutover.
 
-The primary origin must support HEAD with length and ETag, and `If-Match` single-range GET with `206`, matching `Content-Range` and ETag. Reads are bounded to 1 MiB per object request; a failure after streaming starts aborts the transfer rather than retrying against another copy. Client HEAD ignores Range; GET supports one byte interval, not multipart ranges. No public validators are emitted.
+The primary origin must support HEAD with length and ETag, and `If-Match` single-range GET with `206`, matching `Content-Range` and ETag. Each object request reads at most 1 MiB. Client HEAD ignores Range. GET supports one byte interval per request. No public validators are emitted.
+
+## Temporary read failures
+
+The media pool closes HTTP/1 connections that have been idle for more than 30 seconds on checkout. This limits reuse of connections that an intermediary may have silently dropped.
+
+After checking access, the server retries a stalled or disconnected HEAD or range GET once against the same primary origin. The same rule applies to origin responses `408`, `429`, `500`, `502`, `503` and `504`. A provider `Retry-After` header skips the immediate retry. Each attempt has a 2.5-second connection timeout, a 4-second receive timeout and a 6-second request timeout. Every retried range keeps its original byte bounds and ETag. The server discards partial bytes from the failed attempt.
+
+If the origin remains unavailable before any bytes are sent, authorized clients receive an empty `503` with `Retry-After: 5` and `Cache-Control: private, no-store`. A new request checks access again. Missing, denied and invalid representations still return an empty `404`. If the response has already started and a range cannot be recovered, the transfer aborts. The client must request the file again.
+
+For diagnostics, count `Archive origin` warnings by method, transient error class and attempt number. A second warning for the same request means its retry also hit a transient failure. These messages omit object paths, request headers and provider response bodies.

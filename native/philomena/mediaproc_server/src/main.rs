@@ -1,8 +1,11 @@
+use command_server::Job;
 use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 use clap::Parser;
 use futures::{Future, StreamExt, future};
-use mediaproc::{CommandReply, ExecuteCommandError, FileMap, MediaProcessor};
+use mediaproc::{CommandReply, ExecuteCommandError, MAX_FRAME, MediaProcessor, Sizes};
 use tarpc::context;
 use tarpc::server::Channel;
 
@@ -17,25 +20,43 @@ struct Arguments {
 }
 
 #[derive(Clone)]
-struct MediaProcessorServer;
+struct MediaProcessorServer(Arc<Mutex<Job>>);
 
 impl MediaProcessor for MediaProcessorServer {
+    async fn stage(
+        self,
+        _: context::Context,
+        name: String,
+        offset: u64,
+        chunk: Vec<u8>,
+    ) -> Result<(), ExecuteCommandError> {
+        self.0.lock().await.stage(name, offset, &chunk).await
+    }
+
+    async fn read_chunk(
+        self,
+        _: context::Context,
+        name: String,
+        offset: u64,
+    ) -> Result<Vec<u8>, ExecuteCommandError> {
+        self.0.lock().await.read_chunk(&name, offset).await
+    }
+
     async fn execute_command(
         self,
         _: context::Context,
         program: String,
         arguments: Vec<String>,
-        file_map: FileMap,
-    ) -> Result<(CommandReply, FileMap), ExecuteCommandError> {
-        command_server::execute_command(program, arguments, file_map).await
+    ) -> Result<(CommandReply, Sizes), ExecuteCommandError> {
+        self.0
+            .lock()
+            .await
+            .execute_command(program, arguments)
+            .await
     }
 
-    async fn get_mime(
-        self,
-        _: context::Context,
-        content: Vec<u8>,
-    ) -> Result<String, ExecuteCommandError> {
-        command_server::get_mime(content).await
+    async fn get_mime(self, _: context::Context) -> Result<String, ExecuteCommandError> {
+        self.0.lock().await.get_mime().await
     }
 }
 
@@ -60,17 +81,18 @@ async fn serve(args: &Arguments) {
         .await
         .unwrap();
 
-    listener.config_mut().max_frame_length(usize::MAX);
+    listener.config_mut().max_frame_length(MAX_FRAME);
     listener
         // Ignore accept errors.
         .filter_map(|r| future::ready(r.ok()))
         .map(tarpc::server::BaseChannel::with_defaults)
         .map(|channel| {
-            tokio::spawn(
-                channel
-                    .execute(MediaProcessorServer.serve())
-                    .for_each(spawn),
-            );
+            tokio::spawn(async move {
+                if let Ok(job) = Job::new() {
+                    let server = MediaProcessorServer(Arc::new(Mutex::new(job)));
+                    channel.execute(server.serve()).for_each(spawn).await;
+                }
+            });
         })
         .collect()
         .await

@@ -1,6 +1,7 @@
 # Only inside the disposable service created by development-storage-test.sh.
 alias PhilomenaMedia.Objects
 
+{:ok, _} = Application.ensure_all_started(:briefly)
 Application.put_env(:philomena, :s3_object_prefix, "fairbooru-dev")
 Application.delete_env(:philomena, :archive_media_req_options)
 Application.put_env(:ex_aws, :http_client, ExAws.Request.Req)
@@ -17,6 +18,21 @@ true = File.read!(input) == File.read!(output)
 {:error, {:http_error, 404, _}} =
   ExAws.S3.head_object("fairbooru", PhilomenaMedia.ObjectKey.resolve!(key))
   |> ExAws.request(Application.fetch_env!(:philomena, :s3_primary_options))
+
+# A synthetic payload larger than both the RPC frame and a multipart part.
+# Exercise the actual MIME client, signed multipart upload and streaming read.
+large = "/tmp/multi-part.bin"
+chunk = :binary.copy(<<0, 1, 2, 255>>, 262_144)
+
+File.open!(large, [:write, :binary], fn file ->
+  for _ <- 1..9, do: :ok = IO.binwrite(file, chunk)
+  :ok = IO.binwrite(file, "last partial chunk")
+end)
+
+:ok = Objects.upload(key, large)
+:ok = Objects.download_file(key, output)
+true = PhilomenaMedia.Sha512.file(large) == PhilomenaMedia.Sha512.file(output)
+:ok = Objects.delete(key)
 
 # Evaluate release configuration in this disposable disk 3 fixture. Loading
 # configuration must never connect to Janny or submit a message to the relay.

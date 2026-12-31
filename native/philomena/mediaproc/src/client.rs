@@ -2,8 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::{CommandReply, ExecuteCommandError, FileMap, MediaProcessorClient};
+use crate::{
+    CHUNK_SIZE, CommandReply, ExecuteCommandError, MAX_BYTES, MAX_FRAME, MediaProcessorClient,
+    Sizes,
+};
 use std::sync::LazyLock;
 use tarpc::context::Context;
 
@@ -13,8 +17,6 @@ struct CallParameters {
     replacements: HashMap<String, String>,
     /// List of post-processed arguments.
     arguments: Vec<String>,
-    /// Mapping of replaced name to file contents.
-    file_map: FileMap,
 }
 
 /// List of file extensions which can be forwarded.
@@ -35,8 +37,6 @@ fn forwarded_ext(path: &Path) -> Option<&str> {
 }
 
 fn create_replacements(arguments: impl Iterator<Item = String>) -> CallParameters {
-    use std::fs::read;
-
     // Maps original name to replaced name.
     let mut processed = HashMap::<String, String>::new();
     let mut counter: usize = 0;
@@ -57,8 +57,8 @@ fn create_replacements(arguments: impl Iterator<Item = String>) -> CallParameter
                 return arg;
             }
 
-            // Don't forward paths that don't exist or can't be read.
-            let Ok(contents) = read(path) else {
+            // Directories and command options aren't media inputs.
+            if !path.is_file() {
                 return arg;
             };
 
@@ -72,7 +72,6 @@ fn create_replacements(arguments: impl Iterator<Item = String>) -> CallParameter
 
             processed.insert(arg.clone(), replaced_name.clone()); // original -> replaced
             output.replacements.insert(replaced_name.clone(), arg); // replaced -> original
-            output.file_map.insert(replaced_name.clone(), contents); // replaced -> [contents]
 
             replaced_name
         })
@@ -81,20 +80,80 @@ fn create_replacements(arguments: impl Iterator<Item = String>) -> CallParameter
     output
 }
 
-fn update_replacements(
-    replacements: HashMap<String, String>,
-    file_map: FileMap,
+fn local(_: std::io::Error) -> ExecuteCommandError {
+    ExecuteCommandError::LocalFilesystemError
+}
+
+async fn stage(
+    client: &MediaProcessorClient,
+    context: Context,
+    name: &str,
+    path: &str,
 ) -> Result<(), ExecuteCommandError> {
-    use std::fs::write;
-
-    for (replaced_name, contents) in file_map {
-        let original_name = replacements
-            .get(&replaced_name)
-            .ok_or(ExecuteCommandError::InvalidFileMapName)?;
-
-        write(original_name, contents).map_err(|_| ExecuteCommandError::LocalFilesystemError)?;
+    let mut file = tokio::fs::File::open(path).await.map_err(local)?;
+    let size = file.metadata().await.map_err(local)?.len();
+    if size > MAX_BYTES {
+        return Err(ExecuteCommandError::InvalidTransfer);
     }
 
+    let mut offset = 0;
+    // Always send the first frame so an empty output placeholder is created.
+    loop {
+        let len = (size - offset).min(CHUNK_SIZE as u64);
+        let mut bytes = vec![0; len as usize];
+        file.read_exact(&mut bytes).await.map_err(local)?;
+        client
+            .stage(context, name.to_string(), offset, bytes)
+            .await
+            .map_err(|_| ExecuteCommandError::UnknownError)??;
+        offset += len;
+        if offset == size {
+            return Ok(());
+        }
+    }
+}
+
+async fn update_replacements(
+    client: &MediaProcessorClient,
+    context: Context,
+    replacements: HashMap<String, String>,
+    changed: Sizes,
+) -> Result<(), ExecuteCommandError> {
+    for (name, size) in changed {
+        let path = Path::new(
+            replacements
+                .get(&name)
+                .ok_or(ExecuteCommandError::InvalidFileMapName)?,
+        );
+        if size > MAX_BYTES {
+            return Err(ExecuteCommandError::InvalidTransfer);
+        }
+        // Never leave a half-written original if the processor disconnects.
+        let parent = path
+            .parent()
+            .ok_or(ExecuteCommandError::InvalidFileMapName)?;
+        let temp = tempfile::NamedTempFile::new_in(parent).map_err(local)?;
+        let mut file = tokio::fs::File::from_std(temp.reopen().map_err(local)?);
+        let mut offset = 0;
+        while offset < size {
+            let bytes = client
+                .read_chunk(context, name.clone(), offset)
+                .await
+                .map_err(|_| ExecuteCommandError::UnknownError)??;
+            let expected = (size - offset).min(CHUNK_SIZE as u64);
+            if bytes.len() as u64 != expected {
+                return Err(ExecuteCommandError::InvalidTransfer);
+            }
+            file.write_all(&bytes).await.map_err(local)?;
+            offset += expected;
+        }
+        file.flush().await.map_err(local)?;
+        drop(file);
+        let permissions = std::fs::metadata(path).map_err(local)?.permissions();
+        temp.as_file().set_permissions(permissions).map_err(local)?;
+        temp.persist(path)
+            .map_err(|_| ExecuteCommandError::LocalFilesystemError)?;
+    }
     Ok(())
 }
 
@@ -109,18 +168,19 @@ pub async fn execute_command(
     program: String,
     arguments: Vec<String>,
 ) -> Result<CommandReply, ExecuteCommandError> {
+    let context = context_with_1_hour_deadline();
     let call_params = create_replacements(arguments.into_iter());
-    let (reply, file_map) = client
-        .execute_command(
-            context_with_1_hour_deadline(),
-            program,
-            call_params.arguments,
-            call_params.file_map,
-        )
+    for (name, path) in &call_params.replacements {
+        stage(client, context, name, path).await?;
+    }
+    let (reply, changed) = client
+        .execute_command(context, program, call_params.arguments)
         .await
         .map_err(|_| ExecuteCommandError::UnknownError)??;
 
-    update_replacements(call_params.replacements, file_map)?;
+    if reply.status == 0 {
+        update_replacements(client, context, call_params.replacements, changed).await?;
+    }
 
     Ok(reply)
 }
@@ -129,10 +189,11 @@ pub async fn get_mime(
     client: &MediaProcessorClient,
     path: &str,
 ) -> Result<String, ExecuteCommandError> {
-    let content = std::fs::read(path).map_err(|_| ExecuteCommandError::LocalFilesystemError)?;
+    let context = context_with_1_hour_deadline();
+    stage(client, context, "0", path).await?;
 
     client
-        .get_mime(context_with_1_hour_deadline(), content)
+        .get_mime(context)
         .await
         .map_err(|_| ExecuteCommandError::UnknownError)?
 }
@@ -142,7 +203,7 @@ pub async fn connect_to_socket_server(server_addr: &str) -> Option<MediaProcesso
 
     for addr in tokio::net::lookup_host(server_addr).await.ok()? {
         let mut transport = tarpc::serde_transport::tcp::connect(addr, codec);
-        transport.config_mut().max_frame_length(usize::MAX);
+        transport.config_mut().max_frame_length(MAX_FRAME);
 
         let transport = match transport.await {
             Ok(transport) => transport,

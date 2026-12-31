@@ -86,6 +86,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '416': { description: Unsatisfiable range }
+        '503': { $ref: '#/components/responses/MediaUnavailable' }
     head:
       summary: Check file availability and length
       security: [{ DeveloperKey: [] }]
@@ -94,6 +95,7 @@ paths:
         '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/MediaUnavailable' }
   /json/images/{id}:
     get:
       summary: Read a currently public asset
@@ -246,6 +248,12 @@ components:
               image: { $ref: '#/components/schemas/Image' }
               interactions:
                 { type: array, items: { $ref: './docs/philomena-openapi.yaml#/components/schemas/Interaction' } }
+    MediaUnavailable:
+      description: Storage is temporarily unavailable. Retry the same authorized request after the indicated delay.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema: { type: integer, minimum: 1 }
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
     ImportCredit:
