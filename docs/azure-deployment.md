@@ -224,8 +224,9 @@ per-release approval after use. Only then create `/srv/fairbooru/guard/prod-enab
 and verify the public site. Remove that file to immediately restore maintenance.
 
 Follow the [volunteer rollout plan](../specs/005-volunteer-access/plan.md).
-Require current Art appointments for Google sign-in on both sites. Upgrade
-Janny before the new archive worker. Production roster changes also require
+Both sites use current [Janny grants](archive-access.md) for Google sign-in.
+Upgrade Janny first so verified Admins can use all artwork controls.
+Production roster changes also require
 the Janny server setting `Fairbooru__ProductionRosterEnabled`. Before changing both archive flags
 together, confirm Janny supports the selected origin. Have the Workspace
 administrator authorize the Azure outbound address and `fairbooru@snowpity.org`.
