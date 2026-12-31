@@ -4,18 +4,27 @@ use std::sync::LazyLock;
 
 pub mod client;
 
+// Use one connection per invocation. Media bytes never share a frame with
+// another input or output, even when a command generates many thumbnails.
+pub const CHUNK_SIZE: usize = 1024 * 1024;
+pub const MAX_FRAME: usize = 8 * CHUNK_SIZE;
+pub const MAX_FILES: usize = 32;
+pub const MAX_BYTES: u64 = 512 * CHUNK_SIZE as u64;
+pub type Sizes = HashMap<String, u64>;
+
 #[tarpc::service]
 pub trait MediaProcessor {
-    /// Executes a command on the media processor server, returning the files
-    /// in `file_map` whose contents the command changed.
+    /// Append to one private input, including empty output placeholders.
+    async fn stage(name: String, offset: u64, chunk: Vec<u8>) -> Result<(), ExecuteCommandError>;
+
+    /// Run once and report the sizes of changed files only.
     async fn execute_command(
         program: String,
         arguments: Vec<String>,
-        file_map: FileMap,
-    ) -> Result<(CommandReply, FileMap), ExecuteCommandError>;
+    ) -> Result<(CommandReply, Sizes), ExecuteCommandError>;
 
-    /// Gets the MIME type of the given file contents, as reported by file(1).
-    async fn get_mime(content: Vec<u8>) -> Result<String, ExecuteCommandError>;
+    async fn get_mime() -> Result<String, ExecuteCommandError>;
+    async fn read_chunk(name: String, offset: u64) -> Result<Vec<u8>, ExecuteCommandError>;
 }
 
 /// Errors which can occur during command execution.
@@ -27,6 +36,7 @@ pub enum ExecuteCommandError {
     ExecutionError,
     /// File map name character was not allowed ('..', '/', '\\').
     InvalidFileMapName,
+    InvalidTransfer,
     /// Generic filesystem error.
     RemoteFilesystemError,
     /// Generic filesystem error.
@@ -53,9 +63,6 @@ pub static PERMITTED_PROGRAMS: LazyLock<HashSet<&'static str>> = LazyLock::new(|
     .into_iter()
     .collect()
 });
-
-/// Mapping between file name and file contents.
-pub type FileMap = HashMap<String, Vec<u8>>;
 
 /// Output reply after command execution has finished.
 #[derive(Debug, Deserialize, Serialize)]

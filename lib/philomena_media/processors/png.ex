@@ -10,6 +10,12 @@ defmodule PhilomenaMedia.Processors.Png do
 
   @behaviour Processor
 
+  # Bound both the decoded image and the remote input/output for the optional
+  # second compression pass. Mandatory orientation, color and thumbnail work
+  # in process/3 is independent of these limits.
+  @optimization_pixels 40_000_000
+  @optimization_bytes 32 * 1024 * 1024
+
   @spec versions(Processors.version_list()) :: [Processors.version_filename()]
   def versions(sizes) do
     Enum.map(sizes, fn {name, _} -> "#{name}.png" end)
@@ -40,9 +46,10 @@ defmodule PhilomenaMedia.Processors.Png do
   end
 
   @spec post_process(Result.t(), Path.t()) :: Processors.edit_script()
-  def post_process(analysis, file) do
-    if analysis.animated? do
-      # libpng has trouble with animations, so skip optimization
+  def post_process(%{dimensions: {width, height}, animated?: animated?}, file) do
+    # libpng also has trouble with animations.
+    if animated? or width * height > @optimization_pixels or
+         File.stat!(file).size > @optimization_bytes do
       []
     else
       [replace_original: optimize(file)]

@@ -60,8 +60,15 @@ defmodule PhilomenaWeb.ArchiveMediaController do
           deliver(conn, media, object, method, interval)
       end
     else
+      {:error, :unavailable} -> unavailable(conn)
       _ -> send_resp(conn, 404, "")
     end
+  end
+
+  defp unavailable(conn) do
+    conn
+    |> put_resp_header("retry-after", "5")
+    |> send_resp(503, "")
   end
 
   # The body is a validated media representation; SVG is attachment-only with
@@ -88,6 +95,9 @@ defmodule PhilomenaWeb.ArchiveMediaController do
         {:ok, bytes, next} ->
           response |> send_chunked(status) |> stream(bytes, object, next, last)
 
+        {:error, :unavailable} ->
+          unavailable(conn)
+
         :error ->
           send_resp(conn, 404, "")
       end
@@ -107,7 +117,7 @@ defmodule PhilomenaWeb.ArchiveMediaController do
       {:ok, conn} ->
         case ArchiveObject.read(object, next, last) do
           {:ok, bytes, next} -> stream(conn, bytes, object, next, last)
-          :error -> raise "archive origin changed or failed during transfer"
+          _ -> raise "archive origin changed or failed during transfer"
         end
 
       {:error, _disconnected} ->

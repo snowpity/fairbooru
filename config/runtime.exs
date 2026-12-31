@@ -174,6 +174,10 @@ config :philomena, :s3_secondary_bucket, System.get_env("ALT_S3_BUCKET")
 # Test stubs the ex_aws HTTP client in config/test.exs
 if config_env() != :test do
   config :ex_aws, http_client: ExAws.Request.Req
+
+  # Background downloads and uploads can sit idle between batches. Keep
+  # their normal transfer timeout, but refresh stale storage connections.
+  config :ex_aws, :req_opts, finch: [conn_max_idle_time: 30_000]
 end
 
 config :ex_aws, :retries,

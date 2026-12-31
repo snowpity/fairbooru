@@ -43,6 +43,7 @@ defmodule PhilomenaMedia.Objects do
   """
   alias PhilomenaMedia.Mime
   alias PhilomenaMedia.ObjectKey
+  alias PhilomenaMedia.Objects.Multipart
   alias ExAws.S3
   require Logger
 
@@ -73,23 +74,55 @@ defmodule PhilomenaMedia.Objects do
 
   # sobelow_skip ["Traversal.FileModule"]
   defp download_object(key, file_path) do
-    contents =
-      backends()
-      |> Enum.find_value(fn opts ->
-        case request(&S3.get_object/2, [opts[:bucket], key], opts) do
-          {:ok, contents} ->
-            contents
+    # Each Req attempt opens the stream in truncate mode. A partial response
+    # must never be handed to the processor or prefixed to a replica retry.
+    staged = Briefly.create!()
 
-          {:error, _} ->
-            nil
+    try do
+      if Enum.any?(backends(), &download_from(&1, key, staged)) do
+        case File.rename(staged, file_path) do
+          :ok -> :ok
+          {:error, :exdev} -> File.cp!(staged, file_path)
+          {:error, reason} -> raise File.Error, reason: reason, action: "move", path: file_path
         end
-      end)
+      else
+        raise "Object download failed on every storage backend"
+      end
+    after
+      File.rm(staged)
+    end
+  end
 
-    File.write!(file_path, contents.body)
+  # sobelow_skip ["Traversal.FileModule"]
+  defp download_from(opts, key, staged) do
+    stream = File.stream!(staged)
+    http_opts = [into: stream, compressed: false, redirect: false]
+
+    options =
+      Keyword.update(opts.config_overrides, :http_opts, http_opts, &Keyword.merge(&1, http_opts))
+
+    case request(&S3.get_object/2, [opts.bucket, key], %{opts | config_overrides: options}) do
+      {:ok, %{status_code: 200, headers: headers, body: body}} ->
+        # Alternative ExAws clients may return bytes instead of a collectable.
+        if is_binary(body), do: File.write!(staged, body)
+        size = Integer.to_string(File.stat!(staged).size)
+
+        (body == stream or is_binary(body)) and
+          Enum.all?(headers, fn {name, value} ->
+            case String.downcase(name) do
+              "content-length" -> value == size
+              "content-encoding" -> value == "identity"
+              _ -> true
+            end
+          end)
+
+      _ ->
+        false
+    end
   end
 
   @doc """
-  Upload a file using a single API call, writing the contents from the given path to storage.
+  Upload a file from the given path, using bounded parts for large originals.
 
   ## Example
 
@@ -99,22 +132,29 @@ defmodule PhilomenaMedia.Objects do
   """
   @spec put(key(), Path.t()) :: :ok
   def put(key, file_path) do
-    put_object(ObjectKey.resolve!(key), file_path)
+    put_object(ObjectKey.resolve!(key), file_path, :any)
   end
 
   # sobelow_skip ["Traversal.FileModule"]
-  defp put_object(key, file_path) do
+  defp put_object(key, file_path, required) do
     {_, mime} = Mime.file(file_path)
-    contents = File.read!(file_path)
+    size = File.stat!(file_path).size
 
-    replicate_request(
-      &S3.put_object/4,
-      &[&1[:bucket], key, {:log_byte_size, contents}, [content_type: mime]]
-    )
+    if size > Multipart.part_size() do
+      replicate_request(:put_object, &Multipart.upload(&1, key, file_path, size, mime), required)
+    else
+      contents = File.read!(file_path)
+
+      replicate_request(
+        &S3.put_object/4,
+        &[&1[:bucket], key, contents, [content_type: mime]],
+        required
+      )
+    end
   end
 
   @doc """
-  Upload a file using multiple API calls, writing the contents from the given path to storage.
+  Upload a file from the given path to storage.
 
   ## Example
 
@@ -123,13 +163,10 @@ defmodule PhilomenaMedia.Objects do
 
   """
   @spec upload(key(), Path.t()) :: :ok
-  def upload(key, file_path) do
-    # Workaround for API rate limit issues on R2
-    put(key, file_path)
-  end
+  def upload(key, file_path), do: put(key, file_path)
 
   @doc """
-  Copies a key from the source to the destination, overwriting the destination object if its exists.
+  Copies a key, raising unless every configured destination confirms the write.
 
   > #### Warning {: .warning}
   >
@@ -145,19 +182,13 @@ defmodule PhilomenaMedia.Objects do
   """
   @spec copy(key(), key()) :: :ok
   def copy(source_key, dest_key) do
-    # Validate both keys before downloading or entering best-effort error handling.
+    # Validate both keys before downloading. A successful copy authorizes
+    # deleting the source on every backend, so a partial write must fail.
     source = ObjectKey.resolve!(source_key)
     destination = ObjectKey.resolve!(dest_key)
-
-    try do
-      file_path = Briefly.create!()
-      download_object(source, file_path)
-      put_object(destination, file_path)
-    catch
-      _kind, _value -> Logger.warning("Failed to copy #{source_key} -> #{dest_key}")
-    end
-
-    :ok
+    file_path = Briefly.create!()
+    download_object(source, file_path)
+    put_object(destination, file_path, :all)
   end
 
   @doc """
@@ -195,49 +226,12 @@ defmodule PhilomenaMedia.Objects do
     replicate_request(&S3.delete_multiple_objects/2, &[&1[:bucket], keys])
   end
 
-  # Run the S3 operation with the given list of arguments. The `opts` parameter
-  # is used to select the specific S3 backend to run the operation against. See
-  # the functions `primary_opts/0` and `replica_opts/0` responsible for reading
-  # the config for the primary and replica S3-compatible storages.
-  #
-  # This function serves as a thin wrapper over this call:
-  # ```ex
-  # operation_fn(...args) |> ExAws.request(opts[:config_overrides])
-  # ```
-  #
-  # Everything else in this function is just logging the request and the
-  # potential error.
-  #
-  # # Huge Payloads Logging
-  #
-  # There is a special case of the `s3:PutObject` request that accepts a binary
-  # payload to upload with the maximum size of 5GB (according to AWS limits).
-  # For this use case, this function specially handles arguments in the `args`
-  # list of shape `{:log_byte_size, binary}`. This is used to log the size of the
-  # binary payload in MB instead of logging the entire payload itself, which
-  # would be wasteful and useless.
-  @spec request(operation_fn(), [term()], keyword()) :: term()
+  # Keep object keys and payloads out of logs, including hidden paths.
+  @spec request(operation_fn(), [term()], map()) :: term()
   defp request(operation, args, opts) do
     {:name, operation_name} = Function.info(operation, :name)
 
-    Logger.debug(fn ->
-      args_debug =
-        args
-        |> Enum.map(fn
-          {:log_byte_size, arg} -> "#{(byte_size(arg) / 1_000_000) |> Float.round(2)} MB"
-          arg -> inspect(arg)
-        end)
-        |> Enum.join(", ")
-
-      "S3.#{operation_name}(#{args_debug})"
-    end)
-
-    args =
-      args
-      |> Enum.map(fn
-        {:log_byte_size, arg} -> arg
-        arg -> arg
-      end)
+    Logger.debug("S3.#{operation_name}")
 
     operation
     |> apply(args)
@@ -262,18 +256,26 @@ defmodule PhilomenaMedia.Objects do
   # useful for mutating operations that need to write the new changes to both
   # destinations. A total write failure must reach the uploader's retry loop
   # before it queues processing or releases the temporary file.
-  @spec replicate_request(operation_fn(), (keyword() -> [term()])) :: :ok
-  defp replicate_request(operation, args) do
+  @spec replicate_request(operation_fn() | atom(), (map() -> term()), :all | :any) :: :ok
+  defp replicate_request(operation, args, required \\ :any)
+
+  defp replicate_request(operation, args, required) when is_function(operation) do
     {:name, operation_name} = Function.info(operation, :name)
+    replicate_request(operation_name, &request(operation, args.(&1), &1), required)
+  end
+
+  defp replicate_request(operation_name, send_request, required) do
     backends = backends()
 
     total_err =
       backends
-      |> Task.async_stream(&request(operation, args.(&1), &1), timeout: :infinity)
-      |> Enum.filter(&(not match?({:ok, {:ok, _}}, &1)))
-      |> Enum.count()
+      |> Task.async_stream(send_request, timeout: :infinity)
+      |> Enum.count(&(not match?({:ok, {:ok, _}}, &1)))
 
     cond do
+      required == :all and total_err > 0 ->
+        raise "Object copy failed on a storage backend"
+
       operation_name == :put_object and total_err == length(backends) ->
         raise "Object upload failed on every storage backend"
 

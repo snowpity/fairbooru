@@ -17,6 +17,7 @@ defmodule PhilomenaMedia.ArchiveObject do
          etag when is_binary(etag) and etag != "" <- header(headers, "etag") do
       {:ok, %{key: key, size: String.to_integer(length), etag: etag}}
     else
+      {:error, {:http_error, 503, _}} -> {:error, :unavailable}
       _ -> :error
     end
   end
@@ -33,6 +34,7 @@ defmodule PhilomenaMedia.ArchiveObject do
          true <- byte_size(body) == stop - first + 1 do
       {:ok, body, stop + 1}
     else
+      {:error, {:http_error, 503, _}} -> {:error, :unavailable}
       _ -> :error
     end
   end
@@ -45,6 +47,8 @@ defmodule PhilomenaMedia.ArchiveObject do
       |> Application.fetch_env!(:s3_primary_options)
       |> Keyword.merge(
         http_client: HTTP,
+        http_opts: [archive_read: true],
+        debug_requests: false,
         retries: [max_attempts: 1, base_backoff_in_ms: 10, max_backoff_in_ms: 10]
       )
 

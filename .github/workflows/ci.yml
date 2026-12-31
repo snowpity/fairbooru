@@ -76,9 +76,9 @@ jobs:
       - name: Check formatting, lint and test the Rust workspace
         working-directory: native/philomena
         run: |
-          cargo fmt --check
-          cargo clippy -- -D warnings
-          cargo test
+          cargo fmt --all --check
+          cargo clippy --workspace -- -D warnings
+          cargo test --workspace
 
       # Clean host-built assets and native artifacts before restoring the Linux container cache.
       - uses: actions/checkout@v7

@@ -2,6 +2,7 @@ defmodule PhilomenaWeb.ArchiveMediaControllerTest do
   use PhilomenaWeb.ConnCase, async: true
   @endpoint PhilomenaWeb.Endpoint
 
+  import ExUnit.CaptureLog
   import Philomena.AttributionFixtures, only: [actor: 0, actor: 1]
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
@@ -104,6 +105,120 @@ defmodule PhilomenaWeb.ArchiveMediaControllerTest do
     assert_received {:origin, "GET", ["bytes=0-1048575"]}
     assert_received {:origin, "GET", ["bytes=1048576-1048577"]}
     refute_received {:origin, "GET", _}
+  end
+
+  test "a stalled HEAD and a transient range error recover without changing the version", %{
+    image: image
+  } do
+    path = ImageView.pretty_url(image, true, false)
+
+    Req.Test.expect(ArchiveObject, fn conn ->
+      assert conn.method == "HEAD"
+      Req.Test.transport_error(conn, :timeout)
+    end)
+
+    Req.Test.expect(ArchiveObject, &metadata(&1, 6))
+
+    Req.Test.expect(ArchiveObject, fn conn ->
+      assert conn.method == "GET"
+      assert [@etag] == get_req_header(conn, "if-match")
+      assert ["bytes=1-3"] == get_req_header(conn, "range")
+      send_resp(conn, 503, "private provider response")
+    end)
+
+    stub_origin(image, "full.png", @body)
+
+    logs =
+      capture_log(fn ->
+        conn = request("GET", path, [{"range", "bytes=1-3"}])
+        assert response(conn, 206) == binary_part(@body, 1, 3)
+        assert_received {:origin, "GET", ["bytes=1-3"]}
+        refute_received {:origin, _, _}
+      end)
+
+    assert logs =~ "method=head transient=timeout attempt=1"
+    assert logs =~ "method=get transient=503 attempt=1"
+    refute logs =~ "full.png"
+    refute logs =~ "AWS4-HMAC-SHA256"
+    refute logs =~ "private provider response"
+  end
+
+  test "only the failed chunk is retried after streaming starts", %{image: image} do
+    bytes = :binary.copy("a", 1_048_576) <> "bc"
+    Req.Test.expect(ArchiveObject, &metadata(&1, byte_size(bytes)))
+
+    Req.Test.expect(ArchiveObject, fn conn ->
+      assert ["bytes=0-1048575"] == get_req_header(conn, "range")
+
+      conn
+      |> put_resp_header("etag", @etag)
+      |> put_resp_header("content-range", "bytes 0-1048575/1048578")
+      |> send_resp(206, binary_part(bytes, 0, 1_048_576))
+    end)
+
+    Req.Test.expect(ArchiveObject, fn conn ->
+      assert ["bytes=1048576-1048577"] == get_req_header(conn, "range")
+      assert [@etag] == get_req_header(conn, "if-match")
+      Req.Test.transport_error(conn, :closed)
+    end)
+
+    stub_origin(image, "full.png", bytes)
+
+    capture_log(fn ->
+      conn = request("GET", ImageView.pretty_url(image, true, false))
+      assert response(conn, 200) == bytes
+      assert_received {:origin, "GET", ["bytes=1048576-1048577"]}
+      refute_received {:origin, _, _}
+    end)
+  end
+
+  test "exhausted transient reads return an empty, uncacheable 503 before headers", %{
+    image: image
+  } do
+    path = ImageView.thumb_url(image, false, :thumb)
+
+    for method <- ["HEAD", "GET"] do
+      if method == "GET", do: Req.Test.expect(ArchiveObject, &metadata(&1, 6))
+
+      Req.Test.expect(ArchiveObject, 2, fn conn ->
+        assert conn.method == method
+        Req.Test.transport_error(conn, :timeout)
+      end)
+
+      logs =
+        capture_log(fn ->
+          conn = request(method, path, [{"range", "bytes=1-3"}])
+          assert response(conn, 503) == ""
+          assert get_resp_header(conn, "retry-after") == ["5"]
+          assert get_resp_header(conn, "content-range") == []
+          assert get_resp_header(conn, "content-disposition") == []
+          assert get_resp_header(conn, "etag") == []
+          assert_no_store(conn)
+        end)
+
+      Req.Test.verify!(ArchiveObject)
+      assert logs =~ "transient=timeout attempt=2"
+      refute logs =~ "thumb.png"
+    end
+  end
+
+  @tag capture_log: true
+  test "backoff, genuine misses and version conflicts never trigger a second read", %{
+    image: image
+  } do
+    path = ImageView.pretty_url(image, true, false)
+
+    for {origin, status} <- [{429, 503}, {403, 404}, {404, 404}, {412, 404}] do
+      Req.Test.expect(ArchiveObject, &metadata(&1, 6))
+
+      Req.Test.expect(ArchiveObject, fn conn ->
+        conn = if origin == 429, do: put_resp_header(conn, "retry-after", "3600"), else: conn
+        send_resp(conn, origin, "provider details")
+      end)
+
+      assert response(request("GET", path), status) == ""
+      Req.Test.verify!(ArchiveObject)
+    end
   end
 
   test "an origin that ignores Range cannot send whole-object bytes", %{image: image} do

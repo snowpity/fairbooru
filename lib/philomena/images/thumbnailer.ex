@@ -78,10 +78,17 @@ defmodule Philomena.Images.Thumbnailer do
       apply_edit_script(image, file, Processors.process(analysis, file, generated_sizes(image)))
 
     generate_dupe_reports(image)
-    recompute_meta(image, file, :thumbnail)
+    image = recompute_meta(image, file, :thumbnail)
 
-    file = apply_edit_script(image, file, Processors.post_process(analysis, file))
-    recompute_meta(image, file, :process)
+    case Processors.post_process(analysis, file) do
+      [] ->
+        # The original was already analyzed and hashed after all mandatory edits.
+        Images.update_thumbnail_metadata!(image, %{}, :process)
+
+      changes ->
+        file = apply_edit_script(image, file, changes)
+        recompute_meta(image, file, :process)
+    end
   end
 
   defp apply_edit_script(image, file, changes) do
@@ -152,19 +159,12 @@ defmodule Philomena.Images.Thumbnailer do
   end
 
   defp bulk_rename(file_names, source_prefix, target_prefix) do
-    file_names
-    |> Task.async_stream(
-      fn name ->
-        source = Path.join(source_prefix, name)
-        target = Path.join(target_prefix, name)
-        Objects.copy(source, target)
+    # Keep the entire source set until every version is safely replicated.
+    Enum.each(file_names, fn name ->
+      :ok = Objects.copy(Path.join(source_prefix, name), Path.join(target_prefix, name))
+    end)
 
-        name
-      end,
-      timeout: :infinity
-    )
-    |> Stream.map(fn {:ok, name} -> name end)
-    |> bulk_delete(source_prefix)
+    bulk_delete(file_names, source_prefix)
   end
 
   defp bulk_delete(file_names, prefix) do
