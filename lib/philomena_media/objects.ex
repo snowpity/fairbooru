@@ -270,8 +270,7 @@ defmodule PhilomenaMedia.Objects do
     total_err =
       backends
       |> Task.async_stream(send_request, timeout: :infinity)
-      |> Enum.filter(&(not match?({:ok, {:ok, _}}, &1)))
-      |> Enum.count()
+      |> Enum.count(&(not match?({:ok, {:ok, _}}, &1)))
 
     cond do
       required == :all and total_err > 0 ->

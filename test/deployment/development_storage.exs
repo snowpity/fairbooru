@@ -51,6 +51,8 @@ System.put_env(%{
 })
 
 read_release = fn -> Config.Reader.read!("config/runtime.exs", env: :prod)[:philomena] end
+storage = Config.Reader.read!("config/runtime.exs", env: :prod)[:ex_aws]
+30_000 = storage[:req_opts][:finch][:conn_max_idle_time]
 staged = read_release.()
 false = staged[:art_access]
 true = staged[:art_leads]

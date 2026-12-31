@@ -12,7 +12,7 @@ defmodule PhilomenaMedia.Objects.Multipart do
   def part_size, do: @part_size
 
   def upload(backend, key, path, size, mime) do
-    config = ExAws.Config.new(:s3, backend.config_overrides)
+    config = backend.config_overrides
 
     operation =
       path

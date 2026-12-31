@@ -21,7 +21,7 @@ The primary origin must support HEAD with length and ETag, and `If-Match` single
 
 ## Temporary read failures
 
-The media pool closes HTTP/1 connections that have been idle for more than 30 seconds on checkout. This limits reuse of connections that an intermediary may have silently dropped.
+Media delivery, uploads and background downloads retire HTTP/1 connections that have been idle for more than 30 seconds on checkout. This limits reuse of connections that an intermediary may have silently dropped.
 
 After checking access, the server retries a stalled or disconnected HEAD or range GET once against the same primary origin. The same rule applies to origin responses `408`, `429`, `500`, `502`, `503` and `504`. A provider `Retry-After` header skips the immediate retry. Each attempt has a 2.5-second connection timeout, a 4-second receive timeout and a 6-second request timeout. Every retried range keeps its original byte bounds and ETag. The server discards partial bytes from the failed attempt.
 
