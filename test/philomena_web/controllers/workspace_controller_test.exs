@@ -138,6 +138,43 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
+  test "a verified Janny Admin can publish until the grant changes", ctx do
+    old = Application.get_env(:philomena, :art_access, false)
+    Application.put_env(:philomena, :art_access, true)
+    on_exit(fn -> Application.put_env(:philomena, :art_access, old) end)
+
+    assert html_response(get(ctx.conn, "/sessions/new"), 200) =~ "Admin, Art or developer"
+    grants = ~w(view_private create_asset edit_tags publish_asset delete_asset)
+    version = 4_503_599_627_370_497
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_lead(true, grants, version)
+    signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(signed) == "/"
+
+    Req.Test.stub(Philomena.Archive.Grants, fn conn ->
+      assert conn.request_path == "/internal/fairbooru/v2/grants/resolve"
+      Req.Test.json(conn, %{active: true, grants: grants, version: version})
+    end)
+
+    assert html_response(get(signed, "/images/new"), 200) =~ "image[submission_visibility]"
+    image = Philomena.ImagesFixtures.image_fixture(visibility: "private")
+    path = "/images/#{image.id}"
+    target = path <> "/visibility"
+    detail = html_response(get(signed, path), 200)
+    assert detail =~ "Make public"
+    assert detail =~ "Confirm publication"
+    public = %{"visibility" => "public", "confirm_public" => "true"}
+    assert redirected_to(patch(signed, target, public), 303) == path
+    assert Repo.reload!(image).visibility == "public"
+    assert redirected_to(patch(signed, target, %{"visibility" => "private"}), 303) == path
+
+    expect_lead(true, ~w(view_private create_asset edit_tags), 42)
+    assert patch(signed, target, public).status == 403
+    assert Repo.reload!(image).visibility == "private"
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "Art staff can upload and tag but cannot publish or delete", ctx do
     old = Application.get_env(:philomena, :art_access, false)
     Application.put_env(:philomena, :art_access, true)

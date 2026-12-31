@@ -1,6 +1,8 @@
 # Fairbooru archive access
 
-**Google sign-in requires a current Art appointment or an explicit developer grant.** The latter is available when the site's Art roster is enabled. Removing an assignment ends sessions based on that assignment on the next request. Reappointment requires signing in again. During an outage the archive still serves public content. A Workspace account or Google department alone cannot establish a Fairbooru session.
+**Google sign-in requires verified Janny Admin, Art or developer access.** Removing an assignment ends sessions based on that assignment on the next request. Reappointment requires signing in again. During an outage the archive still serves public content. A Workspace account or department name alone cannot establish a Fairbooru session.
+
+**Admins** can view private images, upload or import, edit tags, publish or unpublish, and delete or restore images on both sites. Sign in to Janny Tools with your organization Google account first. If you already had a Fairbooru session, sign out and sign back in with the same Google account. Open a ready private image and select **Make public → Confirm publication**. Developer API keys require a separate grant.
 
 ## Opening a shared link
 
@@ -29,11 +31,11 @@ Volunteer endpoints return 404 while mail is off. Follow the [production rollout
 
 ## Manage the Art team
 
-1. A Janny administrator adds a prospective lead in Admin Tools. The lead signs into Janny with their organization Google account. After the roster shows the verified identity, a verified administrator assigns **Art** in the existing role picker. Assignment is global. Janny administrators need their own Art appointment to sign into Fairbooru as leads.
+1. A prospective lead signs in to Janny with their organization Google account. With Google teams enabled, verify Art and Leaders membership and confirm the department for multi-team leads. With manual appointments, a verified administrator assigns **Art** to the verified staff member in Admin Tools. Assignment is global. Admins already have full artwork access independently of Art appointments.
 2. Art leads sign into Fairbooru through Google and receive all five capabilities. When Janny team access and Fairbooru Art access are enabled, verified Art staff can also sign in with exactly `view_private`, `create_asset` and `edit_tags`. Changing appointments requires signing in again. The leads-only rollout still requires all five actions. Volunteer contributors need an invitation. Developer access is read-only. Public registration stays closed. Existing accounts with the same email are never automatically linked or converted. If delivery fails because an address is already in use, verify the intended identity independently and use a separate volunteer address.
 3. Open **Art** in Janny Tools. The production portal manages only `fairbooru.org`. Use a development instance of Janny Tools for `dev.fairbooru.org`. Check the displayed site, then choose **Invite volunteer**. Private viewing covers the entire eligible archive. Only administrators can grant publishing and deletion. An invitation never appoints a manager. Delivery status means the relay accepted the message. Confirm receipt separately.
 4. The volunteer opens the invitation within 72 hours, chooses a display name and password and signs in directly with Fairbooru. Recovery links expire after 30 minutes. Each link works once. If a link is incomplete, reopen the original email with JavaScript enabled. For a failed or expired invitation, confirm the address, correct delivery problems and select **Resend**.
-5. For seasonal offboarding, select the volunteers and confirm deactivation. An administrator handles accounts with elevated grants. Pending links and existing sessions lose access at the next check. Reinstatement requires a new invitation and a new selection of grants. Removing a lead's Art role ends lead access. Both actions preserve artwork attribution.
+5. For seasonal offboarding, select the volunteers and confirm deactivation. An administrator handles accounts with elevated grants. Pending links and existing sessions lose access at the next check. Reinstatement requires a new invitation and a new selection of grants. For staff, check Admin, Art and developer assignments separately. Removing one leaves independent grants in effect. Artwork attribution is preserved.
 
 ## Find and share artwork
 

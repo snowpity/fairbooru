@@ -45,9 +45,9 @@
   = if @section == :login do
     section.block
       header.block__header
-        h2.block__header__title Art staff and developers
+        h2.block__header__title Staff sign-in
       .block__content
-        p Use the snowpity.org or marefair.org Google account with Art or developer access in Janny Tools.
+        p Use your snowpity.org or marefair.org Google account with Admin, Art or developer access in Janny Tools.
         = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/auth/google"), [method: :post], fn _ ->
           = if next = PhilomenaWeb.ArchivePaths.valid_next(@conn.params["next"]) do
             input type="hidden" name="next" value=next
