@@ -1,6 +1,6 @@
 # Run with an environment-specific project directory, .env and release manifest.
-# Each project has an independent bridge, data directories and 3328 MiB memory cap
-# across its long-running services. Only the host proxy uses the loopback port.
+# Service limits total 3840 MiB in production and 3328 MiB with the development
+# overlay. Only the host proxy uses the loopback port.
 networks:
   fairbooru:
     name: ${FAIRBOORU_PROJECT_NAME:?Missing project}-private
@@ -160,11 +160,14 @@ services:
     <<: *service
     image: ${FAIRBOORU_MEDIAPROC_IMAGE:?Missing media release image}
     pull_policy: never
-    mem_limit: 640m
+    mem_limit: 1152m
     cpus: 1
     environment:
       RUST_LOG: warn
       MAGICK_THREAD_LIMIT: '1'
+      # Spill large pixel caches to disk before competing with the decoder.
+      MAGICK_MEMORY_LIMIT: 128MiB
+      MAGICK_MAP_LIMIT: 128MiB
     healthcheck:
       test: ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/1500']
       interval: 15s
