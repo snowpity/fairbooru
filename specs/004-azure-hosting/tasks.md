@@ -19,7 +19,10 @@
       tunnel, deployment, restore and rollback. Verify the archive in a browser.
 - [ ] S4. Test simultaneous load and egress enforcement on the actual VM.
       Switch DNS only after staging passes. Verify TLS for both names.
-- [ ] S3. Verify independent production bucket and integrations and collect
-      independent release approval. Keep maintenance until launch.
+- [x] S3. Implement operator enrollment, automatic development selection and
+      manual production verification. Exercise denied dispatches and host
+      upgrades in `test/deployment/azure_release_test.py`.
+- [ ] S3. Verify bucket and integrations, enroll the operator and confirm a
+      manual production release promotes the active development image IDs.
 - [ ] S4. After seven days and rollback acceptance, retire obsolete application
       services and legacy vault permissions. Preserve disk 3 and other sites.

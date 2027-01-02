@@ -20,6 +20,13 @@ backs up, migrates and checks health. The [development network](../../docs/azure
 exposes only S3Proxy through two restricted relays. Production has no membership.
 [Recovery](../../docs/azure-backup.md) uses encrypted per-environment archives.
 
+The [workflow](../../.github/workflows/deploy.yml) selects a verified
+development run for manual promotion. After a [one-time operator upgrade](../../docs/azure-deployment.md#enable-github-promotion-once),
+the host independently checks GitHub's public run, job and branch records
+against the configured operator and the exact requested build. The Azure
+publisher's permissions and release manifest stay unchanged. A failed
+verification leaves the current application running.
+
 ## Constitution review
 
 - Preserve private-by-default submissions, same-origin media checks and Janny

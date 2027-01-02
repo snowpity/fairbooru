@@ -16,7 +16,7 @@ on:
           - production
         default: development
       development_run:
-        description: For production, enter the healthy development release ID including attempt
+        description: Optional production pin (run-attempt). Leave blank for the verified development build of master.
         required: false
         type: string
 
@@ -45,6 +45,7 @@ jobs:
     outputs:
       target: ${{ steps.check.outputs.target }}
       sha: ${{ steps.check.outputs.sha }}
+      development_run: ${{ steps.check.outputs.development_run }}
     steps:
       - id: check
         env:
@@ -54,10 +55,32 @@ jobs:
           DEVELOPMENT_RUN: ${{ inputs.development_run }}
         run: |
           set -euo pipefail
-          [[ "$TARGET" == development || ( "$TARGET" == production && "$DEVELOPMENT_RUN" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ) ]]
           [[ "$REVISION" == "$(gh api "repos/$GITHUB_REPOSITORY/commits/master" --jq .sha)" ]]
           endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=master&head_sha=$REVISION"
           [[ "$(gh api "$endpoint" --jq '.workflow_runs[0].conclusion')" == success ]]
+          if [[ "$TARGET" == production ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+            if [[ -z "$DEVELOPMENT_RUN" ]]; then
+              # A successful workflow can also be a promotion or a run with all jobs skipped.
+              actions="repos/$GITHUB_REPOSITORY/actions"
+              runs=$(gh api "$actions/workflows/deploy.yml/runs?branch=master&head_sha=$REVISION&status=success&per_page=10" \
+                --jq '.workflow_runs[] | "\(.id)-\(.run_attempt)"')
+              for candidate in $runs; do
+                jobs="$actions/runs/${candidate%-*}/attempts/${candidate#*-}/jobs"
+                if [[ "$(gh api "$jobs" --jq 'any(.jobs[]; .name == "Request verified development release" and .conclusion == "success")')" == true ]]; then
+                  DEVELOPMENT_RUN=$candidate
+                  break
+                fi
+              done
+            fi
+            if [[ ! "$DEVELOPMENT_RUN" =~ ^[1-9][0-9]{0,18}-[1-9][0-9]{0,4}$ ]]; then
+              echo "::error::No verified development release selected. Check the development deployment for this master revision."
+              exit 1
+            fi
+            echo "development_run=$DEVELOPMENT_RUN" >> "$GITHUB_OUTPUT"
+          else
+            [[ "$TARGET" == development ]]
+          fi
           echo "target=$TARGET" >> "$GITHUB_OUTPUT"
           echo "sha=$REVISION" >> "$GITHUB_OUTPUT"
 
@@ -144,12 +167,14 @@ jobs:
             org.opencontainers.image.revision=${{ needs.validate.outputs.sha }}
 
   release:
-    name: Request verified ${{ needs.validate.outputs.target }} release
+    # The host verifies this exact job and development run through the GitHub API.
+    name: ${{ needs.validate.outputs.target == 'production' && format('Promote development {0} to production', needs.validate.outputs.development_run) || 'Request verified development release' }}
     needs: [validate, build-and-publish]
     if: >-
       always() && !cancelled() && needs.validate.result == 'success' &&
       ((needs.validate.outputs.target == 'development' && needs.build-and-publish.result == 'success') ||
-       (needs.validate.outputs.target == 'production' && needs.build-and-publish.result == 'skipped'))
+       (needs.validate.outputs.target == 'production' && github.event_name == 'workflow_dispatch' &&
+        github.run_attempt == '1' && needs.build-and-publish.result == 'skipped'))
     environment: ${{ needs.validate.outputs.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -192,7 +217,7 @@ jobs:
           TARGET: ${{ needs.validate.outputs.target }}
           REVISION: ${{ needs.validate.outputs.sha }}
           ACCOUNT: ${{ vars.FAIRBOORU_STORAGE_ACCOUNT }}
-          DEVELOPMENT_RUN: ${{ inputs.development_run }}
+          DEVELOPMENT_RUN: ${{ needs.validate.outputs.development_run }}
           APP_DIGEST: ${{ needs.build-and-publish.outputs.app_digest }}
           WEB_DIGEST: ${{ needs.build-and-publish.outputs.web_digest }}
           MEDIAPROC_DIGEST: ${{ needs.build-and-publish.outputs.mediaproc_digest }}

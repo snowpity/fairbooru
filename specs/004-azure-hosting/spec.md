@@ -26,6 +26,10 @@ A fresh development database and empty queues are intentional.
    tunnel closes new development requests without switching storage.
 3. **P1 – Control production.** An unrelated branch, failed build, missing
    bucket, missing approval, or stale development release cannot promote.
+   On an enrolled VM, approval is a fresh manual production dispatch by the
+   configured GitHub account. The operator can select the current verified
+   development release without copying a run ID or signing into Azure.
+   Automatic workflows, other callers and reruns cannot promote.
    With all gates satisfied, only the tested image IDs are promoted. The apex
    serves maintenance until explicitly switched. Production has its own
    credentials, data services and object prefix, with no tunnel route.
