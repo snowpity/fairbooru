@@ -222,6 +222,57 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
     Req.Test.verify!(Philomena.Archive.Grants)
   end
 
+  test "a direct Workspace assignment signs in without a password and grants only the selected actions",
+       ctx do
+    old = Application.get_env(:philomena, :art_access, false)
+    Application.put_env(:philomena, :art_access, true)
+    on_exit(fn -> Application.put_env(:philomena, :art_access, old) end)
+
+    grants = ~w(view_private edit_tags)
+    {session, params} = start_flow(ctx.key)
+    stub_callback(ctx.key, session, %{})
+    expect_direct(grants, 37)
+    signed = ctx.conn |> init_test_session(session) |> get("/auth/google/callback", params)
+    assert redirected_to(signed) == "/"
+    assert %{kind: :workspace, version: 37} = get_session(signed, :workspace_session)
+    refute get_session(signed, :volunteer_session)
+
+    assert %User{encrypted_password: "", role: "user"} =
+             Repo.get_by(User, google_subject: @subject)
+
+    refute_received {:email, _}
+
+    image = Philomena.ImagesFixtures.image_fixture(visibility: "private")
+    path = "/images/#{image.id}"
+    expect_direct(grants, 37)
+    detail = get(signed, path)
+    assert detail.assigns.actor.archive_access.grants == [:view_private, :edit_tags]
+    assert html_response(detail, 200) =~ "Edit tags"
+    expect_direct(grants, 37)
+    assert get(signed, "/images/new").status == 403
+    expect_direct(grants, 37)
+
+    assert patch(signed, path <> "/visibility", %{
+             "visibility" => "public",
+             "confirm_public" => "true"
+           }).status == 403
+
+    assert Repo.reload!(image).visibility == "private"
+
+    expect_direct(grants, 37)
+    expect_developer(false, [], 0)
+    assert post(signed, "/account/developer").status == 403
+    expect_direct(grants, 37)
+    expect_developer(true, ["view_private"], 31)
+    assert get(signed, "/account/developer").status == 200
+
+    expect_lead(false, [], 0)
+    assert get(signed, path).status == 404
+    expect_direct(grants, 38)
+    assert get(signed, path).status == 404
+    Req.Test.verify!(Philomena.Archive.Grants)
+  end
+
   test "both Azure sites require active leads while volunteer sign-in remains closed", ctx do
     for {key, value} <- [art_access: false, art_leads: true] do
       old = Application.fetch_env(:philomena, key)
@@ -291,19 +342,28 @@ defmodule PhilomenaWeb.WorkspaceControllerTest do
   end
 
   defp expect_lead(active, grants, version) do
-    expect_grant("grants", active, grants, version)
+    expect_grant("grants", %{active: active, grants: grants, version: version})
+  end
+
+  defp expect_direct(grants, version) do
+    expect_grant("grants", %{
+      kind: "workspace_grant",
+      active: true,
+      grants: grants,
+      version: version
+    })
   end
 
   defp expect_developer(active, grants, version) do
-    expect_grant("developers", active, grants, version)
+    expect_grant("developers", %{active: active, grants: grants, version: version})
   end
 
-  defp expect_grant(resource, active, grants, version) do
+  defp expect_grant(resource, decision) do
     Req.Test.expect(Philomena.Archive.Grants, fn conn ->
       assert conn.request_path == "/internal/fairbooru/v2/#{resource}/resolve"
       {:ok, body, conn} = read_body(conn)
       assert JSON.decode!(body) == %{"issuer" => @issuer, "subject" => @subject}
-      Req.Test.json(conn, %{active: active, grants: grants, version: version})
+      Req.Test.json(conn, decision)
     end)
   end
 

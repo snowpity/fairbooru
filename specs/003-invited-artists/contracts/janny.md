@@ -10,6 +10,10 @@ Each call is an HTTPS JSON POST under `/internal/fairbooru/v2/`. The bearer cred
 
 Google uses `https://accounts.google.com` with an opaque, case-sensitive provider subject. A current Art appointment returns all five [capabilities](../../../docs/archive-access.md). A volunteer uses the exact deployment origin and canonical lowercase UUID. The active generation must match the one observed at login. No decision is saved as an entitlement in a cookie. Missing or inactive subjects return false, zero and an empty list.
 
-A claim leases a pending delivery for five minutes. Janny limits failed deliveries to five attempts with increasing delays. A resend changes the generation. The original invitation expires in 72 hours even if the worker claims it late. Fairbooru emails a local single-use link and sends the accepted display name only after local validation. Recovery uses no additional Janny endpoint.
+With full Art access enabled, an active Google decision may carry exactly one additional property, `"kind": "workspace_grant"`. This allows a nonempty, distinct subset of the five actions with a positive version. The marker is invalid for volunteers, developer keys and the leads-only rollout.
+
+The worker posts `{}` to `workspace-notices/claim`. A 204 means there is no message. A 200 contains only the primary Workspace `email` and the current direct `grants`. This is a single delivery attempt for access already granted. There is no token, acceptance, delivery report or local password.
+
+An invitation claim leases a pending delivery for five minutes. Janny limits failed deliveries to five attempts with increasing delays. A resend changes the generation. The original invitation expires in 72 hours even if the worker claims it late. Fairbooru emails a local single-use link and sends the accepted display name only after local validation. Recovery uses no additional Janny endpoint.
 
 Upgrade Janny first. Older clients posting an empty object continue to receive the three original fields. Updated workers require the deadline, truncate fractional seconds for PostgreSQL and reject missing, expired or overlong claims. Janny checks this deadline again at acceptance.
