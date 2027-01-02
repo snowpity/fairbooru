@@ -55,6 +55,12 @@ defmodule PhilomenaWeb.Api.Json.ImageView do
     render_image(image, nil)
   end
 
+  def render("error.json", %{changeset: changeset}) do
+    %{
+      errors: Ecto.Changeset.traverse_errors(changeset, &translate_error/1)
+    }
+  end
+
   defp render_image(image, conn) do
     %{
       id: image.id,
@@ -97,12 +103,6 @@ defmodule PhilomenaWeb.Api.Json.ImageView do
       deletion_reason: nil,
       duplicate_of: nil,
       hidden_from_users: false
-    }
-  end
-
-  def render("error.json", %{changeset: changeset}) do
-    %{
-      errors: Ecto.Changeset.traverse_errors(changeset, &translate_error/1)
     }
   end
 

@@ -25,6 +25,7 @@ defmodule Philomena.Images do
   alias Philomena.DnpEntries
   alias Philomena.Images.Image
   alias Philomena.Images.ArchiveMutation
+  alias Philomena.Images.{BatchTransfers, Versions}
   alias Philomena.Images.BooruImport
   alias Philomena.Images.Filtering
   alias Philomena.Images.Uploader
@@ -281,7 +282,21 @@ defmodule Philomena.Images do
     end
   end
 
-  defp update_archive_tags(actor, image_id, grants, added_tag_names, removed_tag_names) do
+  @doc false
+  def tag_batch_match(actor, image_id, tag, item, public) do
+    with {:ok, grants} <- ArchiveMutation.authorize(actor, :edit_tags) do
+      update_archive_tags(actor, image_id, grants, [tag], [], {item, tag, public})
+    end
+  end
+
+  defp update_archive_tags(
+         actor,
+         image_id,
+         grants,
+         added_tag_names,
+         removed_tag_names,
+         receipt \\ nil
+       ) do
     Multi.new()
     |> ArchiveMutation.put_target(actor, image_id, :edit_tags, grants)
     |> Multi.reserve_action(
@@ -292,6 +307,7 @@ defmodule Philomena.Images do
       {:removed_tags, removed_tag_names, []},
       {:added_tags, added_tag_names, allow_insert_new?: true, expand_implications?: true}
     ])
+    |> BatchTransfers.put_tag_receipt(receipt)
     |> Multi.run(:image, fn
       repo,
       %{
@@ -336,6 +352,9 @@ defmodule Philomena.Images do
 
       {:error, :image, :no_change, _changes} ->
         {:ok, image_id}
+
+      {:error, :batch_tag, :stale_receipt, _} ->
+        {:error, :conflict}
 
       {:error, :locked_image, :not_found, _changes} ->
         {:error, :not_found}
@@ -438,7 +457,13 @@ defmodule Philomena.Images do
   defp try_upload(image, retry_count) when retry_count < 100 do
     try do
       Uploader.persist_upload(image)
-      repair_image(image)
+
+      if image.asset_id do
+        BatchTransfers.stored(image.id)
+        enqueue_image_repair(image)
+      else
+        repair_image(image)
+      end
     rescue
       e ->
         Logger.error("Upload failed: #{inspect(e.__struct__)} [try ##{retry_count}]")
@@ -448,6 +473,7 @@ defmodule Philomena.Images do
   end
 
   defp try_upload(image, retry_count) do
+    if image.asset_id, do: BatchTransfers.failed(image.id)
     Logger.error("Aborting upload of #{image.id} after #{retry_count} retries")
   end
 
@@ -512,7 +538,9 @@ defmodule Philomena.Images do
     image_id = changeset.data.id
     sha512 = Ecto.Changeset.fetch_field!(changeset, :image_orig_sha512_hash)
 
-    Multi.run(multi, :orig_sha512_match_id, fn repo, _ ->
+    multi
+    |> Multi.lock_advisory(:file_digest_lock, sha512 || "invalid")
+    |> Multi.run(:orig_sha512_match_id, fn repo, _ ->
       {:ok, sha512 && repo.one(orig_sha512_match_query(image_id, sha512))}
     end)
   end
@@ -1396,7 +1424,29 @@ defmodule Philomena.Images do
     end
   end
 
-  defp insert_image(%Actor{user: user} = actor, params, upload, credit, visibility) do
+  @doc false
+  def insert_batch_image(actor, batch, receipt, upload) do
+    params = %{"tag_input" => Enum.join([receipt.item.rating, batch.tag], ", ")}
+    insert_image(actor, params, upload, nil, "private", Map.put(receipt, :tag, batch.tag))
+  end
+
+  @doc false
+  def retry_batch_image(actor, batch, item, upload) do
+    with {:ok, grants} <- ArchiveMutation.authorize(actor, :create_asset),
+         {:ok, image, stored?} <- BatchTransfers.retry(actor, grants, batch, item, upload) do
+      if stored?, do: enqueue_image_repair(image), else: async_upload(image, upload)
+      {:ok, image.id}
+    end
+  end
+
+  defp insert_image(
+         %Actor{user: user} = actor,
+         params,
+         upload,
+         credit,
+         visibility,
+         receipt \\ nil
+       ) do
     with true <- is_map(params),
          {:ok, tag_input_form} <-
            %TagInputForm{}
@@ -1414,7 +1464,10 @@ defmodule Philomena.Images do
            |> TagValidator.validate_added_tag_names(added_tag_names)
            |> Ecto.Changeset.apply_action(:insert) do
       image_changeset =
-        %Image{visibility: visibility}
+        %Image{
+          visibility: visibility,
+          review_state: if(receipt, do: "needs_tagging", else: "ready")
+        }
         |> Image.creation_changeset(params, actor)
         |> Image.import_credit_changeset(credit)
         |> Uploader.analyze_upload(upload)
@@ -1429,6 +1482,7 @@ defmodule Philomena.Images do
       |> Tags.put_canonicalize_tag_name_sets([
         {:added_tags, added_tag_names, allow_insert_new?: true, expand_implications?: true}
       ])
+      |> BatchTransfers.put_validation(receipt)
       |> DnpEntries.put_dnp_tags(:dnp_tags, :canonical_tags)
       |> Multi.insert(:image, fn
         %{
@@ -1445,6 +1499,7 @@ defmodule Philomena.Images do
       |> apply_taggings(:image)
       |> ArchiveMutation.put_filter_check(actor, :image)
       |> ArchiveMutation.put_submission_log(actor, visibility)
+      |> Versions.put_receipt(actor, receipt)
       |> Tags.put_image_count_delta(
         :added_tag_count,
         fn %{image: image} -> Enum.map(image.added_tags, & &1.id) end,
@@ -1454,13 +1509,17 @@ defmodule Philomena.Images do
       |> put_reindex_image(:image)
       |> Multi.transact_with_automatic_retry()
       |> case do
-        {:ok, %{image: %Image{} = image}} ->
+        {:ok, %{image: %Image{} = image} = changes} ->
+          image = if receipt, do: changes.receipt, else: image
           :ok = async_upload(image, upload)
 
           {:ok, image.id}
 
         {:error, :action_reservation, :rate_limited, _changes} ->
           {:error, :rate_limited}
+
+        {:error, :receipt, _, _} ->
+          {:error, :conflict}
 
         {:error, _step, _reason, _changes} ->
           {:error, :invalid}
@@ -2858,9 +2917,7 @@ defmodule Philomena.Images do
   end
 
   def update_thumbnail_metadata!(%Image{} = image, attrs, :process) do
-    image
-    |> Image.process_changeset(attrs)
-    |> Repo.update!()
+    Versions.processed!(image, attrs)
   end
 
   @doc group: "Background jobs"

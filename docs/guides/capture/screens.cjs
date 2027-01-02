@@ -5,7 +5,7 @@ const { mkdir, readFile, stat, unlink } = require('node:fs/promises');
 
 const pages = '_build/guide-pages';
 const assets = process.env.GUIDE_ASSETS || '_build/guide-static';
-const output = 'docs/guides/screens';
+const output = process.env.GUIDE_OUTPUT || 'docs/guides/screens';
 const origin = 'https://guide.invalid';
 
 async function checkWidths(page, selector) {
@@ -66,6 +66,7 @@ async function checkSubmission(page, name) {
 }
 
 async function checkCaptions(page) {
+  await page.setViewportSize({ width: 432, height: 940 });
   await page.goto(origin + '/captions.html');
   await page.evaluate(() => document.fonts.ready);
   const badges = page.locator('.mf-caption .mf-visibility');
@@ -146,6 +147,43 @@ async function checkBrowsing(page) {
     throw Error('Jumping to a page must preserve the search, visibility and page size');
   }
   for (const name of ['browse', 'jump', 'directory']) await unlink(pages + '/' + name + '.html');
+}
+
+async function checkBulk(page) {
+  await page.setViewportSize({ width: 480, height: 1080 });
+  await page.goto(origin + '/bulk.html');
+  await page.getByRole('button', { name: 'Choose folder' }).waitFor();
+  await page.setInputFiles('#bulk-files', [
+    { name: 'moon-poster.svg', mimeType: 'image/svg+xml', buffer: await readFile('docs/guides/capture/moon.svg') },
+    { name: 'moon-sticker.png', mimeType: 'image/png', buffer: await readFile('docs/guides/capture/moon.png') },
+  ]);
+  await page.locator('#bulk-items li').nth(1).waitFor();
+  await page.fill('#bulk-tag', 'site-2027');
+  await page.selectOption('#bulk-rating', 'safe');
+  const ratings = await page.locator('#bulk-items select option:checked').allTextContents();
+  if (ratings.join(',') !== 'Use batch,Use batch') throw Error('Expected the batch rating for both files');
+  await page.locator('#bulk-permission').check();
+  await page.evaluate(() => document.fonts.ready);
+  await page.mouse.move(0, 0);
+  await page.locator('#bulk-drop').screenshot({ path: output + '/bulk-picker.png' });
+  const fields = await page.locator('.mf-bulk-fields').boundingBox();
+  const send = await page.locator('#bulk-send').boundingBox();
+  await page.screenshot({
+    path: output + '/bulk-fields.png',
+    clip: { x: fields.x, y: fields.y, width: fields.width, height: send.y + send.height - fields.y + 4 },
+  });
+  await checkWidths(page, '.mf-bulk, #bulk-drop, #bulk-items li, .mf-bulk-fields');
+  await page.goto(origin + '/review.html');
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('button', { name: 'Mark ready' }).waitFor();
+  if (await page.getByText('Make public', { exact: true }).count()) throw Error('Cannot publish before review');
+  const history = page.locator('section.mf-panel:has(.mf-versions)');
+  await history.getByRole('link', { name: 'Add version' }).waitFor();
+  if ((await history.locator('li').count()) !== 2) throw Error('Expected two versions of the example poster');
+  await history.screenshot({ path: output + '/bulk-history.png' });
+  await page.locator('#tag-review').screenshot({ path: output + '/bulk-review.png' });
+  await checkWidths(page, '#tag-review, .mf-versions, .mf-asset-row');
+  for (const name of ['bulk', 'review']) await unlink(pages + '/' + name + '.html');
 }
 
 async function capture() {
@@ -267,6 +305,7 @@ async function capture() {
       }
       await unlink(pages + '/' + name + '.html');
     }
+    await checkBulk(page);
     await checkCaptions(page);
     await checkBrowsing(page);
   } finally {

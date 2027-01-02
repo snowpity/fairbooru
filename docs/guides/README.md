@@ -2,12 +2,13 @@
 
 Send the page that fits the task. Each PDF prints on one sheet of US Letter paper. The link at the bottom opens the corresponding production site.
 
-| For                  | One-page guide                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| New artists          | [Sign in, upload a file or import art from Derpibooru](../../output/pdf/fairbooru-artists.pdf)   |
-| Archive users        | [Find, tag and change the visibility of artwork](../../output/pdf/fairbooru-artwork.pdf)         |
-| Art leads and admins | [Invite artists and manage team access in Janny Tools](../../output/pdf/fairbooru-access.pdf)    |
-| Website developers   | [Sign in, get an API key and display artwork credits](../../output/pdf/fairbooru-developers.pdf) |
+| For                  | One-page guide                                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| New artists          | [Sign in, upload a file or import art from Derpibooru](../../output/pdf/fairbooru-artists.pdf) |
+| Uploaders            | [Import folders, resume a batch and add versions](../../output/pdf/fairbooru-bulk.pdf)         |
+| Archive users        | [Find, tag and change the visibility of artwork](../../output/pdf/fairbooru-artwork.pdf)       |
+| Art leads and admins | [Invite artists and manage team access in Janny Tools](../../output/pdf/fairbooru-access.pdf)  |
+| Website developers   | [Get a key, follow versions and credit artists](../../output/pdf/fairbooru-developers.pdf)     |
 
 ## Keeping the guides current
 
@@ -22,7 +23,7 @@ When labels, permissions, steps or styling change in Fairbooru or Janny Tools, u
    python docs/guides/build.py
    ```
 
-   To rebuild just the archive sheets, use `python docs/guides/build.py artists artwork developers`. The access guide uses separate Janny Tools examples.
+   To rebuild just the archive sheets, use `python docs/guides/build.py artists bulk artwork developers`. The access guide uses separate Janny Tools examples.
 
 4. Check the affected PDFs at reading size. Verify the steps, example data, footer links and one-page layout. Commit the sources, screenshots and regenerated PDFs together.
 

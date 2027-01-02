@@ -125,13 +125,36 @@ defmodule Philomena.Images.ArchiveMutation do
       Multi.put(Multi.new(), :image, image)
     else
       Multi.new()
+      |> put_final_review(image, action)
       |> Multi.update(:image, changeset)
+      |> Images.Versions.put_transition(action)
       |> put_filter_check(actor, :image)
       |> put_tag_count_delta(action)
       |> put_transition_log(actor, action)
       |> Images.put_reindex_image(:image)
     end
   end
+
+  # Tags and artist restrictions can change between review and publication.
+  defp put_final_review(multi, %{asset_id: id} = image, :publish) when not is_nil(id) do
+    tags = Philomena.Repo.preload(image, :tags).tags
+
+    multi
+    |> Multi.put(:review_tags, %{added_tags: tags})
+    |> Philomena.DnpEntries.put_dnp_tags(:dnp, :review_tags)
+    |> Multi.run(:final_review, fn _, %{dnp: dnp} ->
+      check =
+        image
+        |> Ecto.Changeset.change(desired_tags: tags)
+        |> Image.dnp_changeset(%{id: image.user_id}, dnp)
+
+      if check.valid? and Images.TagValidator.valid_import?(Enum.map(tags, & &1.name)),
+        do: {:ok, nil},
+        else: {:error, :invalid}
+    end)
+  end
+
+  defp put_final_review(multi, _, _), do: multi
 
   def put_submission_log(multi, _actor, "private"), do: multi
   def put_submission_log(multi, actor, "public"), do: put_transition_log(multi, actor, :publish)

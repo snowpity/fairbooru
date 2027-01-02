@@ -1,6 +1,7 @@
 defmodule PhilomenaWeb.ArchiveController do
   use PhilomenaWeb, :controller
   alias Philomena.{Archive, Images}
+  alias Philomena.Images.Bulk
   alias PhilomenaWeb.{ArchiveAccessPage, ArchivePaths, ArchiveView}
 
   plug :developer_scope when action in [:index, :gallery, :galleries, :tags, :random, :featured]
@@ -37,7 +38,16 @@ defmodule PhilomenaWeb.ArchiveController do
   def show(conn, %{"id" => id}) do
     with {:ok, image} <- Archive.fetch(conn.assigns.actor, id) do
       counts = Archive.image_tag_counts(conn.assigns.actor, image)
-      page(conn, :image, %{image: image, counts: counts})
+
+      page(conn, :image, %{
+        image: image,
+        counts: counts,
+        versions: Archive.version_history(conn.assigns.actor, image),
+        asset_name: image.asset && image.asset.name,
+        replaceable:
+          ArchiveView.permitted?(conn, :create_asset) and
+            Images.Versions.eligible?(conn.assigns.actor, image)
+      })
     else
       error -> failure(conn, error)
     end
@@ -89,6 +99,31 @@ defmodule PhilomenaWeb.ArchiveController do
     case Images.new_image(conn.assigns.actor) do
       {:ok, _form} -> page(conn, :upload, %{booru: params["from"] == "booru"})
       error -> failure(conn, error)
+    end
+  end
+
+  def bulk(conn, params) do
+    case Bulk.page(conn.assigns.actor, params["target"]) do
+      {:ok, data} -> page(conn, :bulk, data)
+      error -> failure(conn, error)
+    end
+  end
+
+  def ready(conn, %{"id" => id}) do
+    case Bulk.review(conn.assigns.actor, id) do
+      {:ok, id} ->
+        image_redirect(conn, id, "Ready for publication. This version is still private.")
+
+      {:error, :invalid} ->
+        conn
+        |> put_flash(
+          :error,
+          "Wait for processing, then check the rating, artist restrictions and at least three distinct tags."
+        )
+        |> redirect(to: ArchivePaths.path(conn, "/images/#{id}"))
+
+      error ->
+        failure(conn, error)
     end
   end
 
@@ -205,7 +240,10 @@ defmodule PhilomenaWeb.ArchiveController do
   end
 
   def edit_tags(conn, %{"id" => id, "image" => attrs}) when is_map(attrs) do
-    receipt(conn, Images.update_image_tags(conn.assigns.actor, id, attrs), "Tag edit received.")
+    case Images.update_image_tags(conn.assigns.actor, id, attrs) do
+      {:ok, image_id} -> image_redirect(conn, image_id, "Tags saved.")
+      error -> failure(conn, error)
+    end
   end
 
   def edit_tags(conn, _), do: failure(conn, {:error, :invalid})

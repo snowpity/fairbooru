@@ -108,6 +108,13 @@ defmodule PhilomenaWeb.ArchiveRouter do
     get "/images/random", ArchiveController, :random
     get "/images/featured", ArchiveController, :featured
     get "/images/new", ArchiveController, :new
+    get "/images/bulk", ArchiveController, :bulk
+    post "/images/bulk/batches", ArchiveBatchController, :create
+    get "/images/bulk/batches/:id", ArchiveBatchController, :show
+    post "/images/bulk/batches/:id/choices", ArchiveBatchController, :choices
+    post "/images/bulk/batches/:id/:item_id", ArchiveBatchController, :upload
+    post "/images/bulk/batches/:id/:item_id/tag", ArchiveBatchController, :tag
+    post "/images/:id/ready", ArchiveController, :ready
     post "/images/import/preview", ArchiveController, :preview_import
     post "/images/import", ArchiveController, :import_image
     post "/images", ArchiveController, :create
@@ -129,11 +136,15 @@ defmodule PhilomenaWeb.ArchiveRouter do
     get "/images", DeveloperImageController, :index
     get "/images/:id", DeveloperImageController, :show
     get "/images/:id/download", ArchiveMediaController, :download
+    get "/assets/:reference", DeveloperImageController, :asset
+    get "/assets/:reference/download", DeveloperImageController, :download_asset
   end
 
   scope "/api/v1", PhilomenaWeb do
     pipe_through [:api, :attributed, :api_filter, :viewer]
     get "/json/images/featured", ArchiveApiController, :featured
+    get "/assets/:reference", ArchiveApiController, :asset
+    get "/assets/:reference/download", ArchiveApiController, :download_asset
     get "/json/images/:id", ArchiveApiController, :show
     get "/json/search/images", ArchiveApiController, :index
     get "/json/search", ArchiveApiController, :index

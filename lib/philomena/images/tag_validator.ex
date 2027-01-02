@@ -41,13 +41,18 @@ defmodule Philomena.Images.TagValidator do
     rating_set = ratings(tag_set)
 
     changeset
-    |> validate_number_of_tags(tag_set, 3, @max_tags)
+    |> validate_number_of_tags(tag_set, minimum_tags(changeset.data), @max_tags)
     |> validate_bad_words(tag_set)
     |> validate_has_rating(rating_set)
     |> validate_safe(rating_set)
     |> validate_sexual_exclusion(rating_set)
     |> validate_horror_exclusion(rating_set)
   end
+
+  defp minimum_tags(%{review_state: "needs_tagging"}), do: 2
+  defp minimum_tags(_), do: 3
+
+  def batch_ratings, do: ["safe" | Enum.sort(MapSet.delete(all_ratings(), "safe"))]
 
   defp ratings(tag_set) do
     safe = MapSet.intersection(tag_set, safe_rating())

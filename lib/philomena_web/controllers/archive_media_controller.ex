@@ -15,10 +15,14 @@ defmodule PhilomenaWeb.ArchiveMediaController do
   end
 
   def download(conn, %{"id" => id}) do
+    download_image(conn, Archive.fetch(conn.assigns.actor, id))
+  end
+
+  def download_image(conn, result) do
     conn = media_headers(conn)
 
     with method when method in ["GET", "HEAD"] <- conn.private[:archive_media_method],
-         {:ok, image} <- Archive.fetch(conn.assigns.actor, id) do
+         {:ok, image} <- result do
       %{year: y, month: m, day: d} = image.created_at
 
       request = %{

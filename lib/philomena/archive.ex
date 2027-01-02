@@ -11,11 +11,11 @@ defmodule Philomena.Archive do
   alias Philomena.Galleries.{Gallery, Interaction}
   alias Philomena.ImageFeatures.ImageFeature
   alias Philomena.ImageHides.ImageHide
-  alias Philomena.Images.{Image, Query, Tagging}
+  alias Philomena.Images.{Asset, Image, Query, Tagging}
   alias Philomena.Tags.Tag
   require Logger
 
-  @preloads [:user, :intensity, :sources, tags: :aliases]
+  @preloads [:asset, :user, :intensity, :sources, tags: :aliases]
 
   @doc "Loads an eligible image from SQL only when its visibility grants the actor access."
   def fetch(%Actor{} = actor, id) do
@@ -31,6 +31,95 @@ defmodule Philomena.Archive do
     end
   end
 
+  @doc false
+  @spec batch_matches(Actor.t(), [String.t()], [pos_integer()]) :: [Image.t()]
+  def batch_matches(%Actor{} = actor, digests, ids) do
+    actor
+    |> visible(Grants.allowed?(actor, :view_private))
+    |> where([asset: i], i.image_orig_sha512_hash in ^digests or i.id in ^ids)
+    |> preload([:asset, :tags])
+    |> Repo.all()
+  end
+
+  @doc """
+  Resolves a stable asset ID or name to the viewer's current version.
+
+  A positive `"v"` selects one exact version. An inaccessible or malformed
+  pin never falls back to another version.
+  """
+  @spec resolve_asset(Actor.t(), IntegerId.integer_id(), map()) ::
+          {:ok, Image.t()} | {:error, :not_found}
+  def resolve_asset(%Actor{} = actor, reference, params) do
+    preview? = Grants.allowed?(actor, :view_private)
+    versions = actor |> visible(preview?) |> with_assets() |> processed()
+
+    with {:ok, asset} <- by_reference(versions, reference),
+         {:ok, candidate} <- by_version(asset, params, preview?),
+         %Image{} = image <- Repo.one(candidate) do
+      {:ok, Repo.preload(image, @preloads)}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc "Lists processed versions visible to this viewer, newest first."
+  @spec version_history(Actor.t(), Image.t()) :: [
+          %{id: pos_integer(), version: pos_integer(), visibility: String.t(), current: boolean()}
+        ]
+  def version_history(%Actor{}, %Image{asset_id: nil}), do: []
+
+  def version_history(%Actor{} = actor, %Image{asset_id: id}) do
+    preview? = Grants.allowed?(actor, :view_private)
+    pointer = pointer(preview?)
+
+    actor
+    |> visible(preview?)
+    |> with_assets()
+    |> processed()
+    |> where([asset: i], i.asset_id == ^id)
+    |> order_by([asset: i], desc: i.asset_version)
+    |> select([asset: i, series: a], %{
+      id: i.id,
+      version: i.asset_version,
+      visibility: i.visibility,
+      current: coalesce(i.id == field(a, ^pointer), false)
+    })
+    |> Repo.all()
+  end
+
+  defp by_reference(query, reference) when is_binary(reference) and byte_size(reference) <= 120 do
+    cond do
+      Regex.match?(~r/\A[0-9]+\z/, reference) ->
+        with {:ok, id} <- positive_number(reference), do: by_reference(query, id)
+
+      Regex.match?(~r/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/, reference) ->
+        {:ok, where(query, [series: a], a.name == ^reference)}
+
+      true ->
+        :error
+    end
+  end
+
+  defp by_reference(query, id) when is_integer(id) and id > 0 do
+    with {:ok, key} <- IntegerId.parse(id), do: {:ok, where(query, [series: a], a.id == ^key)}
+  end
+
+  defp by_reference(_, _), do: :error
+
+  defp by_version(query, %{"v" => value}, _) do
+    with {:ok, v} <- positive_number(value) do
+      {:ok, where(query, [asset: i], i.asset_version == ^v)}
+    end
+  end
+
+  defp by_version(query, _, preview?), do: {:ok, current_version(query, preview?)}
+
+  defp positive_number(value) when is_binary(value) and byte_size(value) in 1..10 do
+    if Regex.match?(~r/\A[1-9][0-9]*\z/, value), do: IntegerId.parse(value), else: :error
+  end
+
+  defp positive_number(_), do: :error
+
   @doc """
   Checks whether an image ID may be announced to unscoped subscribers.
   Recheck publication in SQL with the anonymous default filter after processing.
@@ -41,8 +130,10 @@ defmodule Philomena.Archive do
 
     public?(image) and
       visitor
-      |> eligible()
-      |> where([asset: i], i.id == ^image.id and i.visibility == "public")
+      |> visible(false)
+      |> with_assets()
+      |> current_version(false)
+      |> where([asset: i], i.id == ^image.id)
       |> Repo.exists?()
   end
 
@@ -122,25 +213,36 @@ defmodule Philomena.Archive do
           optional(pos_integer() | :visibility) => pos_integer()
         }
   def image_tag_counts(%Actor{} = actor, %Image{} = image) do
-    scope = if image.visibility == "private", do: "all", else: "public"
-    {:ok, images} = selected(actor, %{"scope" => scope})
+    preview? = image.visibility == "private" and Grants.allowed?(actor, :view_private)
+    visible = visible(actor, preview?)
+    images = visible |> with_assets() |> current_version(preview?)
     tag_ids = for tag <- image.tags, not Tag.reserved_name?(tag.name), do: tag.id
 
-    # Only return counts for tags still attached to a visible source image.
+    # A link to an older version can remain valid. Recheck that version and
+    # its tags independently, while counting only current search results.
+    source =
+      from [asset: i] in visible,
+        where: i.id == ^image.id and i.visibility == ^image.visibility,
+        select: i.id
+
+    source_tags =
+      from m in Tagging,
+        where: m.image_id in subquery(source) and m.tag_id in ^tag_ids,
+        select: m.tag_id
+
     tags =
       from [asset: i] in images,
         join: m in Tagging,
         on: m.image_id == i.id,
-        where: m.tag_id in ^tag_ids,
+        where: m.tag_id in subquery(source_tags),
         group_by: m.tag_id,
-        having: filter(count(), m.image_id == ^image.id) > 0,
         select: {m.tag_id, count()}
 
     # Visibility is a property of the image, so count it once without a tag join.
     visibility =
       from [asset: i] in images,
-        where: i.visibility == ^image.visibility,
-        having: filter(count(), i.id == ^image.id) > 0,
+        where: i.visibility == ^image.visibility and exists(subquery(source)),
+        having: count() > 0,
         select: {type(^nil, :integer), count()}
 
     tags
@@ -153,7 +255,7 @@ defmodule Philomena.Archive do
   def galleries(%Actor{} = actor, params) do
     with {:ok, images} <- selected(actor, Map.take(params, ["scope"])),
          {:ok, page, size} <- pagination(params) do
-      ids = select(images, [asset: i], i.id)
+      ids = select(images, [asset: i], coalesce(i.asset_id, i.id))
 
       query =
         from g in Gallery,
@@ -257,6 +359,36 @@ defmodule Philomena.Archive do
     Filters.compile_image_filter(actor, selection.current_filter, selection.forced_filter)
   end
 
+  defp visible(actor, true) do
+    where(eligible(actor), [asset: i], i.visibility in ["public", "private"])
+  end
+
+  defp visible(actor, false), do: where(eligible(actor), [asset: i], i.visibility == "public")
+
+  defp processed(query) do
+    where(query, [asset: i], i.processed and i.thumbnails_generated)
+  end
+
+  defp with_assets(query) do
+    from [asset: i] in query, left_join: a in Asset, as: :series, on: a.id == i.asset_id
+  end
+
+  # Legacy rows have no series until their first replacement. Never choose a
+  # different version just because a search term or viewer filter matched it.
+  defp current_version(query, preview?) do
+    pointer = pointer(preview?)
+
+    where(
+      query,
+      [asset: i, series: a],
+      is_nil(i.asset_id) or
+        (i.id == field(a, ^pointer) and i.processed and i.thumbnails_generated)
+    )
+  end
+
+  defp pointer(true), do: :latest_id
+  defp pointer(false), do: :public_id
+
   defp selected(actor, params) do
     text = params["q"] || "*"
 
@@ -270,27 +402,46 @@ defmodule Philomena.Archive do
            ),
          true <-
            not Predicate.internal_metadata?(compiled) or Grants.internal_search?(actor),
-         {:ok, condition} <- Predicate.compile(compiled) do
-      wants_private =
-        params["scope"] == "all" or Enum.any?(tag_names, &(&1 in ["private", "[private]"]))
-
-      include_private = wants_private and Grants.allowed?(actor, :view_private)
-      q = actor |> eligible() |> where(^condition)
-
-      {:ok,
-       where(
-         q,
-         [asset: i],
-         (i.visibility == "public" and i.approved == true) or
-           (i.visibility == "private" and ^include_private)
-       )}
+         {:ok, condition} <- Predicate.compile(compiled),
+         {:ok, selection} <- selection(actor, params, tag_names) do
+      {:ok, where(selection, ^condition)}
     else
       _ -> {:error, :invalid_search}
     end
   end
 
+  defp selection(actor, %{"review" => "needs_tagging"}, _) do
+    grants = Grants.for_operation(actor)
+
+    if :view_private in grants and :edit_tags in grants do
+      images =
+        actor
+        |> visible(true)
+        |> with_assets()
+        |> current_version(true)
+        |> processed()
+        |> where([asset: i], i.visibility == "private" and i.review_state == "needs_tagging")
+
+      {:ok, images}
+    else
+      :error
+    end
+  end
+
+  defp selection(_, %{"review" => _}, _), do: :error
+
+  defp selection(actor, params, tag_names) do
+    wants_private =
+      params["scope"] == "all" or Enum.any?(tag_names, &(&1 in ["private", "[private]"]))
+
+    preview? = wants_private and Grants.allowed?(actor, :view_private)
+    {:ok, actor |> visible(preview?) |> with_assets() |> current_version(preview?)}
+  end
+
   defp search_user(nil), do: nil
   defp search_user(user), do: %{user | role: "user", role_map: %{}}
+
+  defp delay_home_images(q, _, %{"review" => "needs_tagging"}, :images), do: q
 
   defp delay_home_images(q, %Actor{archive_access: %{kind: kind}}, _, :images)
        when kind in [:developer, :developer_key], do: q
@@ -320,7 +471,7 @@ defmodule Philomena.Archive do
   defp collection(q, :random, _params), do: {:ok, order_by(q, fragment("random()"))}
 
   defp collection(q, :featured, _params) do
-    eligible_ids = select(q, [asset: i], i.id)
+    eligible_ids = select(q, [asset: i], coalesce(i.asset_id, i.id))
 
     featured =
       from f in ImageFeature,
@@ -329,7 +480,7 @@ defmodule Philomena.Archive do
         select: f.image_id,
         limit: 1
 
-    {:ok, where(q, [asset: i], i.id in subquery(featured))}
+    {:ok, where(q, [asset: i], coalesce(i.asset_id, i.id) in subquery(featured))}
   end
 
   defp collection(q, {:gallery, id}, _params) do
@@ -338,8 +489,8 @@ defmodule Philomena.Archive do
         scoped =
           from [asset: i] in q,
             join: m in Interaction,
-            on: m.image_id == i.id and m.gallery_id == ^key,
-            order_by: [m.position, i.id]
+            on: m.image_id == coalesce(i.asset_id, i.id) and m.gallery_id == ^key,
+            order_by: [m.position, m.image_id]
 
         {:ok, scoped}
 

@@ -19,7 +19,12 @@
           = if gallery? do
             = "Gallery ##{@conn.path_params["id"]}"
           - else
-            = if @conn.params["q"] in [nil, ""], do: "Images", else: "Search Results"
+            = if @conn.params["review"] == "needs_tagging", do: "Needs tagging", else: if(@conn.params["q"] in [nil, ""], do: "Images", else: "Search Results")
+        = if permitted?(@conn, :edit_tags) and permitted?(@conn, :view_private) and not gallery? do
+          = if @conn.params["review"] == "needs_tagging" do
+            a.block__header__item href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") All images
+          - else
+            a.block__header__item href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?review=needs_tagging") Needs tagging
         span.block__header__item.mf-count = "#{@data.total} matching images"
       .block__content
         = if @data.images == [] do
@@ -70,6 +75,7 @@
 
     = render "_credit.html", image: @data.image
     = render "_tags.html", conn: @conn, image: @data.image, counts: @data.counts
+    = render "_versions.html", assigns
 
   - :galleries ->
     section.block.mf-albums
@@ -105,6 +111,9 @@
 
   - :upload ->
     = render "_upload.html", assigns
+
+  - :bulk ->
+    = render "_bulk.html", assigns
 
   - :import_review ->
     = render "_import_review.html", assigns

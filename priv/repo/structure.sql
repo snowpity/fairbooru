@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict FcVoPxrpA4FUbeRLJy9fhFpAZyCnNVcrtmGhZsVLwev5iGTti8rEVl3sdU2GMbB
+\restrict wRlhfZB7mwL9MSj6E6XKZPRB3q2hVU4SyFbw454HZvhApwc17jPZjz2GXX7bwEn
 
 -- Dumped from database version 18.7
 -- Dumped by pg_dump version 18.7
@@ -75,6 +75,90 @@ CREATE SEQUENCE public.adverts_id_seq
 --
 
 ALTER SEQUENCE public.adverts_id_seq OWNED BY public.adverts.id;
+
+
+--
+-- Name: archive_assets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.archive_assets (
+    id integer NOT NULL,
+    name character varying(120) NOT NULL,
+    owner_id integer,
+    latest_id integer,
+    public_id integer
+);
+
+
+--
+-- Name: archive_batch_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.archive_batch_items (
+    id bigint NOT NULL,
+    batch_id bigint NOT NULL,
+    digest character varying(128) NOT NULL,
+    name character varying(120) NOT NULL,
+    rating text NOT NULL,
+    image_id integer,
+    target_id integer,
+    choice text,
+    status text DEFAULT 'pending'::text NOT NULL,
+    inserted_at timestamp(0) without time zone NOT NULL,
+    updated_at timestamp(0) without time zone NOT NULL
+);
+
+
+--
+-- Name: archive_batch_items_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.archive_batch_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: archive_batch_items_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.archive_batch_items_id_seq OWNED BY public.archive_batch_items.id;
+
+
+--
+-- Name: archive_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.archive_batches (
+    id bigint NOT NULL,
+    user_id integer NOT NULL,
+    tag text NOT NULL,
+    rating text NOT NULL,
+    inserted_at timestamp(0) without time zone NOT NULL,
+    updated_at timestamp(0) without time zone NOT NULL
+);
+
+
+--
+-- Name: archive_batches_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.archive_batches_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: archive_batches_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.archive_batches_id_seq OWNED BY public.archive_batches.id;
 
 
 --
@@ -1043,6 +1127,10 @@ CREATE TABLE public.images (
     visibility character varying(255) DEFAULT 'private'::character varying NOT NULL,
     archive_deleted_at timestamp(0) without time zone,
     import_credit jsonb,
+    asset_id integer,
+    asset_version integer DEFAULT 1 NOT NULL,
+    review_state text DEFAULT 'ready'::text NOT NULL,
+    CONSTRAINT archive_review CHECK (((review_state = 'ready'::text) OR ((review_state = 'needs_tagging'::text) AND ((visibility)::text = 'private'::text)))),
     CONSTRAINT images_visibility_check CHECK (((visibility)::text = ANY (ARRAY[('private'::character varying)::text, ('public'::character varying)::text])))
 );
 
@@ -2431,6 +2519,20 @@ ALTER TABLE ONLY public.adverts ALTER COLUMN id SET DEFAULT nextval('public.adve
 
 
 --
+-- Name: archive_batch_items id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batch_items ALTER COLUMN id SET DEFAULT nextval('public.archive_batch_items_id_seq'::regclass);
+
+
+--
+-- Name: archive_batches id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batches ALTER COLUMN id SET DEFAULT nextval('public.archive_batches_id_seq'::regclass);
+
+
+--
 -- Name: artist_links id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2800,6 +2902,30 @@ ALTER TABLE ONLY public.versions_legacy ALTER COLUMN id SET DEFAULT nextval('pub
 
 ALTER TABLE ONLY public.adverts
     ADD CONSTRAINT adverts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: archive_assets archive_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_assets
+    ADD CONSTRAINT archive_assets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: archive_batch_items archive_batch_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batch_items
+    ADD CONSTRAINT archive_batch_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: archive_batches archive_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batches
+    ADD CONSTRAINT archive_batches_pkey PRIMARY KEY (id);
 
 
 --
@@ -3267,6 +3393,34 @@ ALTER TABLE ONLY public.workspace_login_states
 
 
 --
+-- Name: archive_assets_name_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX archive_assets_name_index ON public.archive_assets USING btree (name);
+
+
+--
+-- Name: archive_batch_items_batch_id_digest_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX archive_batch_items_batch_id_digest_index ON public.archive_batch_items USING btree (batch_id, digest);
+
+
+--
+-- Name: archive_batch_items_image_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX archive_batch_items_image_id_index ON public.archive_batch_items USING btree (image_id);
+
+
+--
+-- Name: archive_batches_user_id_id_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX archive_batches_user_id_id_index ON public.archive_batches USING btree (user_id, id);
+
+
+--
 -- Name: archive_developer_keys_digest_index; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3509,6 +3663,13 @@ CREATE INDEX image_tag_locks_tag_id_index ON public.image_tag_locks USING btree 
 --
 
 CREATE INDEX images_approved_index ON public.images USING btree (approved) WHERE (approved = false);
+
+
+--
+-- Name: images_asset_id_asset_version_index; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX images_asset_id_asset_version_index ON public.images USING btree (asset_id, asset_version) WHERE (asset_id IS NOT NULL);
 
 
 --
@@ -4961,6 +5122,70 @@ CREATE INDEX workspace_login_states_expires_at_index ON public.workspace_login_s
 
 
 --
+-- Name: archive_assets archive_assets_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_assets
+    ADD CONSTRAINT archive_assets_id_fkey FOREIGN KEY (id) REFERENCES public.images(id);
+
+
+--
+-- Name: archive_assets archive_assets_latest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_assets
+    ADD CONSTRAINT archive_assets_latest_id_fkey FOREIGN KEY (latest_id) REFERENCES public.images(id);
+
+
+--
+-- Name: archive_assets archive_assets_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_assets
+    ADD CONSTRAINT archive_assets_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: archive_assets archive_assets_public_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_assets
+    ADD CONSTRAINT archive_assets_public_id_fkey FOREIGN KEY (public_id) REFERENCES public.images(id);
+
+
+--
+-- Name: archive_batch_items archive_batch_items_batch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batch_items
+    ADD CONSTRAINT archive_batch_items_batch_id_fkey FOREIGN KEY (batch_id) REFERENCES public.archive_batches(id) ON DELETE CASCADE;
+
+
+--
+-- Name: archive_batch_items archive_batch_items_image_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batch_items
+    ADD CONSTRAINT archive_batch_items_image_id_fkey FOREIGN KEY (image_id) REFERENCES public.images(id);
+
+
+--
+-- Name: archive_batch_items archive_batch_items_target_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batch_items
+    ADD CONSTRAINT archive_batch_items_target_id_fkey FOREIGN KEY (target_id) REFERENCES public.images(id);
+
+
+--
+-- Name: archive_batches archive_batches_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.archive_batches
+    ADD CONSTRAINT archive_batches_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
 -- Name: archive_developer_keys archive_developer_keys_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5913,6 +6138,14 @@ ALTER TABLE ONLY public.image_tag_locks
 
 
 --
+-- Name: images images_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.images
+    ADD CONSTRAINT images_asset_id_fkey FOREIGN KEY (asset_id) REFERENCES public.archive_assets(id);
+
+
+--
 -- Name: mod_notes mod_notes_dnp_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6124,7 +6357,7 @@ ALTER TABLE ONLY public.volunteer_accounts
 -- PostgreSQL database dump complete
 --
 
-\unrestrict FcVoPxrpA4FUbeRLJy9fhFpAZyCnNVcrtmGhZsVLwev5iGTti8rEVl3sdU2GMbB
+\unrestrict wRlhfZB7mwL9MSj6E6XKZPRB3q2hVU4SyFbw454HZvhApwc17jPZjz2GXX7bwEn
 
 INSERT INTO public."schema_migrations" (version) VALUES (20200503002523);
 INSERT INTO public."schema_migrations" (version) VALUES (20200607000511);
@@ -6178,3 +6411,4 @@ INSERT INTO public."schema_migrations" (version) VALUES (20261214000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261226000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261228000001);
 INSERT INTO public."schema_migrations" (version) VALUES (20261230000001);
+INSERT INTO public."schema_migrations" (version) VALUES (20270102000001);

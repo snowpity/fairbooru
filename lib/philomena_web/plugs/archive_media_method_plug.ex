@@ -9,6 +9,7 @@ defmodule PhilomenaWeb.ArchiveMediaMethodPlug do
 
   def call(%{path_info: ["img" | _]} = conn, _opts), do: protect(conn)
   def call(%{path_info: ["api", "developer" | _]} = conn, _opts), do: protect(conn)
+  def call(%{path_info: ["api", "v1", "assets" | _]} = conn, _opts), do: protect(conn)
   def call(conn, _opts), do: conn
 
   defp protect(conn) do

@@ -7,7 +7,9 @@
         input type="hidden" name="visibility" value="private"
         = submit "Make private", class: "button"
     - else
-      = if permitted?(@conn, :view_private) do
+      = if Map.get(@image, :review_state, "ready") == "needs_tagging" do
+        a href="#tag-review" Needs tagging
+      = if permitted?(@conn, :view_private) and current_version?(@image) and Map.get(@image, :review_state, "ready") == "ready" do
         details.mf-publish
           summary.button.button--state-primary
             span Make public

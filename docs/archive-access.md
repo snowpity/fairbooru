@@ -23,9 +23,17 @@ Private, hidden and missing images share the same **Page unavailable** response 
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/developer/images`               | Images and total count, newest ID first. Optional `q`, `page` and `per_page` (1–100, default 25). For unpublished works use `?q=private`. |
 | `GET /api/developer/images/{id}`          | One image with tags, dimensions, visibility, MIME type and a relative download path.                                                      |
-| `GET /api/developer/images/{id}/download` | The current full file. Use the same bearer header, including for range and HEAD requests.                                                 |
+| `GET /api/developer/images/{id}/download` | The full file for that image ID. Use the same bearer header for downloads, range and HEAD requests.                                       |
 
 **Revoke access** in Janny Tools removes the developer's browsing and key access at the next request. **Revoke key** in Fairbooru disables just that key. Independent Art permissions stay in effect. Regranting developer access never restores an old key. Files already downloaded cannot be recalled.
+
+### Follow replacement artwork in a website build
+
+1. Find your batch with `GET /api/developer/images?q=site-2027`, using your shared tag in place of `site-2027`. For versioned work, each result has an `asset` with a stable `name`, numeric `id` and selected `version`. A top-level image `id` always refers to one specific image.
+2. Use `GET /api/developer/assets/welcome-banner` for the latest processed version in a protected preview. The numeric asset ID works in place of the name. Use `GET /api/v1/assets/welcome-banner` without a key for a public website. It follows the published version, even while the team works on a private replacement.
+3. Fetch the relative URL in `image.asset.download` from the same Fairbooru site. It pins the file to the version you just read, keeping the artwork and credit together. To pin a whole build to version 2, request `/api/v1/assets/welcome-banner?v=2` or download directly from `/api/v1/assets/welcome-banner/download?v=2`. The same suffixes work on the developer API.
+
+Search and gallery counts include only the current version for that view. Older published versions remain available by their own image links and version pins. A pin still checks visibility, filters and access on every request. A missing or inaccessible version returns 404.
 
 Volunteer endpoints return 404 while mail is off. Follow the [production rollout plan](../specs/005-volunteer-access/plan.md) to admit invited volunteers separately after relay approval. Neither stage falls back to legacy v1 grants.
 
@@ -58,6 +66,18 @@ People with tag editing access can select **Edit** next to **Tags**, revise the 
 - **Submit a new image.** File uploads and reviewed imports start on **Private**. Choose **Submit privately** for team review. If you have publishing permission, you can instead choose **Public**, check the publication confirmation and select **Publish artwork**. Wait until Fairbooru accepts the submission. You can then close the tab while it finishes processing the file and thumbnails.
 
 Publishing makes the artwork, description, tags and reviewed import credit public. Review these and any embedded file metadata first. Public JSON omits staff accounts, private source history, submission filenames and hashes. Revocation cannot recall downloaded copies. Use an Authorization bearer header for personalized feeds to avoid leaving API keys in URLs.
+
+### Import a folder or update a website asset
+
+Open **Submit artwork → Bulk import**. Select or drop up to 1,000 files, including subfolders. Supported formats are PNG, JPEG, GIF, SVG, WebM, WebP and still AVIF. Each file must fit the 125 MiB upload limit and media validation. WebP animations are limited to 1,024 frames and 256 million total canvas pixels. Resized WebP and AVIF previews are PNG stills. The downloadable WebP retains its animation.
+
+Review the suggested asset names before sending. A name can eventually appear in a public build. Remove private notes. Choose one ordinary shared tag and a batch rating, change any individual ratings and confirm reuse permission. **Keep both** gives a matching name a new suffix. **Add version** keeps the original asset ID and name. Only the original uploader with current upload access, an Art lead or an admin can add versions to artwork they can see.
+
+An identical file is skipped. Tag editors can apply the shared tag to matching images they can edit. Check the public count first. Those tags become visible immediately on published images.
+
+Keep the tab open while files transfer. Processing continues after acceptance. To resume, open **Resume a saved batch** on the same site with the same account and select the originals again. Changed files need a new batch. An interrupted file may transfer again from the beginning.
+
+New versions start private. Open **Needs tagging**, check credit and artist restrictions, save at least three distinct tags including the rating, then choose **Mark ready**. Publication still requires **Make public** and confirmation. Use **Make private** on each published version you need to withdraw. See the [one-page guide](../output/pdf/fairbooru-bulk.pdf).
 
 ### Import from Booru
 

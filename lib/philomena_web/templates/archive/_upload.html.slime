@@ -1,15 +1,8 @@
 - booru = @data[:booru]
-- new_path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/new")
 section.block.mf-upload
   header.block__header
     h1.block__header__title Submit artwork
-  nav.mf-upload-choice aria-label="Artwork source"
-    a href=new_path aria-current=if(!booru, do: "page")
-      i.fas.fa-upload aria-hidden="true"
-      | Upload a file
-    a href=(new_path <> "?from=booru") aria-current=if(booru, do: "page")
-      i.fas.fa-link aria-hidden="true"
-      | Import from Booru
+  = render "_upload_sources.html", conn: @conn, source: if(booru, do: :booru, else: :file)
   .block__content
     = if booru do
       = if @data[:error] do

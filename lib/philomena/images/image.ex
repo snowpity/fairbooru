@@ -28,6 +28,9 @@ defmodule Philomena.Images.Image do
   @type t :: %__MODULE__{}
 
   schema "images" do
+    belongs_to :asset, Philomena.Images.Asset
+    field :asset_version, :integer, default: 1
+    field :review_state, :string, default: "ready"
     belongs_to :user, User
     belongs_to :deleter, User, source: :deleted_by_id
     has_many :comments, Comment
@@ -185,7 +188,7 @@ defmodule Philomena.Images.Image do
     |> validate_length(:image_name, max: 255, count: :bytes)
     |> validate_inclusion(
       :image_mime_type,
-      ~W(image/gif image/jpeg image/png image/svg+xml video/webm),
+      ~W(image/avif image/gif image/jpeg image/png image/svg+xml image/webp video/webm),
       message: "(#{attrs["image_mime_type"]}) is invalid"
     )
     |> check_dimensions()
@@ -406,7 +409,11 @@ defmodule Philomena.Images.Image do
 
   def archive_changeset(image, action, %Actor{}) when action in [:publish, :unpublish] do
     visibility = if action == :publish, do: "public", else: "private"
-    change(image, visibility: visibility)
+    changeset = change(image, visibility: visibility)
+
+    if action == :publish and image.review_state != "ready",
+      do: add_error(changeset, :review_state, "must be reviewed before publication"),
+      else: changeset
   end
 
   def archive_changeset(image, :delete, %Actor{user: user}) do

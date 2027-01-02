@@ -7,12 +7,14 @@ defmodule PhilomenaWeb.ArchiveMediaPath do
   @pretty ~r/\A([0-9]{1,10})(?:__[a-z0-9_+-]{0,151})?\.([a-z0-9]{1,4})\z/
   @directory ~r/\A[0-9]{1,10}\z/
   @leaf ~r/\A[a-z_]{1,12}\.[a-z0-9]{1,4}\z/
-  @source_types ~w(image/png image/jpeg image/gif video/webm image/svg+xml)
+  @source_types ~w(image/png image/jpeg image/gif video/webm image/svg+xml image/webp image/avif)
   @types %{
     "png" => "image/png",
     "jpg" => "image/jpeg",
     "jpeg" => "image/jpeg",
     "gif" => "image/gif",
+    "webp" => "image/webp",
+    "avif" => "image/avif",
     "webm" => "video/webm",
     "mp4" => "video/mp4",
     "svg" => "application/octet-stream"

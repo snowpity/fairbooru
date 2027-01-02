@@ -27,6 +27,9 @@ defmodule PhilomenaWeb.ArchiveView do
   def permitted?(%{assigns: %{workspace_authenticated?: true}}, _), do: true
   def permitted?(_, _), do: false
 
+  def current_version?(%{asset: %{latest_id: latest}, id: id}), do: latest == id
+  def current_version?(_), do: true
+
   def image_caption(%{import_credit: %{artists: [_ | _] = artists}}, _labels),
     do: Enum.join(artists, ", ")
 
@@ -179,7 +182,9 @@ defmodule PhilomenaWeb.ArchiveView do
     {:ok, size} = Philomena.IntegerId.parse(conn.params["per_page"])
 
     params =
-      conn.params |> Map.take(~w(q scope sf sd)) |> Map.filter(fn {_, v} -> is_binary(v) end)
+      conn.params
+      |> Map.take(~w(q scope sf sd review))
+      |> Map.filter(fn {_, v} -> is_binary(v) end)
 
     %{
       path: PhilomenaWeb.ArchivePaths.path(conn, "/" <> Enum.join(conn.path_info, "/")),

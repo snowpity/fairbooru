@@ -261,6 +261,10 @@ defmodule PhilomenaWeb.ImageView do
   end
 
   defp thumb_format("svg", _name, false), do: "png"
+
+  defp thumb_format(format, name, false)
+       when format in ["webp", "avif"] and name not in [nil, :full], do: "png"
+
   defp thumb_format(_, :rendered, _download), do: "png"
   defp thumb_format(format, _name, _download), do: format
 

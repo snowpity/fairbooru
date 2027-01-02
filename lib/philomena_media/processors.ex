@@ -59,7 +59,7 @@ defmodule PhilomenaMedia.Processors do
 
   alias PhilomenaMedia.Analyzers.Result
   alias PhilomenaMedia.Intensities
-  alias PhilomenaMedia.Processors.{Gif, Jpeg, Png, Svg, Webm}
+  alias PhilomenaMedia.Processors.{Gif, Jpeg, Png, Svg, WebImage, Webm}
   alias PhilomenaMedia.Mime
 
   @typedoc "The name of a version, like `:large`."
@@ -94,10 +94,12 @@ defmodule PhilomenaMedia.Processors do
   of processing this content type.
 
   The allowed MIME types are:
+  - `image/avif`
   - `image/gif`
   - `image/jpeg`
   - `image/png`
   - `image/svg+xml`
+  - `image/webp`
   - `video/webm`
 
   > #### Info {: .info}
@@ -117,10 +119,12 @@ defmodule PhilomenaMedia.Processors do
   @spec processor(Mime.t()) :: module()
   def processor(content_type)
 
+  def processor("image/avif"), do: WebImage
   def processor("image/gif"), do: Gif
   def processor("image/jpeg"), do: Jpeg
   def processor("image/png"), do: Png
   def processor("image/svg+xml"), do: Svg
+  def processor("image/webp"), do: WebImage
   def processor("video/webm"), do: Webm
 
   def processor(content_type),

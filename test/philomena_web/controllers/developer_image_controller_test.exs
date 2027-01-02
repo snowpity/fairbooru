@@ -2,11 +2,13 @@ defmodule PhilomenaWeb.DeveloperImageControllerTest do
   use PhilomenaWeb.ConnCase, async: false
   @endpoint PhilomenaWeb.Endpoint
 
+  import Ecto.Changeset, only: [change: 2]
   import Philomena.AttributionFixtures
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
   alias Philomena.Archive.{DeveloperKeys, Grants}
   alias Philomena.ImageHides.ImageHide
+  alias Philomena.Images.Asset
   alias Philomena.Repo
   alias PhilomenaMedia.ArchiveObject
 
@@ -106,6 +108,92 @@ defmodule PhilomenaWeb.DeveloperImageControllerTest do
 
     Req.Test.stub(Grants, &send_resp(&1, 503, ""))
     assert get(api, path).status == 401
+  end
+
+  describe "stable asset references" do
+    setup %{image: image} do
+      asset = Repo.insert!(%Asset{id: image.id, name: "welcome-banner"})
+      image = Repo.update!(change(image, asset_id: asset.id, visibility: "public"))
+      latest = image_fixture(asset_id: asset.id, asset_version: 2, review_state: "needs_tagging")
+      asset = Repo.update!(change(asset, public_id: image.id, latest_id: latest.id))
+      %{image: image, asset: asset, latest: latest}
+    end
+
+    test "API responses identify only the requested version and provide a pinned download", ctx do
+      %{api: api, conn: conn, image: first, asset: asset, latest: latest} = ctx
+      public = "/api/v1/assets/#{asset.id}"
+      preview = "/api/developer/assets/#{asset.id}"
+
+      for {client, base, expected} <- [{conn, public, first}, {api, preview, latest}] do
+        %{"image" => data} = json_response(get(client, base), 200)
+        assert data["id"] == expected.id
+
+        assert data["asset"] == %{
+                 "id" => asset.id,
+                 "name" => asset.name,
+                 "version" => expected.asset_version,
+                 "download" => "#{base}/download?v=#{expected.asset_version}"
+               }
+
+        by_name = String.replace_suffix(base, "#{asset.id}", asset.name)
+        assert %{"image" => ^data} = json_response(get(client, by_name), 200)
+
+        assert %{"image" => %{"asset" => %{"version" => 1}}} =
+                 json_response(get(client, by_name <> "?v=1"), 200)
+      end
+
+      assert %{"total" => 1, "images" => [%{"asset" => %{"version" => 2}}]} =
+               json_response(get(api, @path), 200)
+
+      assert %{"total" => 1, "images" => [%{"asset" => %{"version" => 1}}]} =
+               json_response(get(conn, "/api/v1/json/search/images"), 200)
+
+      assert get(conn, preview).status == 401
+      assert get(api, public).status == 403
+      assert get(conn, public <> "?v=2").status == 404
+      assert get(conn, public <> "?v=").status == 404
+      assert get(api, preview <> "?v[]=1").status == 404
+      assert get(api, preview <> "?v=99").status == 404
+    end
+
+    test "downloads support ranges and HEAD and check the selected version before storage", ctx do
+      %{conn: conn, api: api, asset: asset, image: first, latest: latest} = ctx
+      public = "/api/v1/assets/#{asset.name}/download"
+      preview = "/api/developer/assets/#{asset.id}/download"
+
+      for {client, path, expected} <-
+            [{conn, public, first}, {api, preview, latest}, {api, preview <> "?v=1", first}] do
+        Req.Test.stub(ArchiveObject, fn req ->
+          assert String.ends_with?(req.request_path, "/#{expected.id}/full.png")
+          req = put_resp_header(req, "etag", ~s("test-object"))
+
+          case req.method do
+            "HEAD" ->
+              req |> put_resp_header("content-length", "3") |> send_resp(200, "")
+
+            "GET" ->
+              assert ["bytes=0-1"] == get_req_header(req, "range")
+              req |> put_resp_header("content-range", "bytes 0-1/3") |> send_resp(206, "ab")
+          end
+        end)
+
+        assert head(client, path).status == 200
+        response = client |> put_req_header("range", "bytes=0-1") |> get(path)
+        assert response(response, 206) == "ab"
+        assert get_resp_header(response, "content-disposition") == ["attachment"]
+        assert get_resp_header(response, "cache-control") == ["private, no-store"]
+      end
+
+      Req.Test.stub(ArchiveObject, fn _ -> flunk("denied requests must not contact storage") end)
+      assert get(conn, public <> "?v=2").status == 404
+      assert head(conn, public <> "?v=2").status == 404
+      assert get(api, preview <> "?v=3").status == 404
+      Repo.update!(change(first, visibility: "private"))
+      assert get(conn, public).status == 404
+      assert get(conn, public <> "?v=1").status == 404
+      decision(false, 0, [])
+      assert get(api, preview).status == 401
+    end
   end
 
   defp bearer(conn, token), do: put_req_header(conn, "authorization", "Bearer " <> token)

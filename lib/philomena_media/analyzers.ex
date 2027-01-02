@@ -3,7 +3,7 @@ defmodule PhilomenaMedia.Analyzers do
   Utilities for analyzing the format and various attributes of uploaded files.
   """
 
-  alias PhilomenaMedia.Analyzers.{Gif, Jpeg, Png, Svg, Webm}
+  alias PhilomenaMedia.Analyzers.{Gif, Jpeg, Png, Svg, WebImage, Webm}
   alias PhilomenaMedia.Analyzers.Result
   alias PhilomenaMedia.Mime
   alias PhilomenaMedia.Upload
@@ -13,10 +13,12 @@ defmodule PhilomenaMedia.Analyzers do
   of analyzing this media type, or `:error`.
 
   The allowed MIME types are:
+  - `image/avif`
   - `image/gif`
   - `image/jpeg`
   - `image/png`
   - `image/svg+xml`
+  - `image/webp`
   - `video/webm`
 
   > #### Info {: .info}
@@ -33,10 +35,12 @@ defmodule PhilomenaMedia.Analyzers do
   @spec analyzer(Mime.t()) :: {:ok, module()} | :error
   def analyzer(content_type)
 
+  def analyzer("image/avif"), do: {:ok, WebImage}
   def analyzer("image/gif"), do: {:ok, Gif}
   def analyzer("image/jpeg"), do: {:ok, Jpeg}
   def analyzer("image/png"), do: {:ok, Png}
   def analyzer("image/svg+xml"), do: {:ok, Svg}
+  def analyzer("image/webp"), do: {:ok, WebImage}
   def analyzer("video/webm"), do: {:ok, Webm}
   def analyzer(_content_type), do: :error
 
@@ -69,7 +73,10 @@ defmodule PhilomenaMedia.Analyzers do
   def analyze_path(path) when is_binary(path) do
     with {:ok, mime} <- Mime.file(path),
          {:ok, analyzer} <- analyzer(mime) do
-      {:ok, analyzer.analyze(path)}
+      case analyzer.analyze(path) do
+        %Result{extension: ""} -> :error
+        result -> {:ok, result}
+      end
     else
       error ->
         error
