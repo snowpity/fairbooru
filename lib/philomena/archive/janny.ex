@@ -54,7 +54,15 @@ defmodule Philomena.Archive.Janny do
          true <- is_integer(version) and version >= 0,
          {:ok, actions} <- decode_grants(grants),
          true <- valid_decision?(data, kind) do
-      {:ok, %{active: active, version: version, grants: actions}}
+      decision = %{active: active, version: version, grants: actions}
+      # A direct Workspace assignment can have every permission. Only a
+      # full role decision establishes Art leadership or administration.
+      if kind == :workspace and active and not Map.has_key?(data, "kind") and
+           length(actions) == map_size(@actions) do
+        {:ok, Map.put(decision, :art_manager, true)}
+      else
+        {:ok, decision}
+      end
     else
       _ -> :error
     end

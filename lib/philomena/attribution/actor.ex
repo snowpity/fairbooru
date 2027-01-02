@@ -29,6 +29,7 @@ defmodule Philomena.Attribution.Actor do
           archive_access:
             %{
               optional(:version) => pos_integer(),
+              optional(:art_manager) => boolean(),
               user_id: pos_integer(),
               kind: :workspace | :volunteer | :developer | :developer_key,
               subject: String.t(),

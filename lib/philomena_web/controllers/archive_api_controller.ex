@@ -3,6 +3,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
   alias Philomena.{Archive, Interactions}
   alias Philomena.Images.ImportCredit
   alias PhilomenaWeb.Api.Json.{ImageView, OembedView}
+  alias PhilomenaWeb.{ArchiveAssetView, ArchiveMediaController}
 
   # Only publish fields approved for the archive. Upstream serializers also
   # carry internal filenames, source links, file hashes and staff attribution.
@@ -18,15 +19,28 @@ defmodule PhilomenaWeb.ArchiveApiController do
   defp reader(conn), do: %{conn.assigns.actor | workspace_subject: nil, archive_access: nil}
 
   def show(conn, %{"id" => id}) do
-    with {:ok, image} <- Archive.fetch(reader(conn), id) do
-      json(conn, %{
-        image: representation(conn, image),
-        interactions: Interactions.user_interactions(reader(conn), [image])
-      })
-    else
-      error -> failure(conn, error)
-    end
+    respond_image(conn, Archive.fetch(reader(conn), id))
   end
+
+  def asset(conn, %{"reference" => reference} = params) do
+    respond_image(conn, Archive.resolve_asset(reader(conn), reference, params))
+  end
+
+  def download_asset(conn, %{"reference" => reference} = params) do
+    ArchiveMediaController.download_image(
+      conn,
+      Archive.resolve_asset(reader(conn), reference, params)
+    )
+  end
+
+  defp respond_image(conn, {:ok, image}) do
+    json(conn, %{
+      image: representation(conn, image),
+      interactions: Interactions.user_interactions(reader(conn), [image])
+    })
+  end
+
+  defp respond_image(conn, error), do: failure(conn, error)
 
   def index(conn, params) do
     params = Map.put_new(params, "q", "*")
@@ -45,10 +59,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
   def featured(conn, _params) do
     case Archive.list(reader(conn), %{"per_page" => 1}, :featured) do
       {:ok, %{images: [image]}} ->
-        json(conn, %{
-          image: representation(conn, image),
-          interactions: Interactions.user_interactions(reader(conn), [image])
-        })
+        respond_image(conn, {:ok, image})
 
       {:ok, %{images: []}} ->
         failure(conn, {:error, :not_found})
@@ -141,6 +152,7 @@ defmodule PhilomenaWeb.ArchiveApiController do
   defp representation(conn, image) do
     ImageView.render("image.json", %{image: image, conn: conn})
     |> Map.take(@image_fields)
+    |> ArchiveAssetView.put_asset(conn, image, :v1)
     |> Map.merge(ImportCredit.public_fields(image.import_credit))
     |> Map.put(:tags, Archive.labels(image))
     |> Map.put(:visibility, "public")

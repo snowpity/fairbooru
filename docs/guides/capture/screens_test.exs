@@ -6,7 +6,8 @@ defmodule Fairbooru.GuideScreens do
   import Philomena.ImagesFixtures
   import Philomena.UsersFixtures
   alias Philomena.Archive.Grants
-  alias Philomena.Images.ImportCredit
+  alias Philomena.Images.{Asset, ImportCredit}
+  alias Philomena.Repo
   alias Philomena.Users
 
   test "render the handout examples from isolated archive fixtures", %{conn: conn} do
@@ -74,6 +75,32 @@ defmodule Fairbooru.GuideScreens do
 
     save(lead, "/images?q=moon&scope=all", "browse")
     save(lead, "/images?q=moon&scope=all&per_page=10&page=6", "jump")
+
+    save(lead, "/images/bulk", "bulk")
+    original = image_fixture(id: 210, visibility: "public", tags: "safe, site-2027, poster")
+
+    asset =
+      Repo.insert!(%Asset{
+        id: original.id,
+        name: "moon-poster",
+        owner_id: actor.user.id,
+        public_id: original.id
+      })
+
+    Repo.update!(Ecto.Changeset.change(original, asset_id: asset.id))
+
+    replacement =
+      image_fixture(
+        id: 211,
+        visibility: "private",
+        asset_id: asset.id,
+        asset_version: 2,
+        review_state: "needs_tagging",
+        tags: "safe, site-2027"
+      )
+
+    Repo.update!(Ecto.Changeset.change(asset, latest_id: replacement.id))
+    save(lead, "/images/#{replacement.id}", "review")
   end
 
   defp preview_import(conn) do

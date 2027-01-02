@@ -3,7 +3,7 @@ defmodule PhilomenaWeb.DeveloperImageController do
 
   alias Philomena.Archive
   alias Philomena.Images.ImportCredit
-  alias PhilomenaWeb.ArchivePaths
+  alias PhilomenaWeb.{ArchiveAssetView, ArchiveMediaController, ArchivePaths}
 
   def index(conn, params) do
     options =
@@ -23,11 +23,20 @@ defmodule PhilomenaWeb.DeveloperImageController do
   end
 
   def show(conn, %{"id" => id}) do
-    case Archive.fetch(conn.assigns.actor, id) do
-      {:ok, image} -> json(conn, %{image: representation(conn, image)})
-      _ -> send_resp(conn, 404, "")
-    end
+    respond_image(conn, Archive.fetch(conn.assigns.actor, id))
   end
+
+  def asset(conn, %{"reference" => reference} = params) do
+    respond_image(conn, Archive.resolve_asset(conn.assigns.actor, reference, params))
+  end
+
+  def download_asset(conn, %{"reference" => reference} = params) do
+    result = Archive.resolve_asset(conn.assigns.actor, reference, params)
+    ArchiveMediaController.download_image(conn, result)
+  end
+
+  defp respond_image(conn, {:ok, image}), do: json(conn, %{image: representation(conn, image)})
+  defp respond_image(conn, _), do: send_resp(conn, 404, "")
 
   defp representation(conn, image) do
     %{
@@ -39,6 +48,7 @@ defmodule PhilomenaWeb.DeveloperImageController do
       tags: Archive.labels(image),
       download: ArchivePaths.path(conn, "/api/developer/images/#{image.id}/download")
     }
+    |> ArchiveAssetView.put_asset(conn, image, :developer)
     |> Map.merge(ImportCredit.public_fields(image.import_credit))
   end
 end

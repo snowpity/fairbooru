@@ -59,7 +59,7 @@ defmodule PhilomenaMedia.Mime do
   def true_mime("audio/webm"), do: {:ok, "video/webm"}
 
   def true_mime(mime)
-      when mime in ~W(image/gif image/jpeg image/png image/svg+xml video/webm),
+      when mime in ~W(image/avif image/gif image/jpeg image/png image/svg+xml image/webp video/webm),
       do: {:ok, mime}
 
   def true_mime(mime), do: {:unsupported_mime, mime}

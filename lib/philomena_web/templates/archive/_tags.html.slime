@@ -15,7 +15,10 @@ section.mf-panel.mf-tag-panel
         .field
           = label form, :tag_input, "Edit tags"
           = textarea form, :tag_input, value: names, rows: 4, required: true, aria: [describedby: "tag-input-help"], class: "input input--wide input--resize-vertical"
-          small#tag-input-help Separate tags with commas. Keep a rating and at least three tags. Editing tags doesn't change visibility.
+          = if Map.get(@image, :review_state) == "needs_tagging" do
+            small#tag-input-help Separate tags with commas. Save unfinished work with a rating and at least one other tag. Mark ready after review.
+          - else
+            small#tag-input-help Separate tags with commas. Keep a rating and at least three tags. Editing tags doesn't change visibility.
         = submit "Save tags", class: "button button--state-primary"
 
   .mf-tag-list

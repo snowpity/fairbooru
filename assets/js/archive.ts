@@ -1,5 +1,6 @@
 import { setSesCookie } from './fp';
 import { oncePersistedPageShown } from './utils/events';
+import { startBulk } from './archive-bulk';
 
 function watchForm(form: HTMLFormElement, button: HTMLButtonElement, pending: string) {
   const label = Array.from(button.childNodes);
@@ -74,6 +75,9 @@ if (token) {
 }
 
 setSesCookie(document.body.dataset.basePath || '/');
+
+const bulk = document.querySelector<HTMLElement>('.mf-bulk');
+if (bulk) startBulk(bulk);
 
 const postLink = document.querySelector<HTMLInputElement>('.mf-upload input[type="url"]');
 const tagInput = document.querySelector<HTMLTextAreaElement>('.mf-import-review textarea[name="import[tag_input]"]');

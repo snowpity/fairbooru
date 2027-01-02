@@ -311,9 +311,16 @@ defmodule PhilomenaWeb.UserAuth do
   # A new appointment requires a fresh Google login after revocation.
   defp resolve_session(user, kind, sub, version) when is_integer(version) and version > 0 do
     case Janny.resolve(kind, sub) do
-      {:ok, %{active: true, version: ^version, grants: grants}} ->
+      {:ok, %{active: true, version: ^version, grants: grants} = decision} ->
         {user, kind,
-         %{user_id: user.id, kind: kind, subject: sub, grants: grants, version: version}}
+         %{
+           user_id: user.id,
+           kind: kind,
+           subject: sub,
+           grants: grants,
+           version: version,
+           art_manager: Map.get(decision, :art_manager, false)
+         }}
 
       _ ->
         {nil, nil, nil}

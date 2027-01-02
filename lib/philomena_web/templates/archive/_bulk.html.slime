@@ -1,0 +1,59 @@
+- target = @data.target
+- bulk = PhilomenaWeb.ArchivePaths.path(@conn, "/images/bulk")
+- formats = ".png,.jpg,.jpeg,.gif,.svg,.webm,.webp,.avif"
+section.block.mf-bulk data-path=bulk data-target=(target && target.id) data-name=(target && target.name)
+  header.block__header.flex.flex--centered.flex--spaced-out
+    h1.block__header__title = if target, do: "Add version", else: "Submit artwork"
+    a.block__header__item href=bulk New batch
+  = render "_upload_sources.html", conn: @conn, source: :bulk
+  .block__content
+    = if target do
+      p
+        | Add one private version to
+        =< link target.name, to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{target.id}")
+        | . The public version stays available until a publisher changes it.
+    - else
+      p Each new image starts private. A tag editor reviews it before a publisher can make it public.
+    = if @data.batches != [] do
+      details.mf-batches
+        summary Resume a saved batch
+        p Select a batch, then choose the same files or folder again. Only unchanged files can resume.
+        ul
+          = for batch <- @data.batches do
+            li
+              a href=(bulk <> "?batch=#{batch.id}") = "#{batch.tag} · #{batch.count} · #{Calendar.strftime(batch.inserted_at, "%b %d, %Y %H:%M UTC")}"
+    noscript Enable JavaScript to check files and save a batch, or use Upload a file.
+    p#bulk-alert role="alert" hidden=true
+    form#bulk-form autocomplete="off"
+      fieldset disabled=true
+        #bulk-drop
+          strong = if target, do: "Drop one file here", else: "Drop files or folders here"
+          .mf-bulk-actions
+            input#bulk-files type="file" accept=formats multiple=is_nil(target) hidden=true
+            button#bulk-pick.button type="button" = if target, do: "Choose file", else: "Choose files"
+            = unless target do
+              input#bulk-folder type="file" multiple=true webkitdirectory="webkitdirectory" hidden=true
+              button#bulk-pick-folder.button type="button" Choose folder
+          small PNG, JPEG, GIF, SVG, WebM, WebP or still AVIF
+          = unless target do
+            small Up to 1,000 files including subfolders
+        .mf-bulk-fields
+          .field
+            label for="bulk-tag" Shared tag
+            input#bulk-tag.input type="text" required=true maxlength=100 placeholder="e.g. mare fair 2027" pattern="[^,]+"
+          .field
+            label for="bulk-rating" Batch rating
+            select#bulk-rating.input required=true
+              option value="" Choose a rating
+              = for rating <- @data.ratings do
+                option value=rating = rating
+        p#bulk-summary role="status"
+        p#bulk-hint hidden=true
+        ul#bulk-items aria-label="Artwork in this batch"
+        label.mf-permission
+          input#bulk-permission type="checkbox" required=true
+          span I have permission to use this artwork.
+        .mf-bulk-actions
+          button#bulk-send.button.button--state-primary type="submit" Import privately
+          button#bulk-tag-matches.button type="button" hidden=true
+      button#bulk-refresh.button type="button" hidden=true Check progress

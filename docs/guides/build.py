@@ -163,11 +163,11 @@ def developer(c,y,accent,pale):
 def api(c,y,accent,pale):
     c.setFillColor(color(INK))
     c.roundRect(301, H-y-63, 278, 126, 11, fill=1, stroke=0)
-    text(c,315,y-39,'LIST ARTWORK', 'Title', 11, '#A9ECDD')
-    text(c,315,y-17,'GET /api/developer/images', 'Courier-Bold', 12, '#FFFFFF')
-    text(c,315,y+1,'Authorization: Bearer <key>', 'Courier', 11, '#FFFFFF')
-    text(c,315,y+25,'DOWNLOAD IMAGE 42', 'Title', 11, '#A9ECDD')
-    text(c,315,y+45,'GET /api/developer/images/42/download', 'Courier', 11, '#FFFFFF')
+    text(c,315,y-41,'PRIVATE PREVIEW', 'Title', 11, '#A9ECDD')
+    text(c,315,y-23,'GET /api/developer/assets/moon-poster', 'Courier-Bold', 11, '#FFFFFF')
+    text(c,315,y-6,'Authorization: Bearer <key>', 'Courier', 11, '#FFFFFF')
+    text(c,315,y+20,'PUBLIC SITE  /  PIN VERSION 1', 'Title', 11, '#A9ECDD')
+    text(c,315,y+40,'GET /api/v1/assets/moon-poster?v=1', 'Courier', 11, '#FFFFFF')
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True,exist_ok=True)
@@ -178,14 +178,20 @@ if __name__ == '__main__':
 
     make('artists','Artists','Your first upload','Start with a file or a public Derpibooru post.','ff','#A52359','#FDE8F0',[
         ('Sign in to Fairbooru', '<b>Direct staff access</b> · Use Google Workspace right away. No email confirmation, new password or Janny login needed.<br/><b>External volunteers</b> · Open your invite within 72 hours. Set a name and unique password (12+ characters). Choose <b>Accept invitation</b>, then <b>Volunteer sign-in</b>.', 'google'),
-        ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> or <b>Import from Booru</b>. For imports, paste the post URL into <b>Image link</b> and click <b>Fetch artwork</b>. Check the artist and sources and confirm permission to reuse the art.', 'upload-choice'),
+        ('Choose your artwork', 'Click the <b>Submit</b> arrow. Choose <b>Upload a file</b> for one file or <b>Bulk import</b> for a folder. For <b>Import from Booru</b>, paste the post URL into <b>Image link</b>. Click <b>Fetch artwork</b>. Check the artist, sources and permission to reuse the art.', 'upload-choice'),
         ('Review and submit', 'Check the description. Add at least three tags, including a rating. Try <b>safe, moon, poster</b>. Click <b>Submit privately</b> for team review. To share with anyone, publishers can select <b>Public</b>, tick the confirmation and click <b>Publish artwork</b>.', 'publish')],
         '<b>Access through an Art role?</b> Sign in to Janny Tools first, then use the same Google account in Fairbooru. <b>Private is the default</b> for files and imports. With upload-only access, look for <b>Submission received</b> before closing the tab.', SITE+'/sessions/new','fairbooru.org/sessions/new')
+
+    make('bulk','Uploaders','Bulk import','Bring in a folder. Let the art team finish the tags later.','ff','#176290','#E0F4FF',[
+        ('Choose your files','Open <b>Submit</b>, then <b>Bulk import</b>. Drop files or a folder, including subfolders. Enter one <b>Shared tag</b> like <b>site-2027</b> and pick a <b>Batch rating</b>. Check each permanent name. Change individual ratings as needed.', 'bulk-picker'),
+        ('Keep both or replace','Confirm permission and click <b>Import privately</b>. For a matching name, choose <b>Keep both</b> for a new asset or <b>Add version</b> to keep its ID. Identical files are skipped. If you can tag matches, check the public count first.', 'bulk-history'),
+        ('Review the batch','Keep the tab open until transfers finish. Tag editors can open <b>Needs tagging</b>, check artist credit and restrictions, save at least three tags including the rating and click <b>Mark ready</b>. A publisher still needs to choose <b>Make public</b> and confirm.', 'bulk-review')],
+        '<b>Interrupted?</b> On the same site and account, open <b>Resume a saved batch</b> and choose the original folder again. Processing continues after the tab closes. A private replacement leaves the published version in place.',SITE+'/images/bulk','fairbooru.org/images/bulk')
 
     make('artwork','Archive users','Find and tag artwork','Follow one little moon poster through the archive.','s','#5A409C','#EFEAFF',[
         ('Find a picture','Open <b>Tags</b> to browse OCs and artists first. Search <b>moon, poster</b> to match both tags. With access, try <b>private, moon</b>. A lock marks private art and a globe marks public art. For longer lists, pick a page or change <b>Per page</b> below the grid.',navigation),
         ('Check credits and tags','Open a thumbnail. Choose <b>View full size</b> or <b>Download</b> above the picture. For imports, find the artist and original links under <b>Credit and sources</b>. Select <b>artist:sample</b> for the same artist or <b>oc:moonbeam</b> for the same character.',image_tags),
-        ('Set visibility','Publishers can choose <b>Make public</b> beside <b>Private</b> above the picture. Then select <b>Confirm publication</b> to let anyone view and download it. <b>Make private</b> takes it off public pages. People can still keep copies they saved.',image_actions)],
+        ('Set visibility','For <b>Needs tagging</b>, an editor checks credit, saves three or more tags including the rating and clicks <b>Mark ready</b>. A publisher can then choose <b>Make public</b> and <b>Confirm publication</b>. Use <b>Make private</b> on each version you want to withdraw.',image_actions)],
         '<b>Fix a tag?</b> With editing access, choose <b>Edit</b> beside <b>Tags</b>. Replace <b>moon</b> with <b>crescent moon</b>. Keep the rating and other tags, separated by commas. Click <b>Save tags</b>. Editing tags leaves visibility unchanged.', SITE+'/images','fairbooru.org/images')
 
     make('access','Art leads + admins','Manage team access','Open Art in Janny Tools. Check the site name before you start.','m','#086B73','#DEF6F4',[
@@ -194,8 +200,8 @@ if __name__ == '__main__':
         ('Add a developer','Admins grant developer access separately. Open <b>Manage developers</b>, search by name or email, choose <b>Grant access</b> and confirm. They can view private art and create a read-only key. <b>Revoke access</b> ends developer access and disables the key.', 'janny-developers')],
         '<b>View private assets</b> reveals all private art. Only admins can grant publishing or deletion. <b>Revoke access</b> under <b>Workspace staff</b> removes direct permissions only. Access from roles and developer access stay in place.', JANNY,'Open Art in Janny Tools')
 
-    make('developers','Website developers','Get your API key','Read approved artwork, including new unpublished uploads.','mm','#8F4224','#FFF0D8',[
+    make('developers','Website developers','Get your API key','Build a private preview with processed artwork.','mm','#8F4224','#FFF0D8',[
         ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> account. Open the link at the bottom of this page. Choose <b>Sign in</b>, then <b>Sign in with Google Workspace</b>. Use the same account. Need developer access? Ask a Janny Tools admin.', 'developer-sign-in'),
         ('Generate your key','On <b>API key</b>, choose <b>Generate API key</b>. Copy it now. You will only see it once. Store it as a secret on the build server. Keep it out of URLs, logs, commits and browser code. Search <b>private</b> in Fairbooru to browse unpublished art.',developer),
-        ('Fetch and credit art','Use <b>https://fairbooru.org</b> and send your bearer key for the list and each <b>download</b> path. When an image includes <b>credit</b>, display its <b>artists</b> and link its <b>sources</b> and <b>post_url</b> alongside the art.',api)],
-        '<b>Protect your preview.</b> Your build can expose private files even if the key stays secret. If a key leaks, open <b>API key</b>, choose <b>Replace or revoke your key</b> and update the build.',SITE+'/account/developer','fairbooru.org/account/developer')
+        ('Fetch and credit art','On <b>https://fairbooru.org</b>, use the asset name or ID for the latest version. Add <b>?v=1</b> to pin it. Fetch <b>image.asset.download</b> on that host. Show the artists in <b>credit</b> with links to the sources and original post.',api)],
+        '<b>Protect your preview.</b> Send the key on each developer request, including downloads. Keep preview files private. For public builds, use <b>/api/v1/assets/</b> without a key to follow the published version.',SITE+'/account/developer','fairbooru.org/account/developer')

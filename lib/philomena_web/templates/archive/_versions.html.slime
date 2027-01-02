@@ -1,0 +1,40 @@
+- image = @data.image
+- versions = Map.get(@data, :versions, [])
+- editable = permitted?(@conn, :edit_tags) and permitted?(@conn, :view_private)
+= if Map.get(image, :review_state) == "needs_tagging" do
+  section#tag-review.mf-panel
+    h2
+      i.fas.fa-tags aria-hidden="true"
+      | Needs tagging
+    .mf-asset-row
+      = if editable do
+        span Check the artist’s credit and restrictions. Save at least three tags including the rating. Marking this version ready keeps it private.
+        = if image.processed and image.thumbnails_generated do
+          = form_for @conn, PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{image.id}/ready"), [as: :review], fn _ ->
+            = submit "Mark ready", class: "button button--state-primary"
+        - else
+          span Review is available after processing.
+        a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images?review=needs_tagging") Review queue
+      - else
+        span A tag editor must review this version before it can be published.
+
+= if versions != [] or @data[:replaceable] do
+  section.mf-panel
+    h2
+      i.fas.fa-clock-rotate-left aria-hidden="true"
+      | Version history
+    .mf-asset-row
+      = if @data[:asset_name] do
+        code = @data.asset_name
+        span = "Asset ##{image.asset_id} · Version #{image.asset_version}"
+      = if @data[:replaceable] do
+        a.button href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/bulk?target=#{image.id}") Add version
+    = if versions != [] do
+      ul.mf-versions
+        = for version <- versions do
+          li
+            a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/#{version.id}") aria-current=if(version.id == image.id, do: "page")
+              = "Version #{version.version} · ##{version.id}"
+            span = String.capitalize(version.visibility)
+            = if version.current do
+              strong Latest

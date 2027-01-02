@@ -1,0 +1,11 @@
+- path = PhilomenaWeb.ArchivePaths.path(@conn, "/images/new")
+nav.mf-upload-choice aria-label="Artwork source"
+  a href=path aria-current=if(@source == :file, do: "page")
+    i.fas.fa-upload aria-hidden="true"
+    | Upload a file
+  a href=(path <> "?from=booru") aria-current=if(@source == :booru, do: "page")
+    i.fas.fa-link aria-hidden="true"
+    | Import from Booru
+  a href=PhilomenaWeb.ArchivePaths.path(@conn, "/images/bulk") aria-current=if(@source == :bulk, do: "page")
+    i.fas.fa-folder-open aria-hidden="true"
+    | Bulk import

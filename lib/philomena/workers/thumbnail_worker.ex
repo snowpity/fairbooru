@@ -5,7 +5,7 @@ defmodule Philomena.ThumbnailWorker do
   alias Philomena.Images
 
   def perform(image_id) do
-    Thumbnailer.generate_thumbnails(image_id)
+    generate(image_id)
     image = Images.load_image_for_reindex!(image_id)
 
     if Archive.publicly_visible?(image) do
@@ -13,5 +13,13 @@ defmodule Philomena.ThumbnailWorker do
     end
 
     Images.reindex_image(image)
+  end
+
+  defp generate(id) do
+    Thumbnailer.generate_thumbnails(id)
+  rescue
+    error ->
+      Images.BatchTransfers.failed(id)
+      reraise error, __STACKTRACE__
   end
 end

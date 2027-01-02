@@ -134,7 +134,7 @@ defmodule PhilomenaMedia.Uploader do
   * `height` (integer) - the height of the file
   * `size` (integer) - the size of the file, in bytes
   * `orig_size` (integer) - the size of the file, in bytes
-  * `format` (String) - the file extension, one of `~w(gif jpg png svg webm)`, determined by reading the file
+  * `format` (String) - the file extension, one of `~w(avif gif jpg png svg webm webp)`, determined by reading the file
   * `mime_type` (String) - the file's sniffed MIME type, determined by reading the file
   * `duration` (float) - the duration of the media file
   * `aspect_ratio` (float) - width divided by height.

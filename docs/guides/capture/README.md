@@ -6,6 +6,8 @@ The [tag directory](../screens/tag-directory.png) shows OCs and artists first. A
 
 The import preview uses the real form with simulated Derpibooru metadata and a local PNG of the moon poster. The fixture never fetches a real post or sends a submission. The matching credit panel uses a fictional artist and an example source link.
 
+The bulk example selects two local moon files, enters the shared tag and rating and checks that the controls fit four screen widths. A second fixture shows the public poster and its private replacement. The capture checks that the replacement offers **Mark ready** and has no publishing action. Set `GUIDE_OUTPUT` to a temporary directory to compare new screenshots before copying only the affected ones.
+
 The example publisher can view private art, upload, edit tags and publish. The browser checks that files and imports start private, then previews the public confirmation without submitting. The image header shows where to change visibility after upload.
 
 The developer guide starts at the same link a signed-out visitor would open. The fixture checks the sign-in destination and the signed-in Account menu at phone and desktop widths. It never submits credentials or generates a key.

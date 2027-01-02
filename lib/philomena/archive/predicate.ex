@@ -66,7 +66,7 @@ defmodule Philomena.Archive.Predicate do
 
   def compile(%{nested: %{path: :galleries, query: %{term: %{"galleries.id" => id}}}}) do
     ids = from g in Interaction, where: g.gallery_id == ^id, select: g.image_id
-    {:ok, dynamic([asset: i], i.id in subquery(ids))}
+    {:ok, dynamic([asset: i], coalesce(i.asset_id, i.id) in subquery(ids))}
   end
 
   def compile(%{term: terms}) when map_size(terms) == 1 do

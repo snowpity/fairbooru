@@ -11,6 +11,11 @@ info:
     Request URLs can appear in logs and history. Omit credentials entirely for anonymous public reads.
     Responses must not be stored for reuse. Uploads and curation are website actions only.
     Images omit original filenames, hashes, uploader accounts and private source fields.
+    Search returns one current image per versioned asset. An image ID identifies a single version.
+    An asset ID or name follows the current published version on /api/v1 and the latest
+    processed version on /api/developer. Add ?v=2 to request version 2 explicitly.
+    The asset.download link pins the same version as the returned metadata.
+    Hidden, unavailable and inaccessible versions all return 404. A pin never overrides access controls.
     Image tags retain the legacy [public] or [private] label. The visibility field uses plain public or private.
     Imported images include a reviewed credit. Display the artist names and original
     source links alongside the artwork. The origin post is available as a separate link.
@@ -58,7 +63,7 @@ paths:
       summary: Read one eligible image
       security: [{ DeveloperKey: [] }]
       responses:
-        '200':
+        '200': &developerImage
           description: Image details and relative download path
           content:
             application/json:
@@ -74,8 +79,8 @@ paths:
     servers: [{ url: / }]
     parameters:
       - { $ref: '#/components/parameters/DeveloperImageId' }
-    get:
-      summary: Download the current full file using the same bearer key
+    get: &developerDownload
+      summary: Download the full file using the same bearer key
       security: [{ DeveloperKey: [] }]
       parameters:
         - { name: Range, in: header, schema: { type: string }, description: One byte range }
@@ -87,12 +92,64 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '416': { description: Unsatisfiable range }
         '503': { $ref: '#/components/responses/MediaUnavailable' }
-    head:
+    head: &developerHead
       summary: Check file availability and length
       security: [{ DeveloperKey: [] }]
       responses:
         '200': { description: Current file headers }
         '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/MediaUnavailable' }
+  /api/developer/assets/{reference}:
+    servers: [{ url: / }]
+    parameters:
+      - { $ref: '#/components/parameters/AssetReference' }
+      - { $ref: '#/components/parameters/AssetVersion' }
+    get:
+      summary: Read the latest processed asset or a specified version, including private artwork
+      security: [{ DeveloperKey: [] }]
+      responses:
+        '200': *developerImage
+        '401': { $ref: '#/components/responses/DeveloperUnauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/developer/assets/{reference}/download:
+    servers: [{ url: / }]
+    parameters:
+      - { $ref: '#/components/parameters/AssetReference' }
+      - { $ref: '#/components/parameters/AssetVersion' }
+    get: *developerDownload
+    head: *developerHead
+  /assets/{reference}:
+    parameters:
+      - { $ref: '#/components/parameters/AssetReference' }
+      - { $ref: '#/components/parameters/AssetVersion' }
+    get:
+      summary: Read the current published asset or an earlier published version
+      responses:
+        '200': { $ref: '#/components/responses/Image' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /assets/{reference}/download:
+    parameters:
+      - { $ref: '#/components/parameters/AssetReference' }
+      - { $ref: '#/components/parameters/AssetVersion' }
+    get:
+      summary: Download a published asset
+      parameters:
+        - { name: Range, in: header, schema: { type: string }, description: One byte range }
+      responses:
+        '200': { description: Complete media file, content: { '*/*': {} } }
+        '206': { description: Selected bytes, content: { '*/*': {} } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '416': { description: Unsatisfiable range }
+        '503': { $ref: '#/components/responses/MediaUnavailable' }
+    head:
+      summary: Check availability and length of a published asset
+      responses:
+        '200': { description: Published file headers }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/MediaUnavailable' }
@@ -230,6 +287,17 @@ components:
       description: Deprecated. Prefer bearer authentication to avoid putting credentials in URLs.
   parameters:
     DeveloperImageId: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    AssetReference:
+      name: reference
+      in: path
+      required: true
+      description: Stable numeric asset ID or generated lowercase name, such as welcome-banner.
+      schema: { type: string, maxLength: 120, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' }
+    AssetVersion:
+      name: v
+      in: query
+      description: Pin an exact version. Omit to follow the current version for this API.
+      schema: { type: integer, minimum: 1, maximum: 2147483647 }
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PerPage: { name: per_page, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
   responses:
@@ -256,6 +324,16 @@ components:
           schema: { type: integer, minimum: 1 }
     NotFound: { description: Missing or unreadable; neither returns image metadata }
   schemas:
+    Asset:
+      type: object
+      description: The stable asset reference and the selected version. Omitted on unversioned images.
+      additionalProperties: false
+      required: [id, name, version, download]
+      properties:
+        id: { type: integer, minimum: 1 }
+        name: { type: string, maxLength: 120 }
+        version: { type: integer, minimum: 1 }
+        download: { type: string, format: uri-reference, description: Relative URL for this exact version }
     ImportCredit:
       type: object
       description: Reviewed attribution for an imported image. Omitted on ordinary uploads.
@@ -278,6 +356,7 @@ components:
         mime_type: { type: string }
         visibility: { type: string, enum: [private, public] }
         tags: { type: array, items: { type: string } }
+        asset: { $ref: '#/components/schemas/Asset' }
         credit: { $ref: '#/components/schemas/ImportCredit' }
         download: { type: string, format: uri-reference }
     Oembed:
@@ -320,6 +399,7 @@ components:
         tags: { type: array, items: { type: string } }
         tag_ids: { type: array, items: { type: integer } }
         tag_count: { type: integer }
+        asset: { $ref: '#/components/schemas/Asset' }
         credit: { $ref: '#/components/schemas/ImportCredit' }
         description: { type: [string, 'null'] }
         processed: { type: boolean }
