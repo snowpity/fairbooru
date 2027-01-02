@@ -58,7 +58,7 @@ html lang="en"
         .header__navigation
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/images") aria-current=if(path == [] or List.first(path) in ["images", "search"], do: "page") Images
           = if developer? and can_view_private do
-            a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page") API key
+            a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer") aria-current=if(path == ["account", "developer"], do: "page") Developer portal
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/tags") aria-current=if(List.first(path) == "tags", do: "page") Tags
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/galleries") aria-current=if(List.first(path) == "galleries", do: "page") Galleries
           a.header__link href=PhilomenaWeb.ArchivePaths.path(@conn, "/rules") aria-current=if(List.first(path) == "rules", do: "page") Site Rules

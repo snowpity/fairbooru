@@ -26,6 +26,7 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     refute body =~ "Unpublished"
     assert body =~ "Tags or private"
     assert body =~ ~s(href="/account/developer")
+    assert body =~ "Developer portal"
     refute body =~ "Include private"
     refute body =~ ~s(href="/images/new")
     refute body =~ ~s(href="/archive/actions")
@@ -74,7 +75,8 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     assert get_resp_header(issued, "cache-control") == ["private, no-store"]
     html = html_response(issued, 200)
     assert html =~ "/api/developer/images"
-    [token] = Regex.run(~r/fbdev_[a-zA-Z0-9_-]{43}/, html)
+    [[token]] = Regex.scan(~r/fbdev_[a-zA-Z0-9_-]{43}/, html)
+    assert html =~ ~s(value="#{token}")
     assert {:ok, developer, 91} = DeveloperKeys.authenticate(token)
     assert developer.id == actor.user.id
     status = html_response(get(signed, @path), 200)
@@ -87,6 +89,57 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     assert {:ok, _, 91} = DeveloperKeys.authenticate(new_token)
     assert redirected_to(delete(signed, @path)) == @path
     assert :error = DeveloperKeys.authenticate(new_token)
+    assert html_response(get(signed, @path), 200) =~ "Generate API key"
+  end
+
+  test "the portal documents the mounted APIs without trusting the request host", %{
+    conn: conn,
+    actor: actor
+  } do
+    developer_access(91)
+    signed = session(conn, actor, :developer)
+    page = get(%{signed | host: "example.org"}, @path) |> html_response(200)
+    assert page =~ "<title>Developer portal | Fairbooru</title>"
+    assert page =~ ~s(data-root="https://dev.fairbooru.org")
+    refute page =~ "https://example.org/api/"
+
+    for section <- ~w(developer-key-panel quick-start endpoints examples responses errors) do
+      assert page =~ ~s(href="##{section}")
+      assert page =~ ~s(id="#{section}")
+    end
+
+    for path <- ~w(/api/developer/images /api/developer/images/{id}/download
+                   /api/developer/assets/{reference} /api/v1/json/search/images
+                   /api/v1/json/images/{id} /api/v1/assets/{reference}/download
+                   /api/developer/assets/210/download?v=2) do
+      assert page =~ path
+    end
+
+    for example <- ~w(preview.mjs publish.mts batch.mjs FAIRBOORU_API_KEY Retry-After) do
+      assert page =~ example
+    end
+  end
+
+  test "My account surfaces the portal for a developer signed in through Art", %{
+    conn: conn,
+    actor: actor
+  } do
+    Req.Test.stub(Grants, fn conn ->
+      case conn.request_path do
+        "/internal/fairbooru/v2/grants/resolve" ->
+          Req.Test.json(conn, %{
+            active: true,
+            version: 91,
+            grants: ~w(view_private create_asset edit_tags)
+          })
+
+        "/internal/fairbooru/v2/developers/resolve" ->
+          Req.Test.json(conn, %{active: true, version: 52, grants: ["view_private"]})
+      end
+    end)
+
+    signed = session(conn, actor, :workspace)
+    assert html_response(get(signed, "/account"), 200) =~ ~s(href="/account/developer")
     assert html_response(get(signed, @path), 200) =~ "Generate API key"
   end
 
@@ -120,6 +173,7 @@ defmodule PhilomenaWeb.DeveloperKeyControllerTest do
     end)
 
     lead = session(conn, actor, :workspace)
+    refute html_response(get(lead, "/account"), 200) =~ ~s(href="/account/developer")
     assert get(lead, @path).status == 403
     assert post(lead, @path).status == 403
     assert delete(lead, @path).status == 403

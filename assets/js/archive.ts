@@ -1,6 +1,10 @@
 import { setSesCookie } from './fp';
 import { oncePersistedPageShown } from './utils/events';
 import { startBulk } from './archive-bulk';
+import { startDeveloper } from './archive-developer';
+
+const portal = document.querySelector<HTMLElement>('.mf-portal');
+if (portal) startDeveloper(portal);
 
 function watchForm(form: HTMLFormElement, button: HTMLButtonElement, pending: string) {
   const label = Array.from(button.childNodes);

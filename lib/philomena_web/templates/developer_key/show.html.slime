@@ -1,34 +1,154 @@
-.archive-sign-in
-  section.block
-    header.block__header
-      h1.block__header__title Developer API key
-    .block__content
-      p Your personal key can read and download unpublished artwork on this site. Store it as a build secret. Keep it out of browser code, logs and URLs.
-      = cond do
-        - @token ->
-          .field
-            label for="developer-key" Copy your key now. You can only see it once.
-            input#developer-key.input.input--wide type="text" value=@token readonly=true autocomplete="off" spellcheck="false"
-          = link "Done", to: @path, class: "button button--state-primary"
-        - @issued_at ->
-          p = Calendar.strftime(@issued_at, "Active since %B %d, %Y at %H:%M UTC.")
-          details
-            summary Replace or revoke your key
-            p Both actions disable the current key immediately. If you replace it, update any builds that use it.
-            .flex.flex--gap-normal.flex--wrap
-              = form_for @conn, @path, [method: :post, as: :developer], fn _ ->
-                = submit "Replace key", class: "button button--state-primary"
-              = form_for @conn, @path, [method: :delete, as: :developer], fn _ ->
-                = submit "Revoke key", class: "button button--state-danger"
-        - true ->
-          = form_for @conn, @path, [method: :post, as: :developer], fn _ ->
-            = submit "Generate API key", class: "button button--state-primary"
+- base = root(@conn)
+.mf-portal data-root=base
+  .mf-portal__title
+    h1 Developer portal
+    code = base
+  nav.mf-portal__links aria-label="Developer portal"
+    a href="#developer-key-panel" API key
+    a href="#quick-start" Quick start
+    a href="#endpoints" Endpoints
+    a href="#examples" Build scripts
+    a href="#responses" Responses
+    a href="#errors" Errors
 
-  section.block
+  section#developer-key-panel.block
     header.block__header
-      h2.block__header__title List artwork
+      h2.block__header__title
+        i.fas.fa-key aria-hidden="true"
+        | Developer API key
     .block__content
-      p Send the key in the Authorization header on every request, including downloads.
-      code = "GET " <> PhilomenaWeb.ArchivePaths.path(@conn, "/api/developer/images")
-      br
-      code Authorization: Bearer YOUR_API_KEY
+      div
+        p Your personal key reads and downloads unpublished art for private previews on this site. Public builds need no key.
+        p
+          ' Save it as
+          code FAIRBOORU_API_KEY
+          |  in your build server’s secrets. Keep it out of browser code, URLs, commits and logs.
+      div = render "_key.html", assigns
+
+  section#quick-start.block
+    header.block__header
+      h2.block__header__title
+        i.fas.fa-terminal aria-hidden="true"
+        | Quick start
+    .block__content
+      p Find a batch by tag, then use an asset name or ID from the results. Replace the sample values with your own. This page only prepares commands.
+      #request-builder hidden=true
+        .mf-audience
+          label
+            input type="radio" name="audience" value="public" checked=true
+            strong Public build
+            span Published artwork only
+          label
+            input type="radio" name="audience" value="preview"
+            strong Private preview
+            span Includes unpublished artwork
+        .mf-arguments
+          label
+            | Batch tag
+            input#batch-tag.input type="text" value="site-2027" autocomplete="off" spellcheck="false"
+          label
+            | Asset name or ID
+            input#asset-reference.input type="text" value="moon-poster" autocomplete="off" spellcheck="false"
+          label
+            | Version (optional)
+            input#asset-version.input type="text" placeholder="Latest" inputmode="numeric" autocomplete="off"
+        p#request-error role="alert" hidden=true
+        #requests
+          = render "_snippet.html", label: "1. Find artwork", code: ""
+          = render "_snippet.html", label: "2. Read metadata", code: ""
+          = render "_snippet.html", label: "3. Download the file", code: ""
+        p.mf-portal__hint Run these curl commands in a Bash shell. The download prints a temporary file path. With no version selected, a replacement between requests can change the file. For a consistent build, use the pinned path in the metadata.
+      noscript
+        p Public search example
+        code = "curl -fsS '" <> base <> "/api/v1/json/search/images?q=site-2027'"
+        p Enable JavaScript for custom commands or use the build scripts below.
+
+  section#endpoints.block
+    header.block__header
+      h2.block__header__title
+        i.fas.fa-route aria-hidden="true"
+        | Endpoints
+    .block__content
+      p
+        ' The API is read-only. For private previews, send
+        code Authorization: Bearer YOUR_API_KEY
+        |  on every request, including downloads. Use separate keys for development and production.
+      p For a public build, use the public routes without credentials. Filtering the preview by “public” can miss a published version when a newer private replacement exists.
+      = for endpoint <- endpoints(@conn) do
+        details.mf-reference
+          summary
+            span.mf-method GET
+            = endpoint.name
+          = if endpoint.public do
+            .mf-route
+              strong Public
+              code = endpoint.public
+          .mf-route
+            strong Preview
+            code = endpoint.preview
+          p = endpoint.note
+
+  section#examples.block
+    header.block__header
+      h2.block__header__title
+        i.fas.fa-code aria-hidden="true"
+        | Build scripts
+    .block__content
+      p Save a sample with the filename shown. Use Node.js 20 or later for JavaScript and Node.js 24 or later for TypeScript. Replace moon-poster or site-2027 with your own asset or tag.
+      p Keep preview files, metadata and build artifacts behind access controls. For a public release, start with a clean output folder and fetch the published files again without a key.
+      = for sample <- PhilomenaWeb.DeveloperExamples.samples(@conn) do
+        details.mf-reference id=sample.id
+          summary
+            = sample.label
+            code = sample.filename
+          p = sample.intro
+          = render "_snippet.html", label: sample.filename, code: sample.code
+
+  section#responses.block
+    header.block__header
+      h2.block__header__title
+        i.fas.fa-file-code aria-hidden="true"
+        | Reading a response
+    .block__content
+      .mf-response
+        div
+          p Search returns an images array and a total count. A single lookup returns an image. This example shows one private preview.
+          dl
+            dt image.asset.name and image.asset.id
+            dd Both identify the artwork across replacements. Save either moon-poster or 210 in your site configuration.
+            dt image.id and image.asset.version
+            dd Image 211 is version 2 of asset 210. Add ?v=2 to either asset route to keep that version. Older published versions remain available while public.
+            dt image.asset.download
+            dd This relative path pins the exact version. Older records without an asset use image.download in previews and image.view_url for public display.
+            dt image.visibility and image.tags
+            dd Read visibility for the public or private state. Tags include the batch tag and a bracketed visibility label.
+            dt image.credit
+            dd When present, show the reviewed artists, original post and source links alongside the art. Keep the credit with that version. A missing credit does not mean the artwork is free to reuse.
+            dt image.mime_type
+            dd Handle WebP and still AVIF alongside PNG, JPEG, GIF, SVG and WebM. A thumbnail may be PNG even when the original is another format. Treat SVG downloads as attachments.
+        = render "_snippet.html", label: "Preview response", code: example_response(@conn)
+
+  section#errors.block
+    header.block__header
+      h2.block__header__title
+        i.fas.fa-life-ring aria-hidden="true"
+        | Troubleshooting
+    .block__content
+      p Check the HTTP status before parsing JSON. Some errors have an empty body. Stop the build if required art is missing.
+      dl.mf-errors
+        dt 200 / 206
+        dd Successful request or partial download. Use the full response for a complete file.
+        dt 400
+        dd Check the search syntax, page number and page size. Try a single tag first.
+        dt 401
+        dd Check the bearer header, environment and active developer access in Janny Tools. A replaced key stops working immediately. Access checks can also be temporarily unavailable.
+        dt 403
+        dd Remove credentials from public requests. Keep the key out of the query string and use it only on developer routes.
+        dt 404
+        dd Check the asset name, ID and version. Processing, visibility and filters affect availability. A missing pin never falls back to another version.
+        dt 416
+        dd The byte range is outside the file. Retry without the Range header.
+        dt 503
+        dd Media storage is temporarily unavailable. Honor Retry-After and limit retries.
+      a href="#developer-key-panel" Back to API key
+  .mf-copy-status role="status" aria-live="polite"

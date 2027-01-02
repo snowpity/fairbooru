@@ -1,0 +1,6 @@
+.mf-snippet
+  .mf-snippet__bar
+    strong = @label
+    button.button type="button" aria-label=("Copy " <> @label) hidden=true Copy
+  pre
+    code = @code

@@ -17,8 +17,23 @@ defmodule PhilomenaWeb.ArchiveController do
   def login(conn, _params), do: page(conn, :login)
 
   def account(%{assigns: %{archive_authenticated?: true}} = conn, _params) do
+    # A Workspace session may have both Art and developer access. Check the
+    # second assignment on My account only, never on every gallery request.
+    developer? =
+      case conn.assigns[:archive_access] do
+        %{kind: :developer} ->
+          true
+
+        %{kind: :workspace} ->
+          match?({:ok, _}, Archive.DeveloperKeys.load_key(conn.assigns.actor))
+
+        _ ->
+          false
+      end
+
     conn
     |> assign(:page_title, "My account")
+    |> assign(:show_developer_portal, developer?)
     |> page(:account)
   end
 

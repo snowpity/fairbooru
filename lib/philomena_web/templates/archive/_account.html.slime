@@ -11,8 +11,8 @@
       - else
         p You signed in with your volunteer invitation. Ask your Art lead if you need different permissions.
       .flex.flex--centered.flex--gap-normal.flex--wrap
-        = if match?(%{kind: :developer}, @conn.assigns[:archive_access]) do
-          = link "Manage API key", to: PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer"), class: "button button--state-primary"
+        = if @conn.assigns[:show_developer_portal] do
+          = link "Developer portal", to: PhilomenaWeb.ArchivePaths.path(@conn, "/account/developer"), class: "button button--state-primary"
         = if permitted?(@conn, :create_asset) do
           = link "Submit art", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images/new"), class: "button button--state-primary"
         = link "Browse images", to: PhilomenaWeb.ArchivePaths.path(@conn, "/images"), class: "button"
