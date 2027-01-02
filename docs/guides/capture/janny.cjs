@@ -115,6 +115,9 @@ async function run() {
     await page.locator('#workspace-heading').click();
     await shot('staff', '#workspace-members');
     await button('Close').click();
+    await page.getByRole('heading', { name: 'Volunteers (1)' }).waitFor();
+    await page.getByRole('heading', { name: 'Invitations (1)' }).waitFor();
+    await shot('roster', 'section.panel:has(article.volunteer)');
     await page.setViewportSize({ width: 640, height: 1150 });
     await button('Invite volunteer').click();
     await page.getByLabel('Volunteer email').fill('sketch@example.org');
