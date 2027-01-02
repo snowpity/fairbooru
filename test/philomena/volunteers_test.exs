@@ -159,6 +159,30 @@ defmodule Philomena.VolunteersTest do
     assert :error = Volunteers.authenticate(email, @replacement)
   end
 
+  test "an existing Workspace profile stops a password invitation before delivery", %{
+    identity: identity
+  } do
+    for domain <- ["marefair.org", "snowpity.org"] do
+      email = "example-staff@" <> domain
+
+      google = %Philomena.Workspace.Identity{
+        subject: Ecto.UUID.generate(),
+        email: email,
+        domain: domain,
+        expires_at: System.system_time(:second) + 600
+      }
+
+      assert {:ok, user} = Users.fetch_or_register_workspace_user(google)
+      claim = %{identity | email: email, subject: Ecto.UUID.generate()}
+      stub(claim)
+      assert :error = Volunteers.process_invitation()
+      assert_received {:reported, "failed"}
+      refute_received {:email, _}
+      refute Repo.get(Account, claim.subject)
+      assert Repo.get!(User, user.id).google_subject == google.subject
+    end
+  end
+
   test "an existing email never gains a password, binding or account lock", %{identity: identity} do
     user = confirmed_user_fixture(email: String.upcase(identity.email))
     assert :error = Volunteers.process_invitation()

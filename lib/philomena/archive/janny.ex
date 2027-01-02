@@ -8,8 +8,13 @@ defmodule Philomena.Archive.Janny do
   alias Philomena.Archive.Grants
 
   @base "/internal/fairbooru/v2/"
-  @actions ~w(view_private create_asset edit_tags publish_asset delete_asset)
+  # The client may be the first module to load these atoms on a cold release.
+  @actions Map.new(
+             ~w(view_private create_asset edit_tags publish_asset delete_asset)a,
+             &{Atom.to_string(&1), &1}
+           )
   @artist ~w(view_private create_asset edit_tags)
+  @workspace_email ~r/\A[a-z0-9_-]+(?:\.[a-z0-9_-]+)*@(?:snowpity|marefair)\.org\z/
 
   def enabled?, do: Application.get_env(:philomena, :art_access, false)
 
@@ -45,29 +50,69 @@ defmodule Philomena.Archive.Janny do
            post(@base <> path, %{issuer: issuer, subject: subject}),
          {:ok, %{"active" => active, "version" => version, "grants" => grants} = data} <-
            decode(response),
-         true <- map_size(data) == 3 and is_boolean(active) and is_list(grants),
+         true <- is_boolean(active),
          true <- is_integer(version) and version >= 0,
-         true <- Enum.uniq(grants) == grants and Enum.all?(grants, &(&1 in @actions)),
-         true <- valid_decision?(active, version, grants, kind) do
-      {:ok,
-       %{active: active, version: version, grants: Enum.map(grants, &String.to_existing_atom/1)}}
+         {:ok, actions} <- decode_grants(grants),
+         true <- valid_decision?(data, kind) do
+      {:ok, %{active: active, version: version, grants: actions}}
     else
       _ -> :error
     end
   end
 
-  defp valid_decision?(false, _, [], _), do: true
+  defp decode_grants(grants) when is_list(grants) do
+    if Enum.uniq(grants) == grants and Enum.all?(grants, &Map.has_key?(@actions, &1)) do
+      {:ok, Enum.map(grants, &Map.fetch!(@actions, &1))}
+    else
+      :error
+    end
+  end
 
-  defp valid_decision?(true, version, grants, :workspace) do
+  defp decode_grants(_), do: :error
+
+  # Only an explicitly marked Google assignment may carry a custom set of
+  # permissions. Keep ordinary role, developer and volunteer decisions strict.
+  defp valid_decision?(%{"kind" => "workspace_grant"} = data, :workspace)
+       when map_size(data) == 4 do
+    enabled?() and data["active"] and data["version"] > 0 and data["grants"] != []
+  end
+
+  defp valid_decision?(data, _) when map_size(data) != 3, do: false
+  defp valid_decision?(%{"active" => false, "grants" => []}, _), do: true
+
+  defp valid_decision?(%{"active" => true, "version" => version, "grants" => grants}, :workspace) do
     version > 0 and
-      (length(grants) == length(@actions) or
+      (length(grants) == map_size(@actions) or
          (enabled?() and Enum.sort(grants) == Enum.sort(@artist)))
   end
 
-  defp valid_decision?(true, version, ["view_private"], :developer), do: version > 0
+  defp valid_decision?(
+         %{"active" => true, "version" => version, "grants" => ["view_private"]},
+         :developer
+       ),
+       do: version > 0
 
-  defp valid_decision?(true, version, _, :volunteer), do: version > 0
-  defp valid_decision?(_, _, _, _), do: false
+  defp valid_decision?(%{"active" => true, "version" => version}, :volunteer), do: version > 0
+  defp valid_decision?(_, _), do: false
+
+  @doc "Claim one courtesy email for an existing Workspace grant. There is no delivery report."
+  def claim_workspace_notice do
+    if enabled?(), do: fetch_workspace_notice(), else: :empty
+  end
+
+  defp fetch_workspace_notice do
+    with {:ok, %{status: 200} = response} <- post(@base <> "workspace-notices/claim", %{}),
+         {:ok, %{"email" => email, "grants" => grants} = data} when map_size(data) == 2 <-
+           decode(response),
+         true <- is_binary(email) and Regex.match?(@workspace_email, email),
+         {size, _} when size <= 64 <- :binary.match(email, "@"),
+         {:ok, [_ | _] = actions} <- decode_grants(grants) do
+      {:ok, %{email: email, grants: actions}}
+    else
+      {:ok, %Req.Response{status: 204}} -> :empty
+      _ -> :error
+    end
+  end
 
   def claim do
     with {:ok, %{status: 200} = response} <-
