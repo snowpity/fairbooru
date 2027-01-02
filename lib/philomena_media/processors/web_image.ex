@@ -26,7 +26,7 @@ defmodule PhilomenaMedia.Processors.WebImage do
     intensities
   end
 
-  # Decode once per job. Ship only the resized PNGs back to the application.
+  # Decode once per job and return only resized PNG previews.
   defp previews(analysis, file, sizes) do
     sample = Briefly.create!(extname: ".png")
     frames = if analysis.animated?, do: ["-delete", "1--1", "-coalesce"], else: []
