@@ -1,6 +1,9 @@
 """One-time operator actions from a trusted Linux admin host using az login."""
 
 import argparse
+import base64
+import gzip
+import hashlib
 import json
 import os
 import re
@@ -13,6 +16,8 @@ from contract import (APP, GOOGLE, PLACEHOLDERS, ROOT, S3, TARGETS, checksum, ch
 
 GROUP = "fairbooru"
 SOURCE = "janny-keys"
+# SHA-256 of scripts/azure/host.py from the original Azure installation.
+ORIGINAL_HOST = "10ab880b159964c870c9dec9b8218624e0f9c312d6558a7dfdd2fb42df5b93ee"
 OPTIONAL = ("smtp-username", "smtp-password", "alt-s3-access-key-id", "alt-s3-secret-access-key",
             "camo-key", "hcaptcha-secret-key", "tumblr-api-key")
 
@@ -172,6 +177,52 @@ def install(data, directory, recipient):
     print("WireGuard public key", public_key[1])
 
 
+def promotion_installer(actor, source):
+    """One-time upgrade from the original reconciler. Never accept publisher-supplied code."""
+    require(re.fullmatch("[1-9][0-9]{0,18}", actor))
+    digest = hashlib.sha256(source).hexdigest()
+    encoded = base64.b64encode(gzip.compress(source, mtime=0)).decode("ascii")
+    return f"""#!/bin/sh
+set -eu
+umask 077
+cd /opt/fairbooru/scripts/azure
+exec 9>>/run/fairbooru.lock
+flock -n 9
+test -f /etc/fairbooru/prod-approved
+test ! -e /srv/fairbooru/prod/interrupted
+test ! -e /srv/fairbooru/prod/pending.json
+test -z "$(find /etc/fairbooru -name 'promote-*' -print -quit)"
+policy=/etc/fairbooru/prod-github-actor
+if test -e "$policy"; then test "$(cat "$policy")" = "{actor}"; fi
+if ! echo '{digest}  host.py' | sha256sum -c --status; then
+    echo '{ORIGINAL_HOST}  host.py' | sha256sum -c
+    tmp=$(mktemp .host.XXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    echo '{encoded}' | base64 -d | gzip -d > "$tmp"
+    echo "{digest}  $tmp" | sha256sum -c
+    python3 -B -c 'import runpy,sys; assert "authorize_promotion" in runpy.run_path(sys.argv[1])' "$tmp"
+    test ! -e /etc/fairbooru/host.py.before-github
+    cp -p host.py /etc/fairbooru/host.py.before-github
+    mv "$tmp" host.py
+fi
+echo '{actor}' > "$policy.new"
+mv "$policy.new" "$policy"
+echo FAIRBOORU_GITHUB_PROMOTION_ENABLED
+"""
+
+
+def enable_promotion(data, directory, actor):
+    source = subprocess.check_output(["git", "show", "HEAD:scripts/azure/host.py"], cwd=ROOT)
+    require(b"def authorize_promotion(" in source)
+    script = directory / "promotion.sh"
+    script.write_text(promotion_installer(actor, source))
+    result = az("vm", "run-command", "invoke", "-g", GROUP, "-n", data["vmName"],
+                "--command-id", "RunShellScript", "--scripts", "@" + str(script))
+    require("FAIRBOORU_GITHUB_PROMOTION_ENABLED" in result["value"][0]["message"],
+            "Check for a busy host, an existing approval or unexpected host version")
+    print("GitHub production dispatch enabled for account ID", actor)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--subscription", required=True)
@@ -179,6 +230,7 @@ if __name__ == "__main__":
     commands.add_parser("transfer")
     commands.add_parser("configure").add_argument("--client-id", required=True)
     commands.add_parser("install").add_argument("--backup-recipient", required=True)
+    commands.add_parser("enable-promotion").add_argument("--actor-id", required=True)
     args = parser.parse_args()
     os.umask(0o077)
     require(az("account", "show", "--query", "id") == args.subscription)
@@ -192,5 +244,7 @@ if __name__ == "__main__":
             transfer(deployment, directory)
         elif args.action == "configure":
             configure(deployment, directory, args.client_id)
+        elif args.action == "enable-promotion":
+            enable_promotion(deployment, directory, args.actor_id)
         else:
             install(deployment, directory, args.backup_recipient)

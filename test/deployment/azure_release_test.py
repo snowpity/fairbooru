@@ -2,9 +2,11 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -77,6 +79,50 @@ class Boundary(unittest.TestCase):
         self.assertNotIn("id-token: write", workflow.partition("  release:\n")[0])
         for forbidden in ("self-hosted", "az vm", "az keyvault", "AZURE_CLIENT_SECRET", "scripts/unraid"):
             self.assertNotIn(forbidden, workflow)
+        release = workflow.partition("  release:\n")[2]
+        self.assertIn("github.event_name == 'workflow_dispatch'", release)
+        self.assertIn("github.run_attempt == '1'", release)
+        self.assertIn("format('Promote development {0} to production', needs.validate.outputs.development_run)", release)
+        self.assertIn("DEVELOPMENT_RUN: ${{ needs.validate.outputs.development_run }}", release)
+
+    @unittest.skipUnless(os.name == "posix", "uses the workflow shell")
+    def test_dispatch_selects_successful_development_job_for_current_build(self):
+        workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
+        check = textwrap.dedent(workflow.split("run: |\n", 1)[1].split("\n  build-and-publish:", 1)[0])
+        shell = """
+        gh() {
+          case "$2" in
+            */commits/master) echo "$HEAD_SHA" ;;
+            */workflows/ci.yml/runs*head_sha="$REVISION") echo "$CI_RESULT" ;;
+            */workflows/deploy.yml/runs*"head_sha=$REVISION&status=success"*) echo "$RUNS" ;;
+            */runs/124/attempts/1/jobs) echo false ;;
+            */runs/123/attempts/2/jobs) echo true ;;
+            *) return 1 ;;
+          esac
+        }
+        """
+        sha = "c" * 40
+        env = dict(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ATTEMPT="1", TARGET="production",
+                   GITHUB_REPOSITORY="test/archive", REVISION=sha, HEAD_SHA=sha, CI_RESULT="success",
+                   DEVELOPMENT_RUN="", RUNS="124-1 123-2", GITHUB_OUTPUT="/dev/stdout")
+        cases = [
+            ({}, "development_run=123-2"),
+            (dict(DEVELOPMENT_RUN="120-1", RUNS=""), "development_run=120-1"),
+            (dict(TARGET="development", GITHUB_EVENT_NAME="workflow_run", RUNS=""), "target=development"),
+            (dict(GITHUB_EVENT_NAME="workflow_run"), None),
+            (dict(GITHUB_RUN_ATTEMPT="2"), None),
+            (dict(CI_RESULT="failure"), None),
+            (dict(HEAD_SHA="d" * 40), None),
+            (dict(RUNS="124-1"), None),
+            (dict(DEVELOPMENT_RUN="123-2\ntarget=development"), None),
+        ]
+        for changes, expected in cases:
+            with self.subTest(changes=changes):
+                result = subprocess.run(["bash", "-c", shell + check], text=True, capture_output=True,
+                                        env=dict(os.environ, **env) | changes)
+                self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
+                if expected:
+                    self.assertIn(expected, result.stdout.splitlines())
 
     def test_azure_web_build_uses_stock_caddy(self):
         workflow = (ROOT / ".github/workflows/deploy.yml").read_text()
@@ -183,6 +229,47 @@ class Boundary(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.database("postgres://user:pw@postgres/db?host=other", "pw")
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("flock"), "requires Linux file locking")
+    def test_operator_upgrade_requires_known_idle_host_and_preserves_rollback(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        scripts = base / "scripts"
+        policy = base / "policy"
+        scripts.mkdir()
+        policy.mkdir()
+        (policy / "prod-approved").touch()
+        for name in ("contract.py", "cloud.py"):
+            shutil.copyfile(ROOT / "scripts/azure" / name, scripts / name)
+        source = (ROOT / "scripts/azure/host.py").read_bytes()
+        old = scripts / "host.py"
+        old.write_bytes(b"local changes")
+        actor = policy / "prod-github-actor"
+        with patch("provision.ORIGINAL_HOST", c.checksum(old)):
+            script = provision.promotion_installer("42", source)
+        for path, local in (("/opt/fairbooru/scripts/azure", scripts), ("/etc/fairbooru", policy),
+                            ("/run/fairbooru.lock", base / "lock"), ("/srv/fairbooru/prod", base / "prod")):
+            script = script.replace(path, str(local))
+
+        def install(ok):
+            result = subprocess.run(["sh"], input=script, text=True, capture_output=True)
+            self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+        old.write_bytes(b"unreviewed changes")
+        install(False)
+        self.assertEqual(old.read_bytes(), b"unreviewed changes")
+        old.write_bytes(b"local changes")
+        (policy / "promote-123-1").touch()
+        install(False)
+        self.assertFalse(actor.exists())
+        (policy / "promote-123-1").unlink()
+        install(True)
+        install(True)
+        self.assertEqual(old.read_bytes(), source)
+        self.assertEqual((policy / "host.py.before-github").read_bytes(), b"local changes")
+        self.assertEqual(actor.read_text().strip(), "42")
+        actor.write_text("99")
+        install(False)
+        self.assertEqual(actor.read_text(), "99")
+
     def test_secret_transfer_is_scoped_and_does_not_overwrite(self):
         self.assertEqual(set(provision.allowlist("dev")) & set(provision.allowlist("prod")), {c.GOOGLE})
         with tempfile.TemporaryDirectory() as tmp, patch("provision.inventory") as listings, \
@@ -271,6 +358,58 @@ class Host(unittest.TestCase):
         self.assertEqual(host.promotion(promote), self.previous)
         self.health.assert_called_once()
         self.check_images.assert_called_once()
+
+    def github_promotion(self):
+        (self.dir / "active.json").write_text(json.dumps(self.previous))
+        (self.disk / "prod-github-actor").write_text("42\n")
+        self.dispatch = dict(id=124, run_attempt=1, event="workflow_dispatch", path=".github/workflows/deploy.yml",
+                             actor={"id": 42}, triggering_actor={"id": 42}, status="in_progress",
+                             repository={"id": 1488588876}, head_repository={"id": 1488588876},
+                             head_branch="master", head_sha=self.req["revision"])
+        self.job = dict(name="Promote development 123-1 to production", status="in_progress")
+        self.master = {"sha": self.req["revision"]}
+        endpoints = {"actions/runs/124": self.dispatch,
+                     "actions/runs/124/attempts/1/jobs": {"jobs": [self.job]},
+                     "git/ref/heads/master": {"object": self.master}}
+        self.enterContext(patch.object(host, "github", side_effect=endpoints.__getitem__))
+        return request("prod") | {"run": "124-1", "promote": "123-1"}
+
+    def test_manual_dispatch_promotes_only_the_active_healthy_build(self):
+        promote = self.github_promotion()
+        self.assertEqual(host.promotion(promote), self.previous)
+        self.check_images.assert_called_once_with("dev", self.previous)
+        self.health.assert_called_once_with("dev", self.previous)
+        self.health.side_effect = RuntimeError()
+        with self.assertRaises(RuntimeError):
+            host.promotion(promote)
+        (self.dir / "interrupted").touch()
+        with self.assertRaises(ValueError):
+            host.promotion(promote)
+
+    def test_github_policy_rejects_other_callers_events_and_stale_releases(self):
+        promote = self.github_promotion()
+        (self.disk / "promote-123-1").touch()  # Leftover manual approvals cannot override the policy.
+        for field, value in (("actor", {"id": 99}), ("triggering_actor", {"id": 99}),
+                             ("id", 111), ("event", "workflow_run"), ("path", ".github/workflows/ci.yml"),
+                             ("head_repository", {"id": 999}), ("head_branch", "topic"),
+                             ("head_sha", "d" * 40), ("status", "completed"), ("run_attempt", 2)):
+            with self.subTest(field=field), patch.dict(self.dispatch, {field: value}), self.assertRaises(ValueError):
+                host.promotion(promote)
+        for changes in ({"status": "completed"}, {"name": "Request verified development release"},
+                        {"name": "Promote development 122-1 to production"}):
+            with self.subTest(changes=changes), patch.dict(self.job, changes), self.assertRaises(ValueError):
+                host.promotion(promote)
+        with self.assertRaises(ValueError):
+            host.promotion(promote | {"run": "124-2"})
+        with patch.dict(self.master, sha="d" * 40), self.assertRaises(ValueError):
+            host.promotion(promote)
+        with patch.object(host, "github", side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            host.promotion(promote)
+        (self.disk / "prod-github-actor").write_text("")
+        with self.assertRaises(ValueError):
+            host.promotion(promote)
+        self.check_images.assert_not_called()
+        self.health.assert_not_called()
 
     def test_retry_status_without_redeploying(self):
         self.read.return_value = json.dumps(self.req)

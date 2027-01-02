@@ -53,9 +53,41 @@ def check_images(target, release):
         require(actual == release["ids"][service])
 
 
+def github(path):
+    # Public repository. Never forward Azure credentials or follow redirects.
+    url = "https://api.github.com/repos/snowpity/fairbooru/" + path
+    with cloud.CLIENT.open(url, timeout=15) as response:
+        return json.load(response)
+
+
+def authorize_promotion(request):
+    operator = POLICY / "prod-github-actor"
+    if not operator.exists():
+        # Hosts opt in once, independently of routine image releases.
+        require((POLICY / ("promote-" + request["promote"])).is_file())
+        return
+
+    actor = operator.read_text().strip()
+    require(re.fullmatch("[1-9][0-9]{0,18}", actor))
+    run_id, attempt = order(request["run"])
+    require(attempt == 1, "Start a new production dispatch instead of rerunning a job")
+    path = f"actions/runs/{run_id}"
+    run = github(path)
+    require(run["id"] == run_id and run["run_attempt"] == attempt)
+    require(run["repository"]["id"] == run["head_repository"]["id"] == 1488588876)
+    require(run["path"] == ".github/workflows/deploy.yml" and run["event"] == "workflow_dispatch")
+    require(run["actor"]["id"] == run["triggering_actor"]["id"] == int(actor))
+    require(run["head_branch"] == "master" and run["head_sha"] == request["revision"])
+    require(run["status"] == "in_progress")
+    jobs = github(path + f"/attempts/{attempt}/jobs")["jobs"]
+    name = f"Promote development {request['promote']} to production"
+    require(any(job["name"] == name and job["status"] == "in_progress" for job in jobs))
+    require(github("git/ref/heads/master")["object"]["sha"] == request["revision"])
+
+
 def promotion(request):
     active = record(DATA / "dev/active.json")
-    require((POLICY / ("promote-" + request["promote"])).is_file())
+    authorize_promotion(request)
     require(active and active["request"]["run"] == request["promote"])
     require(active["request"]["revision"] == request["revision"])
     require(not (DATA / "dev/interrupted").exists())

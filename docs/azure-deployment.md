@@ -127,8 +127,64 @@ private GHCR images by digest and uploads OCI archives and a final manifest.
 The host checks target, freshness, archive checksums, architecture, revision,
 image IDs and health. Deployment requests expire after 15 minutes if unclaimed.
 The host records attempts, retries failed status delivery, and keeps the active
-and previous application image tags. Re-dispatch a failed job with a fresh
-run or attempt after correcting the cause. Check host state if polling timed out.
+and previous application image tags. Check host state if polling timed out.
+
+## Release from GitHub
+
+Development deploys automatically after the push build passes on the current
+`master` revision. Check the development site and its release summary. To ship
+that build, open [Fairbooru Azure deployment](https://github.com/snowpity/fairbooru/actions/workflows/deploy.yml),
+choose **Run workflow** on **master**, select **production**, leave
+**development_run** blank and click **Run workflow**. Wait for the verified
+production summary. Routine releases use the existing Azure publisher identities.
+
+The workflow looks for a successful development job among the ten latest
+successful deployments of that revision. You can pin an explicit development
+release ID including the attempt, for example `12345-1`. The host requires
+the selected run and revision to match healthy, active development. A new
+commit needs its own build and development deployment. If a promotion fails,
+check the host state and start a **new** run after fixing the cause. Re-running
+a production job cannot authorize a release.
+
+### Enable GitHub promotion once
+
+Use the trusted Linux operator terminal and reviewed, clean `master` checkout
+above. Check that the production GitHub environment permits only `master`,
+both identities still have their scoped access, and the production prerequisites
+below are satisfied. Confirm the numeric GitHub account ID of the person who
+will dispatch production. No Azure role assignment or additional secret is needed.
+With the release service idle and no outstanding promotion, run the following
+in the approved Azure subscription.
+
+```bash
+set -euo pipefail
+git fetch origin master
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/master)"
+test -z "$(git status --porcelain)"
+read -rp 'Authorized GitHub login: ' login
+actor=$(gh api "users/$login" --jq .id)
+python3 -B scripts/azure/provision.py --subscription "$subscription" enable-promotion --actor-id "$actor"
+```
+
+This operator-only command locks the release service, checks the installed
+version, backs up the original reconciler and installs only the reviewed
+`host.py`. It records one numeric ID in `/etc/fairbooru/prod-github-actor`.
+It refuses unknown host code, leftover promotion files and operator changes.
+It does not deploy an image or change the maintenance switch.
+
+For each new request the host reads the public GitHub run, jobs and master
+ref over HTTPS. It checks the repository ID, workflow path, manual trigger,
+operator, first attempt, current revision and running production job naming
+the selected development release. GitHub outages, rate limits or a private
+repository block new promotions. Recovery of an active release needs no GitHub
+request. Keep the job name and verifier in sync.
+
+To pause production releases, create `/etc/fairbooru/prod-hold`. To revert to
+the previous approval policy, wait for an idle service, check that there are
+no pending requests or leftover approvals, then remove only
+`/etc/fairbooru/prod-github-actor`. Each promotion will again require the
+operator's `/etc/fairbooru/promote-<development-run-id>-<attempt>` file.
+Remove that file after use. Release the hold only when ready.
 
 ## Move development without simultaneous writers
 
@@ -231,16 +287,13 @@ Verify that production cannot read any development keys, storage, networks
 or data. Neither application may reach IMDS. The VM administrator remains
 trusted across both environments.
 
-Require independent reviewers and prevent self-review on the production
-environment. Set `FAIRBOORU_PRODUCTION_ENABLED=true` only once prerequisites
-are verified. A trusted operator must create `/etc/fairbooru/prod-approved`
-and `/etc/fairbooru/promote-<development-run-id>-<attempt>` after checking the
-healthy development release summary. Dispatch production with that exact
-development release ID including the attempt. It must still be active at the
-current master revision. The host tags the same three verified Docker image IDs,
-runs the private production storage check and validates port 8092. Remove the
-per-release approval after use. Only then create `/srv/fairbooru/guard/prod-enabled`
-and verify the public site. Remove that file to immediately restore maintenance.
+After verifying these prerequisites, a trusted operator creates the standing
+`/etc/fairbooru/prod-approved` file and sets `FAIRBOORU_PRODUCTION_ENABLED=true`.
+[Enable GitHub promotion](#enable-github-promotion-once) and manually dispatch
+production. The host tags the same three verified Docker image IDs, runs the
+private production storage check and validates port 8092. On first launch,
+only then create `/srv/fairbooru/guard/prod-enabled` and verify the public site.
+Remove that file to immediately restore maintenance.
 
 Follow the [volunteer rollout plan](../specs/005-volunteer-access/plan.md).
 Both sites use current [Janny grants](archive-access.md) for Google sign-in.
