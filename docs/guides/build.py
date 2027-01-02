@@ -157,17 +157,18 @@ def image_actions(c,y,accent,pale):
     screen(c, 'confirm', 307, y+30, 266, 90)
 
 def developer(c,y,accent,pale):
-    screen(c,'developer-nav',307,y-54,266,37)
-    screen(c,'developer-key',307,y+27,266,86)
+    screen(c,'developer-nav',307,y-64,266,25)
+    screen(c,'developer-key',307,y+18,266,117)
 
 def api(c,y,accent,pale):
     c.setFillColor(color(INK))
     c.roundRect(301, H-y-63, 278, 126, 11, fill=1, stroke=0)
-    text(c,315,y-41,'PRIVATE PREVIEW', 'Title', 11, '#A9ECDD')
-    text(c,315,y-23,'GET /api/developer/assets/moon-poster', 'Courier-Bold', 11, '#FFFFFF')
-    text(c,315,y-6,'Authorization: Bearer <key>', 'Courier', 11, '#FFFFFF')
-    text(c,315,y+20,'PUBLIC SITE  /  PIN VERSION 1', 'Title', 11, '#A9ECDD')
-    text(c,315,y+40,'GET /api/v1/assets/moon-poster?v=1', 'Courier', 11, '#FFFFFF')
+    text(c,315,y-43,'PRIVATE PREVIEW', 'Title', 11, '#A9ECDD')
+    text(c,315,y-27,'GET /api/developer/images?q=site-2027', 'Courier', 11, '#FFFFFF')
+    text(c,315,y-12,'GET /api/developer/assets/moon-poster', 'Courier-Bold', 11, '#FFFFFF')
+    text(c,315,y+3,'Authorization: Bearer <key>', 'Courier', 11, '#FFFFFF')
+    text(c,315,y+28,'PUBLIC SITE  /  PIN VERSION 1', 'Title', 11, '#A9ECDD')
+    text(c,315,y+45,'GET /api/v1/assets/moon-poster?v=1', 'Courier', 11, '#FFFFFF')
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True,exist_ok=True)
@@ -200,8 +201,8 @@ if __name__ == '__main__':
         ('Add a developer','Admins grant developer access separately. Open <b>Manage developers</b>, search by name or email, choose <b>Grant access</b> and confirm. They can view private art and create a read-only key. <b>Revoke access</b> ends developer access and disables the key.', 'janny-developers')],
         '<b>View private assets</b> reveals all private art. Only admins can grant publishing or deletion. <b>Revoke access</b> under <b>Workspace staff</b> removes direct permissions only. Access from roles and developer access stay in place.', JANNY,'Open Art in Janny Tools')
 
-    make('developers','Website developers','Get your API key','Build a private preview with processed artwork.','mm','#8F4224','#FFF0D8',[
-        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> account. Open the link at the bottom of this page. Choose <b>Sign in</b>, then <b>Sign in with Google Workspace</b>. Use the same account. Need developer access? Ask a Janny Tools admin.', 'developer-sign-in'),
-        ('Generate your key','On <b>API key</b>, choose <b>Generate API key</b>. Copy it now. You will only see it once. Store it as a secret on the build server. Keep it out of URLs, logs, commits and browser code. Search <b>private</b> in Fairbooru to browse unpublished art.',developer),
-        ('Fetch and credit art','On <b>https://fairbooru.org</b>, use the asset name or ID for the latest version. Add <b>?v=1</b> to pin it. Fetch <b>image.asset.download</b> on that host. Show the artists in <b>credit</b> with links to the sources and original post.',api)],
-        '<b>Protect your preview.</b> Send the key on each developer request, including downloads. Keep preview files private. For public builds, use <b>/api/v1/assets/</b> without a key to follow the published version.',SITE+'/account/developer','fairbooru.org/account/developer')
+    make('developers','Website developers','Build with Fairbooru','Preview private art and use published versions on your website.','mm','#8F4224','#FFF0D8',[
+        ('Sign in with Google','Sign in to Janny Tools with your <b>snowpity.org</b> or <b>marefair.org</b> account. Ask a Janny Tools admin for developer access. Open the <b>Developer portal</b> using the link below. Choose <b>Sign in</b>, then <b>Sign in with Google Workspace</b> with the same account.', 'developer-sign-in'),
+        ('Set up a private preview',f'Choose <b>Generate API key</b>. Fairbooru shows it once. Save it as <b>FAIRBOORU_API_KEY</b> in your build server’s secrets. In <b>Quick start</b>, choose <b>Private preview</b>. Use your asset name or numeric asset ID in the <a href="{SITE}/account/developer#examples" color="#8F4224"><u>build scripts</u></a>.',developer),
+        ('Choose a version','A preview follows the latest processed version. The public API follows the published version. Add <b>?v=1</b> to pin version 1. Fetch <b>image.asset.download</b> on <b>fairbooru.org</b>. Use <b>credit</b> to name artists and link sources and the original post.',api)],
+        '<b>Protect your preview.</b> Send the key only to Fairbooru’s <b>/api/developer/</b> endpoints, including downloads. Keep preview files private. For public builds, use <b>/api/v1/assets/</b> without a key.',SITE+'/account/developer','fairbooru.org/account/developer')

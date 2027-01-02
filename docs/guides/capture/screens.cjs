@@ -8,9 +8,9 @@ const assets = process.env.GUIDE_ASSETS || '_build/guide-static';
 const output = process.env.GUIDE_OUTPUT || 'docs/guides/screens';
 const origin = 'https://guide.invalid';
 
-async function checkWidths(page, selector) {
+async function checkWidths(page, selector, widths = [320, 390, 768, 1836]) {
   const viewport = page.viewportSize();
-  for (const width of [320, 390, 768, 1836]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
     const fits = await page.locator(selector).evaluateAll(items =>
       items.every(item => {
@@ -23,6 +23,35 @@ async function checkWidths(page, selector) {
     if (!fits) throw Error(`${selector} does not fit at ${width}px`);
   }
   await page.setViewportSize(viewport);
+}
+
+async function checkPortal(page) {
+  await page.getByRole('button', { name: 'Generate API key' }).waitFor();
+  await page.locator('#request-builder').waitFor();
+  const commands = page.locator('#requests code');
+  const publicRequests = await commands.allTextContents();
+  if (publicRequests.length !== 3 || !publicRequests.every(command => command.includes('/api/v1/'))) {
+    throw Error('Expected public commands before choosing a private preview');
+  }
+  await page.locator('#asset-version').fill('1');
+  if (!(await commands.nth(1).textContent()).includes('/api/v1/assets/moon-poster?v=1')) {
+    throw Error('The portal should match the public version in the guide');
+  }
+  await page.locator('#asset-version').fill('');
+  await page.locator('input[value="preview"]').check();
+  const preview = await commands.allTextContents();
+  if (
+    !preview[0].includes('/api/developer/images?q=site-2027') ||
+    !preview[1].includes('/api/developer/assets/moon-poster') ||
+    !preview.every(command => command.includes('FAIRBOORU_API_KEY'))
+  ) {
+    throw Error('Preview commands must match the guide and reference the build secret');
+  }
+  await checkWidths(
+    page,
+    '.mf-portal, .mf-portal section, #request-builder, .mf-snippet:visible',
+    [320, 390, 768, 1024, 1440],
+  );
 }
 
 async function checkSubmission(page, name) {
@@ -210,7 +239,7 @@ async function capture() {
       accept: 'main section',
       upload: '.mf-upload',
       import: '.mf-import-review',
-      'developer-key': 'main section:first-child',
+      'developer-key': '#developer-key-panel',
       download: '.mf-info',
     };
     for (const [name, selector] of Object.entries(shots)) {
@@ -267,6 +296,7 @@ async function capture() {
       }
       if (name === 'developer-key') {
         await shot('.mf-nav', 'developer-nav');
+        await checkPortal(page);
         await page.locator('.mf-account summary').click();
         const account = page.locator('.mf-account a[href="/account"]');
         if (!(await account.isVisible())) throw Error('Expected the Account menu to open a browser page');

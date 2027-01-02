@@ -8,7 +8,7 @@ Send the page that fits the task. Each PDF prints on one sheet of US Letter pape
 | Uploaders            | [Import folders, resume a batch and add versions](../../output/pdf/fairbooru-bulk.pdf)         |
 | Archive users        | [Find, tag and change the visibility of artwork](../../output/pdf/fairbooru-artwork.pdf)       |
 | Art leads and admins | [Invite artists and manage team access in Janny Tools](../../output/pdf/fairbooru-access.pdf)  |
-| Website developers   | [Get a key, follow versions and credit artists](../../output/pdf/fairbooru-developers.pdf)     |
+| Website developers   | [Use the portal to preview art and pin versions](../../output/pdf/fairbooru-developers.pdf)    |
 
 ## Keeping the guides current
 

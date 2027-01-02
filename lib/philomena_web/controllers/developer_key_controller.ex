@@ -39,6 +39,7 @@ defmodule PhilomenaWeb.DeveloperKeyController do
 
   defp page(conn, issued_at, token) do
     render(conn, "show.html",
+      page_title: "Developer portal",
       issued_at: issued_at,
       token: token,
       path: ArchivePaths.path(conn, "/account/developer"),
